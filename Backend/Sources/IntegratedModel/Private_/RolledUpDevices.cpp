@@ -82,21 +82,9 @@ RolledUpDevices::RolledUpDevices (DBAccess::Mgr* dbAccessMgr, const Iterable<Dev
     MergeIn (dbAccessMgr, devices2MergeIn);
 }
 
-auto RolledUpDevices::MapAggregatedID2ItsRollupID (const GUID& aggregatedDeviceID) const -> GUID
+auto RolledUpDevices::MapAggregatedID2ItsRollupID (const GUID& aggregatedDeviceID) const -> optional<GUID>
 {
-    if (auto r = fRaw2RollupIDMap_.Lookup (aggregatedDeviceID)) {
-        return *r;
-    }
-    // shouldn't get past here - debug if/why this happens - see comments below
-    DbgTrace ("MapAggregatedID2ItsRollupID failed to find netID={}"_f, aggregatedDeviceID);
-    if constexpr (qStroika_Foundation_Debug_AssertionsChecked) {
-        for ([[maybe_unused]] const auto& i : fRolledUpDevices) {
-            DbgTrace ("rolledupDevice={}"_f, i);
-        }
-    }
-    Assert (false);     // not seen yet, but verify - maybe data can leak through to this from webservice request...
-    WeakAssert (false); // @todo fix - because we guarantee each item rolled up exactly once - but happens sometimes on change of network - I think due to outdated device records referring to newer network not yet in this cache...
-    return aggregatedDeviceID;
+    return fRaw2RollupIDMap_.Lookup (aggregatedDeviceID);
 }
 
 void RolledUpDevices::ResetUserOverrides (DBAccess::Mgr* dbAccessMgr, const Mapping<GUID, Device::UserOverridesType>& userOverrides)
@@ -171,7 +159,12 @@ RolledUpDevices RolledUpDevices::GetCached (DBAccess::Mgr* dbAccessMgr, Time::Du
                 return initialDBDevices;
             }
             else {
-                return *lk.cref ();
+                // the stored rollup holds the network and interface rollups of its first fill: give it the current ones, or
+                // devices on a network or interface seen since then would not map to their rollups
+                RolledUpDevices r             = *lk.cref ();
+                r.fUseRolledUpNetworks        = rolledUpNetworks;
+                r.fUseNetworkInterfaceRollups = rolledUpNetworkInterfacess;
+                return r;
             }
         }();
         // not sure we want to allow this? @todo consider throwing here or asserting out cuz nets rollup IDs would change after this
@@ -238,8 +231,7 @@ void RolledUpDevices::MergeInUpdate_ (const Device& rollupDevice, const Device& 
         if (tmp.fAttachedNetworkInterfaces == nullopt) {
             tmp.fAttachedNetworkInterfaces = Set<GUID>{};
         }
-        *tmp.fAttachedNetworkInterfaces +=
-            fUseNetworkInterfaceRollups.MapAggregatedNetInterfaceID2ItsRollupID (*newDevice2MergeIn.fAttachedNetworkInterfaces);
+        *tmp.fAttachedNetworkInterfaces += fUseNetworkInterfaceRollups.MapAggregatedID2ItsRollupID (*newDevice2MergeIn.fAttachedNetworkInterfaces);
     }
 
     // userSettings already added on first rollup
@@ -262,8 +254,7 @@ void RolledUpDevices::MergeInNew_ (DBAccess::Mgr* dbAccessMgr, const Device& d2M
     }
     newRolledUpDevice.fAttachedNetworks = MapAggregatedAttachments2Rollups_ (newRolledUpDevice.fAttachedNetworks);
     if (d2MergeIn.fAttachedNetworkInterfaces) {
-        newRolledUpDevice.fAttachedNetworkInterfaces =
-            fUseNetworkInterfaceRollups.MapAggregatedNetInterfaceID2ItsRollupID (*d2MergeIn.fAttachedNetworkInterfaces);
+        newRolledUpDevice.fAttachedNetworkInterfaces = fUseNetworkInterfaceRollups.MapAggregatedID2ItsRollupID (*d2MergeIn.fAttachedNetworkInterfaces);
     }
     newRolledUpDevice.fUserOverrides = dbAccessMgr->LookupDevicesUserSettings (newRolledUpDevice.fID);
     if (newRolledUpDevice.fUserOverrides && newRolledUpDevice.fUserOverrides->fName) {
@@ -290,7 +281,11 @@ auto RolledUpDevices::MapAggregatedAttachments2Rollups_ (const Mapping<GUID, Net
 {
     Mapping<GUID, NetworkAttachmentInfo> result;
     for (const auto& ni : nats) {
-        result.Add (fUseRolledUpNetworks.MapAggregatedID2ItsRollupID (ni.fKey), ni.fValue);
+        // A network the network rollup has not merged yet (discovered since it was computed) is left out: a later merge, with
+        // a network rollup that has it, adds it (Device::Merge adds the attachments of both)
+        if (optional<GUID> rollupNetID = fUseRolledUpNetworks.MapAggregatedID2ItsRollupID (ni.fKey)) {
+            result.Add (*rollupNetID, ni.fValue);
+        }
     }
     return result;
 };

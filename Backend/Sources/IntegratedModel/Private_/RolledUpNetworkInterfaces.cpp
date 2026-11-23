@@ -103,23 +103,6 @@ nonvirtual Set<GUID> RolledUpNetworkInterfaces::GetConcreteIDsForRollup (const G
     return result;
 }
 
-nonvirtual auto RolledUpNetworkInterfaces::MapAggregatedID2ItsRollupID (const GUID& aggregatedNetInterfaceID) const -> GUID
-{
-    if (auto r = fMapAggregatedNetInterfaceID2RollupID_.Lookup (aggregatedNetInterfaceID)) {
-        return *r;
-    }
-    // shouldn't get past here - debug if/why this hapepns - see comments below
-    DbgTrace ("MapAggregatedID2ItsRollupID failed to find aggregatedNetInterfaceID={}"_f, aggregatedNetInterfaceID);
-    if constexpr (qStroika_Foundation_Debug_AssertionsChecked) {
-        for ([[maybe_unused]] const auto& i : fRolledUpNetworkInterfaces_) {
-            DbgTrace ("rolledupNetInterface={}"_f, i);
-        }
-    }
-    Assert (false); // @todo fix - because we guarantee each item rolled up exactly once - but happens sometimes on change of network - I think due to outdated device records referring to newer network not yet in this cache...
-    WeakAssert (false); // @todo fix - because we guarantee each item rolled up exactly once - but happens sometimes on change of network - I think due to outdated device records referring to newer network not yet in this cache...
-    return aggregatedNetInterfaceID;
-}
-
 optional<Set<GUID>> RolledUpNetworkInterfaces::GetAttachedToDeviceIDs (const GUID& aggregatedNetworkInterfaceID) const
 {
     Set<GUID> r{fAssociateAggregatedNetInterface2OwningDeviceID_.Lookup (aggregatedNetworkInterfaceID)};

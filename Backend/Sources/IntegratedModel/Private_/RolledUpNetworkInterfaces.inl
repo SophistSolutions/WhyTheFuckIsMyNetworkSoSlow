@@ -39,13 +39,13 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
         Require (Set<GUID>{fRawNetworkInterfaces_.Keys ()}.ContainsAll (rawIDs));
         return fRawNetworkInterfaces_.Where ([&rawIDs] (const auto& i) { return rawIDs.Contains (i.fID); });
     }
-    inline auto RolledUpNetworkInterfaces::MapAggregatedNetInterfaceID2ItsRollupID (const GUID& netID) const -> optional<GUID>
+    inline auto RolledUpNetworkInterfaces::MapAggregatedID2ItsRollupID (const GUID& aggregatedNetInterfaceID) const -> optional<GUID>
     {
-        return fMapAggregatedNetInterfaceID2RollupID_.Lookup (netID);
+        return fMapAggregatedNetInterfaceID2RollupID_.Lookup (aggregatedNetInterfaceID);
     }
-    inline auto RolledUpNetworkInterfaces::MapAggregatedNetInterfaceID2ItsRollupID (const Set<GUID>& netIDs) const -> Set<GUID>
+    inline auto RolledUpNetworkInterfaces::MapAggregatedID2ItsRollupID (const Set<GUID>& aggregatedNetInterfaceIDs) const -> Set<GUID>
     {
-        return netIDs.Map<Set<GUID>> ([this] (const auto& i) { return MapAggregatedNetInterfaceID2ItsRollupID (i); });
+        return aggregatedNetInterfaceIDs.Map<Set<GUID>> ([this] (const GUID& i) { return MapAggregatedID2ItsRollupID (i); });
     }
 
 }

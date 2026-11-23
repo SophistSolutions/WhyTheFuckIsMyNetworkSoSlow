@@ -76,11 +76,10 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
 
     public:
         /**
-         *  Given an aggregated network id, map to the correspoding rollup ID (todo do we need to handle missing case)
-         * 
-         *  \req is already valid rollup net ID.
+         *  Given an aggregated network id, map to the corresponding rollup ID, or nullopt if this rollup has not merged that
+         *  network (yet): the device, network and network interface rollups are cached separately, so can be slightly out of sync.
          */
-        nonvirtual auto MapAggregatedID2ItsRollupID (const GUID& netID) const -> GUID;
+        nonvirtual auto MapAggregatedID2ItsRollupID (const GUID& netID) const -> optional<GUID>;
 
     public:
         /**

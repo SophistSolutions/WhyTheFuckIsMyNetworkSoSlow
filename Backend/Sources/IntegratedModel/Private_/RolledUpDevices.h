@@ -71,11 +71,10 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
 
     public:
         /**
-         *  Given an aggregated device id, map to the correspoding rollup ID (todo do we need to handle missing case)
-         * 
-         *  \req is already valid rollup ID.
+         *  Given an aggregated device id, map to the corresponding rollup ID, or nullopt if this rollup has not merged that
+         *  device (yet) - one the database stored after this rollup was computed, say.
          */
-        nonvirtual auto MapAggregatedID2ItsRollupID (const GUID& aggregatedDeviceID) const -> GUID;
+        nonvirtual auto MapAggregatedID2ItsRollupID (const GUID& aggregatedDeviceID) const -> optional<GUID>;
 
     public:
         nonvirtual void ResetUserOverrides (DBAccess::Mgr* dbAccessMgr, const Mapping<GUID, Device::UserOverridesType>& userOverrides);

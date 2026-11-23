@@ -94,21 +94,9 @@ void RolledUpNetworks::ResetUserOverrides (DBAccess::Mgr* dbAccessMgr, const Map
     RecomputeAll_ (dbAccessMgr);
 }
 
-auto RolledUpNetworks::MapAggregatedID2ItsRollupID (const GUID& netID) const -> GUID
+auto RolledUpNetworks::MapAggregatedID2ItsRollupID (const GUID& netID) const -> optional<GUID>
 {
-    if (auto r = fMapAggregatedNetID2RollupID_.Lookup (netID)) {
-        return *r;
-    }
-    // shouldn't get past here - debug if/why this hapepns - see comments below
-    DbgTrace ("MapAggregatedID2ItsRollupID failed to find netID={}"_f, netID);
-    if constexpr (qStroika_Foundation_Debug_AssertionsChecked) {
-        for ([[maybe_unused]] const auto& i : fRolledUpNetworks_) {
-            DbgTrace ("rolledupNet={}"_f, i);
-        }
-    }
-    Assert (false); // @todo fix - because we guarantee each item rolled up exactly once - but happens sometimes on change of network - I think due to outdated device records referring to newer network not yet in this cache...
-    WeakAssert (false); // @todo fix - because we guarantee each item rolled up exactly once - but happens sometimes on change of network - I think due to outdated device records referring to newer network not yet in this cache...
-    return netID;
+    return fMapAggregatedNetID2RollupID_.Lookup (netID);
 }
 
 void RolledUpNetworks::MergeIn (DBAccess::Mgr* dbAccessMgr, const Iterable<Network>& nets2MergeIn)
@@ -167,7 +155,11 @@ RolledUpNetworks RolledUpNetworks::GetCached (DBAccess::Mgr* dbAccessMgr, Time::
                 return RolledUpNetworks{dbAccessMgr, dbAccessMgr->GetRawNetworks (), dbAccessMgr->GetNetworkUserSettings (), rolledUpNetworkInterfacess};
             }
             else {
-                return *lk.cref ();
+                // the stored rollup holds the interface rollup of its first fill: give it the current one, or a network's
+                // interfaces seen since then would not map to their rollups
+                RolledUpNetworks r            = *lk.cref ();
+                r.fUseNetworkInterfaceRollups = rolledUpNetworkInterfacess;
+                return r;
             }
         }();
         result.MergeIn (dbAccessMgr, IntegratedModel::Private_::FromDiscovery::GetNetworks ());
@@ -265,7 +257,7 @@ void RolledUpNetworks::AddUpdateIn_ (const Network& addNet2MergeFromThisRollup, 
 {
     Assert (net2MergeIn.GenerateFingerprintFromProperties () == net2MergeInFingerprint); // provided to avoid cost of recompute
     Network newRolledUpNetwork = Network::Rollup (addNet2MergeFromThisRollup, net2MergeIn);
-    newRolledUpNetwork.fAttachedInterfaces += fUseNetworkInterfaceRollups.MapAggregatedNetInterfaceID2ItsRollupID (net2MergeIn.fAttachedInterfaces);
+    newRolledUpNetwork.fAttachedInterfaces += fUseNetworkInterfaceRollups.MapAggregatedID2ItsRollupID (net2MergeIn.fAttachedInterfaces);
     Assert (addNet2MergeFromThisRollup.fAggregatesFingerprints == newRolledUpNetwork.fAggregatesFingerprints); // spot check - should be same...
     fRolledUpNetworks_.Add (newRolledUpNetwork);
     fMapAggregatedNetID2RollupID_.Add (net2MergeIn.fID, newRolledUpNetwork.fID);
@@ -276,8 +268,8 @@ void RolledUpNetworks::AddNewIn_ (DBAccess::Mgr* dbAccessMgr, const Network& net
 {
     RequireNotNull (dbAccessMgr);
     Assert (net2MergeIn.GenerateFingerprintFromProperties () == net2MergeInFingerprint); // provided to avoid cost of recompute
-    Network newRolledUpNetwork = net2MergeIn;
-    newRolledUpNetwork.fAttachedInterfaces = fUseNetworkInterfaceRollups.MapAggregatedNetInterfaceID2ItsRollupID (net2MergeIn.fAttachedInterfaces);
+    Network newRolledUpNetwork                 = net2MergeIn;
+    newRolledUpNetwork.fAttachedInterfaces     = fUseNetworkInterfaceRollups.MapAggregatedID2ItsRollupID (net2MergeIn.fAttachedInterfaces);
     newRolledUpNetwork.fAggregatesReversibly   = Set<GUID>{net2MergeIn.fID};
     newRolledUpNetwork.fAggregatesFingerprints = Set<Network::FingerprintType>{net2MergeInFingerprint};
     // @todo fix this code so each time through we UPDATE sDBAccessMgr_ with latest 'fingerprint' of each dynamic network

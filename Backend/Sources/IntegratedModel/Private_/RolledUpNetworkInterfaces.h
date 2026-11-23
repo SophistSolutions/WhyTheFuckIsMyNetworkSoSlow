@@ -74,14 +74,6 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
 
     public:
         /**
-         *  Given an aggregated network id, map to the correspoding rollup ID (todo do we need to handle missing case)
-         * 
-         *  \req is already valid rollup net ID.
-         */
-        nonvirtual auto MapAggregatedID2ItsRollupID (const GUID& aggregatedNetInterfaceID) const -> GUID;
-
-    public:
-        /**
          *  Argument networkInterfaceID must be aggregated network interfaceid, and returns aggrateged deviceids.
          */
         nonvirtual optional<Set<GUID>> GetAttachedToDeviceIDs (const GUID& aggregatedNetworkInterfaceID) const;
@@ -112,12 +104,12 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
 
     public:
         /**
-         *  Given an aggregated (device) network interface id, map to the correspoding rollup ID, if present.
-         *  \note return optional<GUID> because this can the caches of devices and networks and network interfaces
-         *        can be slightly out of sync
+         *  Given an aggregated (device) network interface id, map to the corresponding rollup ID, or nullopt if this rollup has
+         *  not merged that interface (yet): the device, network and network interface rollups are cached separately, so can be
+         *  slightly out of sync.
          */
-        nonvirtual auto MapAggregatedNetInterfaceID2ItsRollupID (const GUID& netID) const -> optional<GUID>;
-        nonvirtual auto MapAggregatedNetInterfaceID2ItsRollupID (const Set<GUID>& netIDs) const -> Set<GUID>;
+        nonvirtual auto MapAggregatedID2ItsRollupID (const GUID& aggregatedNetInterfaceID) const -> optional<GUID>;
+        nonvirtual auto MapAggregatedID2ItsRollupID (const Set<GUID>& aggregatedNetInterfaceIDs) const -> Set<GUID>; ///< \brief the rollup IDs of those it has merged
 
     private:
         /**
