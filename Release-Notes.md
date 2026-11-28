@@ -6,7 +6,7 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
 
 ## History
 
-### 1.0d21 {2026-11-08} -- DRAFT
+### 1.0d21 {2026-11-28}
 
 #### TLDR
 - **Upgrading from 1.0d20 starts a new, empty database** (`db-localDBDir-v2`): 1.0d20's filled up with empty duplicate
@@ -15,6 +15,8 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
 - Use Stroika 3.0d25
 - New: a Docker image for Linux (`sophistsolutionsinc/whythefuckismynetworksoslow`), a .deb for Ubuntu 26.04, and a
   Getting started guide
+- Stability: two crashes fixed - an occasional one (about weekly), from races in Stroika 3.0d25's caches, and one at
+  every start once the database held a device naming a network interface it had no record of
 - Far fewer duplicate devices and networks; a rename (or tag, or note) no longer gets lost; the Devices page copes with
   thousands of devices
 - Discovery: a device that says goodbye (ssdp:byebye) leaves the list, device icons are fetched again, WTF stops
@@ -24,6 +26,8 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
   as a new device - the rollup rework (Documentation/Design.md) is next
 - Known: on Windows, only that computer can open WTF's page until you allow its port in Windows Firewall
   (Getting-Started.md says how) - neither WTF nor its installer opens it, in 1.0d20 either
+- Known: on Windows, Event Viewer starts each of WTF's messages with "The description for Event ID '100' ... cannot be
+  found" - the message follows it (https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/105)
 
 #### Change-Details
 
@@ -40,6 +44,12 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
     - Faster refills: a device already in a rollup is not judged again by its addresses, and a new MAC or a new network
       no longer recomputes every rollup
     - `/api/v1/networks?ids=[<raw network id>]` crashed the service
+    - A device naming a network interface the database had no record of crashed WTF at every start - now skipped, with
+      a warning; and the database no longer stores devices or networks naming such an interface
+    - A network appearing while WTF ran left the devices on it attached to network 00000000-... (undefined behavior;
+      Debug builds asserted)
+    - A change to a device's user settings could fill the network-interface rollup, which it never used, while holding
+      the device rollup's lock
     - An unexpected exception caching a device's icon stopped the request; a stop during the startup purge of network
       settings was swallowed
   - Discovery
@@ -63,11 +73,15 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
       conflict, as on Linux
     - index.html is no-cache, so a reload after an upgrade gets the new UI at once; a missing file is a 404, not
       index.html
+    - A malformed `ids=` argument, or a malformed PATCH body, got 500 (server error), not 400 (bad request)
     - The About page's median of running API tasks mixed in the active-connection count; the API help named
       FullRescan's argument device (it is deviceID), and doubled Scan's path
   - Model: the API's JSON and the stored documents are unchanged. NetworkInterface's mapper listed fBindings twice (a
     WeakAssert at every Debug start)
-  - Stroika 3.0d23 -> 3.0d25; deprecated names replaced
+  - Stroika 3.0d23 -> 3.0d25; deprecated names replaced. Two races in 3.0d25's SynchronizedTimedCache could crash WTF -
+    the likely cause of its occasional crash (https://github.com/SophistSolutions/Stroika/issues/1305,
+    https://github.com/SophistSolutions/Stroika/issues/1306) - worked around until 3.0d26
+    (Common/SynchronizedTimedCache.h)
 - HTMLUI
   - With thousands of devices, most device fetches failed (ERR_INSUFFICIENT_RESOURCES), and the Devices page loaded
     about 10 devices a second, slowing as it went
@@ -83,7 +97,8 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
   - Linux: each Ubuntu's default g++ (and ARM cross g++), not a list of versions; CI builds Ubuntu 22.04, 24.04 and
     26.04
   - DockerBuildContainers: Ubuntu 26.04 and Windows VS2026 images; targets to build on the host network, test-install a
-    .deb, and run a test container
+    .deb, and run a test container. They are built on the images of WTF's Stroika release (3.0d25), not Stroika's
+    `:v3` - Windows CI failed once `:v3` moved past WTF's Stroika
   - make clean no longer deletes the built products; Visual Studio and VS Code IntelliSense fixes
 - Documentation
   - Getting-Started.md: installing (.msi, .deb, Docker) - on Windows, allowing the port in Windows Firewall - the first
