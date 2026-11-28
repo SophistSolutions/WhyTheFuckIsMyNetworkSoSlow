@@ -16,11 +16,27 @@ unzipped, one file per platform, named for it - so a tester downloads one file a
    `STROIKA_BUILD_IMAGE_TAG` must name a Stroika release, not `v3`, and the images must be rebuilt since it last changed
    (the `build-Dev-Docker-Containers` workflow, on `v1-Dev`).
 
-4. **Push**: push `v1-Dev`, then fast-forward `v1-Release` to it (`git push origin v1-Dev:v1-Release` - `v1-Release`
-   has no commits of its own). Wait for that build-N-test run to go green.
+4. **Push `v1-Dev`**, and wait for its build-N-test run to go green.
 
-5. Take the green run's ID (`gh run list -R SophistSolutions/WhyTheFuckIsMyNetworkSoSlow -b v1-Release -L 3`), and in an
-   empty directory:
+5. **Test installs** of that run's installers, before `v1-Release` moves: that push publishes the Docker image as
+   `:<VER>` and `:latest`, and `v1-Release` only moves forward. Its ubuntu `.deb` on a Linux machine, and its `.msi` on a
+   Windows one - each over the previous release where one is installed, as a user upgrades. On each, `/api/v1/about`
+   names the new version, `/api/v1/healthcheck` says ok, and within a few minutes the UI's Devices and Networks pages
+   show devices seen since the install. A problem: fix it on `v1-Dev`, and back to 4.
+
+   ```bash
+   RUN=<v1-Dev run id>; R=SophistSolutions/WhyTheFuckIsMyNetworkSoSlow   # gh run list -R $R -b v1-Dev -L 3
+   gh run download $RUN -R $R -n "ubuntu-26.04 (Release) Installers" -D test-deb
+   gh run download $RUN -R $R -n "Installer (windows-vs2k26-x86_64-Release)" -D test-msi
+   ```
+
+   On Linux, `sudo apt install ./test-deb/*.deb` - or `sudo dpkg -i`, if that version is already installed.
+
+6. **Push `v1-Release`**: fast-forward it to `v1-Dev` (`git push origin v1-Dev:v1-Release` - `v1-Release` has no commits
+   of its own). Wait for that build-N-test run to go green.
+
+7. Take that `v1-Release` run's ID (`gh run list -R SophistSolutions/WhyTheFuckIsMyNetworkSoSlow -b v1-Release -L 3`),
+   and in an empty directory:
 
    ```bash
    RUN=<run id>; VER=<version, e.g. 1.0d21>; R=SophistSolutions/WhyTheFuckIsMyNetworkSoSlow
@@ -32,14 +48,14 @@ unzipped, one file per platform, named for it - so a tester downloads one file a
    done
    ```
 
-6. Write the release's notes (below) to `notes.md`, then
+8. Write the release's notes (below) to `notes.md`, then
    `gh release create $VER -R $R --target v1-Release --prerelease --title "$VER {<date>}" --notes-file notes.md *.msi *.deb`
 
-7. The Docker image: CI pushed it with the release commit - check that run's `docker-image` job, and that Docker Hub has
+9. The Docker image: CI pushed it with the release commit - check that run's `docker-image` job, and that Docker Hub has
    `sophistsolutionsinc/whythefuckismynetworksoslow:$VER` (and `:latest`). By hand, if need be:
    [Installers/Docker/ReadMe.md](Installers/Docker/ReadMe.md).
 
-8. **Start the next version** on `v1-Dev`: VERSION `1.0d22x` ("start 1.0d22x").
+10. **Start the next version** on `v1-Dev`: VERSION `1.0d22x` ("start 1.0d22x").
 
 ## The release's notes
 
