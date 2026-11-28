@@ -15,6 +15,8 @@
 #include "Stroika/Foundation/IO/Network/Interface.h"
 #include "Stroika/Foundation/IO/Network/LinkMonitor.h"
 
+#include "../Common/SynchronizedTimedCache.h"
+
 #include "NetworkInterfaces.h"
 
 using namespace std;
@@ -24,6 +26,8 @@ using namespace Stroika::Foundation::Characters;
 using namespace Stroika::Foundation::Containers;
 using namespace Stroika::Foundation::DataExchange;
 using namespace Stroika::Foundation::IO::Network;
+
+using Stroika::Foundation::Common::GUID;
 
 using namespace WhyTheFuckIsMyNetworkSoSlow;
 using namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp;
@@ -89,16 +93,16 @@ OLD
      *  but appears no guarantee even there, and if we want to track connection to that low level id, we should capture it
      *  as a separate datum.
 #endif
-    Common::GUID MapCurrentProcessInternalInterfaceIDToReportedProcessLifetimeGUID_ (const String& internalInterfaceID)
+    GUID MapCurrentProcessInternalInterfaceIDToReportedProcessLifetimeGUID_ (const String& internalInterfaceID)
     {
 #if 1
-        static Execution::Synchronized<Mapping<String, Common::GUID>> sCacheOfAllGUIDs_;
-        auto                                                          l = sCacheOfAllGUIDs_.rwget ();
+        static Execution::Synchronized<Mapping<String, GUID>> sCacheOfAllGUIDs_;
+        auto                                                  l = sCacheOfAllGUIDs_.rwget ();
         if (auto o = l->Lookup (internalInterfaceID)) {
             return *o;
         }
         else {
-            auto result = Common::GUID::GenerateNew ();
+            auto result = GUID::GenerateNew ();
             l->Add (internalInterfaceID, result);
             return result;
         }
@@ -107,7 +111,7 @@ OLD
         // @todo must try to re-use IDs (during run session) but not this strongly - so keep cache of map
         // and add new random GUID when internalInterface not found.
         // So keep list of all iterface IDs EVER seen (during this process run)
-        return Hash<String, Digester<Algorithm::MD5>, Common::GUID>{}(internalInterfaceID);
+        return Hash<String, Digester<Algorithm::MD5>, GUID>{}(internalInterfaceID);
 #endif
     }
 }
@@ -153,8 +157,8 @@ Collection<NetworkInterface> Discovery::NetworkInterfacesMgr::CollectAllNetworkI
     Debug::TraceContextBumper ctx{"Discovery::CollectAllNetworkInterfaces"};
 #endif
     Require (sActive_);
-    Collection<NetworkInterface> results;
-    static Cache::TimedCache     sCache_ = Cache::SynchronizedTimedCache<void, Collection<NetworkInterface>>{};
+    Collection<NetworkInterface>                                                          results;
+    static BackendApp::Common::SynchronizedTimedCache<void, Collection<NetworkInterface>> sCache_;
     results = sCache_.LookupValue (allowedStaleness.value_or (kDefaultItemCacheLifetime_),
                                    [] () -> Collection<NetworkInterface> { return CollectAllNetworkInterfaces_ (); });
 #if USE_NOISY_TRACE_IN_THIS_MODULE_

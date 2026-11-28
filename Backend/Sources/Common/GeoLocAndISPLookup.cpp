@@ -10,6 +10,8 @@
 #include "Stroika/Foundation/DataExchange/Variant/JSON/Reader.h"
 #include "Stroika/Foundation/IO/Network/Transfer/Connection.h"
 
+#include "SynchronizedTimedCache.h"
+
 #include "GeoLocAndISPLookup.h"
 
 using namespace std;
@@ -51,7 +53,7 @@ namespace {
 #if qCompilerAndStdLib_template_template_argument_as_different_template_paramters_Buggy
 namespace {
     template <typename T1, typename T2>
-    using CACHE_BWA_ = SynchronizedTimedCache<T1, T2>;
+    using CACHE_BWA_ = BackendApp::Common::SynchronizedTimedCache<T1, T2>;
 }
 #endif
 optional<tuple<GEOLocationInformation, InternetServiceProvider>> BackendApp::Common::GEOLocAndISPLookup (InternetAddress ia)
@@ -70,7 +72,7 @@ optional<tuple<GEOLocationInformation, InternetServiceProvider>> BackendApp::Com
 #if qCompilerAndStdLib_template_template_argument_as_different_template_paramters_Buggy
     static Memoizer<optional<tuple<GEOLocationInformation, InternetServiceProvider>>, CACHE_BWA_, InternetAddress> sMemoizeCache_ = {
 #else
-    static Memoizer<optional<tuple<GEOLocationInformation, InternetServiceProvider>>, SynchronizedTimedCache, InternetAddress> sMemoizeCache_ = {
+    static Memoizer<optional<tuple<GEOLocationInformation, InternetServiceProvider>>, BackendApp::Common::SynchronizedTimedCache, InternetAddress> sMemoizeCache_ = {
 #endif
         [] (InternetAddress ia) -> optional<tuple<GEOLocationInformation, InternetServiceProvider>> {
             using namespace DataExchange;
@@ -98,7 +100,7 @@ optional<tuple<GEOLocationInformation, InternetServiceProvider>> BackendApp::Com
             isp.name = NormalizeISPName_ (cvt (m.Lookup ("isp"_k)));
             return make_tuple (geoloc, isp);
         },
-        SynchronizedTimedCache<tuple<InternetAddress>, optional<tuple<GEOLocationInformation, InternetServiceProvider>>>{kInfoTimeoutInSeconds_}
+        BackendApp::Common::SynchronizedTimedCache<tuple<InternetAddress>, optional<tuple<GEOLocationInformation, InternetServiceProvider>>>{kInfoTimeoutInSeconds_}
     };
     return sMemoizeCache_ (ia);
 }
