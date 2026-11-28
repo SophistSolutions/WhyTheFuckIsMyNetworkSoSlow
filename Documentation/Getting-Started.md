@@ -4,15 +4,53 @@ WTF ("Why The Fuck Is My Network So Slow") runs as a service on one computer on 
 and devices that computer can see, keeps their history, and shows them in a web page. It is early work: today it is a
 good map of what is on your network, but it does little monitoring yet.
 
+## Quick start
+
+**Linux, with Docker:**
+
+```bash
+docker run -d --name wtf --network host --restart unless-stopped -e WTF_PORT=8080 \
+    -v wtf-data:/var/opt/WhyTheFuckIsMyNetworkSoSlow sophistsolutionsinc/whythefuckismynetworksoslow
+```
+
+Then open <http://localhost:8080/> - or `http://<that computer>:8080/` from another one.
+
+**Windows 10 or 11:** from the newest release on the
+[Releases page](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/releases), download the `.msi` (under
+**Assets**) and run it. Then open <http://localhost/>.
+
+Devices appear over the first few minutes. The rest of this page is the detail.
+
 ## 1. Install
 
-Get the installer for your system from the
-[Releases page](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/releases) - the newest release is at the
-top.
+### Linux, with Docker
+
+Docker Engine must be installed (on Ubuntu: `sudo apt install docker.io`). Then run - with `sudo` in front, unless you
+are in the `docker` group:
+
+```bash
+docker run -d --name wtf --network host --restart unless-stopped \
+    -e WTF_PORT=8080 -v wtf-data:/var/opt/WhyTheFuckIsMyNetworkSoSlow \
+    sophistsolutionsinc/whythefuckismynetworksoslow:latest
+```
+
+Docker downloads WTF and starts it - and starts it again with the computer. Open <http://localhost:8080/> (from another
+computer, `http://<its name or address>:8080/`).
+
+- `--network host` is required: without it, WTF sees only Docker's own private network, not your LAN.
+- `latest` is the newest release. A release's version (`1.0d21`, say) keeps you on that one; `dev` is the newest
+  development build.
+- `WTF_PORT` sets the web page's port (WTF's own default is 80).
+- `wtf-data` is a Docker volume that holds the settings and the database across upgrades. Name a different volume for
+  each WTF you run.
+- **Not with Docker Desktop** (Windows, macOS, or Linux): it runs containers inside a virtual machine, so WTF would
+  only see that machine's network. On Windows, use the installer.
 
 ### Windows 10 or 11 (64-bit)
 
-1. Download `WhyTheFuckIsMyNetworkSoSlow-Windows-<version>-x86_64.msi`, and run it.
+1. On the [Releases page](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/releases), open the newest
+   release (the top one), and under **Assets** download `WhyTheFuckIsMyNetworkSoSlow-Windows-<version>-x86_64.msi`. Run
+   it.
 2. Windows may say "Windows protected your PC": the installer is not signed. Click **More info**, then **Run anyway**.
 3. It installs a Windows service, which starts at once and with Windows. Open <http://localhost/>.
 4. Only this computer can open the page: Windows Firewall blocks WTF's port to the others, and neither WTF nor its
@@ -23,32 +61,12 @@ top.
    ```
    Then open `http://<that computer's name or address>/` from another computer.
 
-### Ubuntu 22.04, 24.04 or 26.04 (64-bit Intel/AMD)
+### Ubuntu 22.04, 24.04 or 26.04, without Docker (64-bit Intel/AMD)
 
-1. Download the `.deb` for your Ubuntu version.
+1. From the newest release's **Assets** (as for Windows, above), download the `.deb` for your Ubuntu version.
 2. Install it: `sudo apt install ./whythefuckismynetworksoslow-<...>.deb`
 3. It installs a systemd service, which starts at once and at boot. Open <http://localhost/>, or
    `http://<that computer's name or address>/` from another computer.
-
-### Docker (Linux)
-
-On a Linux computer with Docker Engine (a home server or a NAS, say):
-
-```bash
-docker run -d --name wtf --network host --restart unless-stopped \
-    -e WTF_PORT=8080 -v wtf-data:/var/opt/WhyTheFuckIsMyNetworkSoSlow \
-    sophistsolutionsinc/whythefuckismynetworksoslow:<version>
-```
-
-Then open `http://<that computer>:8080/`.
-
-- `--network host` is required: without it, WTF sees only Docker's own private network, not your LAN.
-- `<version>` is a release's (`1.0d21`, say); `latest` is the newest release, and `dev` the newest development build.
-- `WTF_PORT` sets the web page's port (WTF's own default is 80).
-- `wtf-data` is a Docker volume that holds the settings and the database across upgrades. Name a different volume for
-  each WTF you run.
-- **Not with Docker Desktop** (Windows, macOS, or Linux): it runs containers inside a virtual machine, so WTF would
-  only see that machine's network. On Windows, use the installer.
 
 ### macOS
 
@@ -62,7 +80,8 @@ No installer yet ([#60](https://github.com/SophistSolutions/WhyTheFuckIsMyNetwor
   minutes, as WTF hears from them and scans your network; open ports and other details follow later.
 - Click a device or network for its details. You can name devices, tag them, and add notes.
 - The **About** page shows the version, and how WTF itself is doing.
-- The JSON API that the web page uses is at `http://<host>/api`.
+- The JSON API that the web page uses is at `/api` on the same address: <http://localhost/api>, or
+  <http://localhost:8080/api> with Docker as above.
 
 ## 3. Settings
 
@@ -109,8 +128,9 @@ systemd tries again every few seconds.
 ## 5. Upgrade
 
 Install the new version over the old one - the settings and the database are kept, unless the release notes say
-otherwise. With Docker, stop and remove the container (`docker stop wtf`, then `docker rm wtf`), and run the new
-version's image with the same volume.
+otherwise. With Docker, get the new image (`docker pull sophistsolutionsinc/whythefuckismynetworksoslow:latest`), stop
+and remove the container (`docker stop wtf`, then `docker rm wtf`), and run the same `docker run` command again - with
+the same volume.
 
 ## 6. Uninstall
 

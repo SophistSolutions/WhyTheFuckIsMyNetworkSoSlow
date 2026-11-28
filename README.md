@@ -7,8 +7,18 @@ diagnose their own personal networks, to indicate network issues and to provide 
 
 ## Try it
 
-- **[Getting started](Documentation/Getting-Started.md)** - install it (Windows, Ubuntu, or Docker on Linux), what to
-  expect in the first minutes, settings, logs, uninstalling.
+On Linux, with Docker:
+
+```bash
+docker run -d --name wtf --network host --restart unless-stopped -e WTF_PORT=8080 \
+    -v wtf-data:/var/opt/WhyTheFuckIsMyNetworkSoSlow sophistsolutionsinc/whythefuckismynetworksoslow
+```
+
+Then open <http://localhost:8080/>. On Windows, run the `.msi` from the newest
+[release](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/releases), then open <http://localhost/>.
+
+- **[Getting started](Documentation/Getting-Started.md)** - the rest: Ubuntu without Docker, what to expect in the first
+  minutes, settings, logs, upgrading, uninstalling.
 - Installers: the [Releases page](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/releases). The Windows
   installer is not signed: if Windows says "Windows protected your PC", click More info, then Run anyway.
 - Once installed, WTF runs as a background service, serving its web page and its API on one port - 80 by default
