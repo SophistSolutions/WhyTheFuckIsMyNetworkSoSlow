@@ -90,8 +90,7 @@ auto RolledUpDevices::MapAggregatedID2ItsRollupID (const GUID& aggregatedDeviceI
 void RolledUpDevices::ResetUserOverrides (DBAccess::Mgr* dbAccessMgr, const Mapping<GUID, Device::UserOverridesType>& userOverrides)
 {
     RequireNotNull (dbAccessMgr);
-    RolledUpNetworkInterfaces networkInterfacesRollup = RolledUpNetworkInterfaces::GetCached (dbAccessMgr);
-    fStarterRollups_                                  = userOverrides.Map<DeviceCollection> ([] (const auto& guid2UOTPair) -> Device {
+    fStarterRollups_ = userOverrides.Map<DeviceCollection> ([] (const auto& guid2UOTPair) -> Device {
         Device d;
         d.fID            = guid2UOTPair.fKey;
         d.fUserOverrides = guid2UOTPair.fValue;
