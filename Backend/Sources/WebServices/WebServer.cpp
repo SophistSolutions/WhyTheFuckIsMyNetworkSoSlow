@@ -298,7 +298,9 @@ public:
                       }
                       optional<Set<GUID>> ids = nullopt;
                       if (auto o = args.Lookup ("ids"sv)) {
-                          ids = kSequenceOfGUIDMapper_.ToObject<Set<GUID>> (Variant::JSON::Reader{}.Read (o->As<String> ()));
+                          ClientErrorException::TreatExceptionsAsClientError ([&] () {
+                              ids = kSequenceOfGUIDMapper_.ToObject<Set<GUID>> (Variant::JSON::Reader{}.Read (o->As<String> ()));
+                          });
                       }
                       if (args.LookupValue ("recurse"sv, false).As<bool> ()) {
                           WriteResponse (m.rwResponse (), kDevices_, Device::kMapper.FromObject (fWSAPI_->GetDevices_Recurse (ids, sort)));
@@ -321,7 +323,10 @@ public:
                   [this] (Message& m, const String& id) {
                       ActiveCallCounter_ acc{*this};
                       using JSON::Patch::OperationItemsType;
-                      fWSAPI_->PatchDevice (id, OperationItemsType::kMapper.ToObject<OperationItemsType> (Variant::JSON::Reader{}.Read (m.rwRequest ().GetBody ())));
+                      fWSAPI_->PatchDevice (id, ClientErrorException::TreatExceptionsAsClientError ([&] () {
+                                                return OperationItemsType::kMapper.ToObject<OperationItemsType> (
+                                                    Variant::JSON::Reader{}.Read (m.rwRequest ().GetBody ()));
+                                            }));
                       m.rwResponse ().status = IO::Network::HTTP::StatusCodes::kNoContent;
                   }},
 
@@ -353,7 +358,9 @@ public:
                       Mapping<String, DataExchange::VariantValue> args = PickoutParamValues (m.rwRequest ());
                       optional<Set<GUID>>                         ids  = nullopt;
                       if (auto o = args.Lookup ("ids"sv)) {
-                          ids = kSequenceOfGUIDMapper_.ToObject<Set<GUID>> (Variant::JSON::Reader{}.Read (o->As<String> ()));
+                          ClientErrorException::TreatExceptionsAsClientError ([&] () {
+                              ids = kSequenceOfGUIDMapper_.ToObject<Set<GUID>> (Variant::JSON::Reader{}.Read (o->As<String> ()));
+                          });
                       }
                       if (args.LookupValue ("recurse"sv, false).As<bool> ()) {
                           WriteResponse (m.rwResponse (), kNetworks_, Network::kMapper.FromObject (fWSAPI_->GetNetworks_Recurse (ids)));
@@ -376,7 +383,10 @@ public:
                   [this] (Message& m, const String& id) {
                       ActiveCallCounter_ acc{*this};
                       using JSON::Patch::OperationItemsType;
-                      fWSAPI_->PatchNetwork (id, OperationItemsType::kMapper.ToObject<OperationItemsType> (Variant::JSON::Reader{}.Read (m.rwRequest ().GetBody ())));
+                      fWSAPI_->PatchNetwork (id, ClientErrorException::TreatExceptionsAsClientError ([&] () {
+                                                 return OperationItemsType::kMapper.ToObject<OperationItemsType> (
+                                                     Variant::JSON::Reader{}.Read (m.rwRequest ().GetBody ()));
+                                             }));
                       m.rwResponse ().status = IO::Network::HTTP::StatusCodes::kNoContent;
                   }},
 
