@@ -48,7 +48,8 @@ unzipped, one file per platform, named for it - so a tester downloads one file a
    done
    ```
 
-8. Write the release's notes (below) to `notes.md`, then
+8. Write the release's notes (below) to `notes.md` - one line per paragraph or list item, as GitHub shows each line
+   break - then
    `gh release create $VER -R $R --target v1-Release --prerelease --title "$VER {<date>}" --notes-file notes.md *.msi *.deb`
 
 9. The Docker image: CI pushed it with the release commit - check that run's `docker-image` job, and that Docker Hub has
@@ -73,7 +74,7 @@ has the details: settings, logs, upgrading, uninstalling.
   `sudo apt install ./whythefuckismynetworksoslow-<VER>-ubuntu-<version>_x86_64.deb` - and open http://localhost/
 - **Docker (Linux)**:
   `docker run -d --name wtf --network host -e WTF_PORT=8080 -v wtf-data:/var/opt/WhyTheFuckIsMyNetworkSoSlow sophistsolutionsinc/whythefuckismynetworksoslow:<VER>`
-  - and open http://<host>:8080/
+  and open `http://<host>:8080/`
 
 WTF serves its page on port 80 by default - `WebServerPort` in AppSettings.json changes it (see Getting started).
 
