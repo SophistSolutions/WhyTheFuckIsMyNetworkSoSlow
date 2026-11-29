@@ -37,6 +37,23 @@ done.
     network so identified marked as such in the API and UI. Proposed: ties go to the oldest anchor; label each open
     question with the step that needs it settled.
 
+- **TSan testing** (LGP 2026-11-28: part of the development plan): a ThreadSanitizer build of WTF, run under load - before
+  each release, and after each Stroika upgrade. A scratch run on medusa (2026-11-27, 1 hour, no crash) reported 6 data
+  races (one Stroika race, already fixed on v3-Dev) and WTF's own `DBAccess::Mgr` lock order. To make it routine, from
+  that scratch setup (medusa:/Sandbox/claude/wtf-load):
+  - A `Debug-TSan` configuration, Linux g++ only, and not a default one (`make all` would build it everywhere) - in
+    StroikaRoot: `./configure Debug-TSan --config-tag Unix --compiler-driver g++ --apply-default-debug-flags
+    --sanitize none,thread --block-allocation disable --mongo-cxx-driver no --trace2file enable`
+  - The load scripts, into the repo. Four phases of 15 minutes, each adding load: 8 API readers (the UI's requests,
+    by-ID fetches, blobs, bad requests); then 2 clients that drop connections mid-request, 2 user-settings patchers,
+    and docker networks and containers coming and going; then 48 fake SSDP devices; then bursts of 24 more readers. A
+    watcher stops the run at a crash. WTF runs in a container on the host network, on its own port, with a copy of a
+    database.
+  - `TSAN_OPTIONS=suppressions=<StroikaRoot>/Tests/ThreadSanitizerSuppressions.supp:halt_on_error=0:second_deadlock_stack=1:history_size=4:log_path=...`,
+    and a script that groups the reports by source location.
+  - A step in ReleaseScript.md, before "Push `v1-Dev`": each new report triaged - a Stroika race gets a Stroika issue,
+    a WTF one gets fixed.
+
 - **SSDP "last seen"**: once https://github.com/SophistSolutions/Stroika/issues/1256 gives `SSDP::Advertisement` the
   time it was heard, `SSDPDeviceDiscoverer_::Refresh_` extends seen.UDP to when each advertisement was last heard, not to
   now - today a device that leaves without a byebye looks seen until its max-age runs out (often 30 minutes).
