@@ -96,11 +96,12 @@ Mgr::Mgr ()
     fNetworkInterfaceTableConnection_ =
         Document::ObjectCollection::New<NetworkInterface> (conn.CreateCollection ("NetworkInterfaces"sv), kDBObjectMapper_);
 
+    // Each table is read before its cache is locked: everywhere else the cache's lock is taken first, then the table's
     try {
         Debug::TimingTrace ttrc{"...load of fCachedDeviceUserSettings_ from database ", 1s};
-        fCachedDeviceUserSettings_.store (Mapping<GUID, Model::Device::UserOverridesType>{
-            fDeviceUserSettingsTableConnection_.rwget ().cref ().GetAll ().Map<Iterable<KeyValuePair<GUID, Model::Device::UserOverridesType>>> (
-                [] (const auto& i) { return KeyValuePair<GUID, Model::Device::UserOverridesType>{i.fDeviceID, i.fUserSettings}; })});
+        auto userSettings = fDeviceUserSettingsTableConnection_.rwget ().cref ().GetAll ().Map<Mapping<GUID, Model::Device::UserOverridesType>> (
+            [] (const auto& i) { return KeyValuePair<GUID, Model::Device::UserOverridesType>{i.fDeviceID, i.fUserSettings}; });
+        fCachedDeviceUserSettings_.store (move (userSettings));
     }
     catch (...) {
         Logger::sThe.Log (Logger::eCriticalError, "Failed to load fCachedDeviceUserSettings_ from db: {}"_f, current_exception ());
@@ -108,9 +109,9 @@ Mgr::Mgr ()
     }
     try {
         Debug::TimingTrace ttrc{"...load of fCachedNetworkUserSettings_ from database ", 1s};
-        fCachedNetworkUserSettings_.store (
-            fNetworkUserSettingsTableConnection_.rwget ().cref ().GetAll ().Map<Mapping<GUID, Model::Network::UserOverridesType>> (
-                [] (const auto& i) { return KeyValuePair<GUID, Model::Network::UserOverridesType>{i.fNetworkID, i.fUserSettings}; }));
+        auto userSettings = fNetworkUserSettingsTableConnection_.rwget ().cref ().GetAll ().Map<Mapping<GUID, Model::Network::UserOverridesType>> (
+            [] (const auto& i) { return KeyValuePair<GUID, Model::Network::UserOverridesType>{i.fNetworkID, i.fUserSettings}; });
+        fCachedNetworkUserSettings_.store (move (userSettings));
     }
     catch (...) {
         Logger::sThe.Log (Logger::eCriticalError, "Failed to load fCachedNetworkUserSettings_ from db: {}"_f, current_exception ());
