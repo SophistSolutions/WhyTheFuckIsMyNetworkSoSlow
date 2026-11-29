@@ -3,6 +3,8 @@
  */
 #include "Stroika/Frameworks/StroikaPreComp.h"
 
+#include <atomic>
+
 #include "Stroika/Foundation/Cache/TimedCache.h"
 #include "Stroika/Foundation/Common/GUID.h"
 #include "Stroika/Foundation/Common/KeyValuePair.h"
@@ -53,9 +55,9 @@ using WebServices::Model::NetworkInterfaceCollection;
 using IntegratedModel::Private_::RolledUpDevices;
 
 namespace {
-    // Counts InvalidateCache calls - changes of user settings - so a cache fill can tell one came while it ran; guarded by
-    // sRolledUpDevicesSoFar_'s lock
-    unsigned int sUserSettingsGeneration_{0};
+    // Counts InvalidateCache calls - changes of user settings: a cache fill recomputes a rollup whose fUserSettingsGeneration_
+    // differs, so InvalidateCache itself is cheap and takes no lock
+    atomic<unsigned int> sUserSettingsGeneration_{0};
 }
 
 /*
@@ -88,7 +90,7 @@ auto RolledUpDevices::MapAggregatedID2ItsRollupID (const GUID& aggregatedDeviceI
     return fRaw2RollupIDMap_.Lookup (aggregatedDeviceID);
 }
 
-void RolledUpDevices::ResetUserOverrides (DBAccess::Mgr* dbAccessMgr, const Mapping<GUID, Device::UserOverridesType>& userOverrides)
+void RolledUpDevices::ResetUserOverrides_ (DBAccess::Mgr* dbAccessMgr, const Mapping<GUID, Device::UserOverridesType>& userOverrides)
 {
     RequireNotNull (dbAccessMgr);
     fStarterRollups_ = userOverrides.Map<DeviceCollection> ([] (const auto& guid2UOTPair) -> Device {
@@ -145,10 +147,9 @@ RolledUpDevices RolledUpDevices::GetCached (DBAccess::Mgr* dbAccessMgr, Time::Du
 
         // Start with the existing rolled up objects
         // and merge in any more recent discovery changes
-        unsigned int    userSettingsGeneration{};
-        RolledUpDevices result = [&] () {
-            auto lk                = sRolledUpDevicesSoFar_.cget ();
-            userSettingsGeneration = sUserSettingsGeneration_;
+        unsigned int    userSettingsGeneration = sUserSettingsGeneration_; // read before the user settings it vouches for
+        RolledUpDevices result                 = [&] () {
+            auto lk = sRolledUpDevicesSoFar_.cget ();
             if (lk.cref () == nullopt) {
                 dbAccessMgr->CheckDatabaseLoadCompleted ();
                 // @todo add more stuff here - empty preset rules from DB
@@ -156,6 +157,7 @@ RolledUpDevices RolledUpDevices::GetCached (DBAccess::Mgr* dbAccessMgr, Time::Du
                 // maybe make CTOR for rolledupnetworks take in ital DB netwworks and rules, and have copyis CTOR taking orig networks and new rules?
                 RolledUpDevices initialDBDevices{dbAccessMgr, dbAccessMgr->GetRawDevices (), dbAccessMgr->GetDeviceUserSettings (),
                                                  rolledUpNetworks, rolledUpNetworkInterfacess};
+                initialDBDevices.fUserSettingsGeneration_ = userSettingsGeneration;
                 return initialDBDevices;
             }
             else {
@@ -167,29 +169,22 @@ RolledUpDevices RolledUpDevices::GetCached (DBAccess::Mgr* dbAccessMgr, Time::Du
                 return r;
             }
         }();
+        if (result.fUserSettingsGeneration_ != userSettingsGeneration) {
+            result.ResetUserOverrides_ (dbAccessMgr, dbAccessMgr->GetDeviceUserSettings ());
+            result.fUserSettingsGeneration_ = userSettingsGeneration;
+        }
         // not sure we want to allow this? @todo consider throwing here or asserting out cuz nets rollup IDs would change after this
         result.MergeIn (dbAccessMgr, IntegratedModel::Private_::FromDiscovery::GetDevices ());
-        {
-            auto lk = sRolledUpDevicesSoFar_.rwget ();
-            // An InvalidateCache since the copy above changed the stored rollup's user settings: storing result as is would undo it
-            if (userSettingsGeneration != sUserSettingsGeneration_) {
-                result.ResetUserOverrides (dbAccessMgr, dbAccessMgr->GetDeviceUserSettings ());
-            }
-            lk.store (result); // save here so we can update rollup networks instead of creating anew each time
-        }
+        // save here so we can update rollup networks instead of creating anew each time; after an InvalidateCache while this ran,
+        // its fUserSettingsGeneration_ is behind, so the next fill applies the new user settings
+        sRolledUpDevicesSoFar_.store (result);
         return result;
     });
 }
 
-void RolledUpDevices::InvalidateCache (DBAccess::Mgr* dbAccessMgr)
+void RolledUpDevices::InvalidateCache ()
 {
-    RequireNotNull (dbAccessMgr);
-    auto lk = sRolledUpDevicesSoFar_.rwget ();
     ++sUserSettingsGeneration_;
-    if (lk->has_value ()) {
-        lk.rwref ()->ResetUserOverrides (dbAccessMgr, dbAccessMgr->GetDeviceUserSettings ());
-    }
-    // else OK if not yet loaded, nothing to invalidate
 }
 
 auto RolledUpDevices::MergeIn_ (DBAccess::Mgr* dbAccessMgr, const Device& d2MergeIn) -> PassFailType_

@@ -61,18 +61,18 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
 
     public:
         /**
+         *  Call after a change of user settings. Cheap: the next cache fill recomputes the rollup with the new settings, on its
+         *  own copy, holding no lock - so till then (allowedStaleness), GetCached can return a rollup from before the change.
+         *
          *  \note   \em Thread-Safety   <a href="Thread-Safety.md#Internally-Synchronized-Thread-Safety">Internally-Synchronized-Thread-Safety</a>
          */
-        static void InvalidateCache (DBAccess::Mgr* dbAccessMgr);
+        static void InvalidateCache ();
 
     public:
         /**
          *  This returns the current rolled up network objects.
          */
         nonvirtual NetworkCollection GetNetworks () const;
-
-    public:
-        nonvirtual void ResetUserOverrides (DBAccess::Mgr* dbAccessMgr, const Mapping<GUID, Network::UserOverridesType>& userOverrides);
 
     public:
         /**
@@ -95,6 +95,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
             ePass,
             eFail
         };
+        void ResetUserOverrides_ (DBAccess::Mgr* dbAccessMgr, const Mapping<GUID, Network::UserOverridesType>& userOverrides);
         // if fails simple merge, returns false, so must call recomputeall
         PassFailType_ MergeIn_ (DBAccess::Mgr* dbAccessMgr, const Network& net2MergeIn);
         /*
@@ -124,6 +125,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
         NetworkCollection                       fRolledUpNetworks_;
         Mapping<GUID, GUID>                     fMapAggregatedNetID2RollupID_; // each aggregate netid is mapped to at most one rollup id)
         Mapping<Network::FingerprintType, GUID> fMapFingerprint2RollupID;      // each fingerprint can map to at most one rollup...
+        unsigned int                            fUserSettingsGeneration_{}; // the count of InvalidateCache calls its user settings are from
     private:
         static Synchronized<optional<RolledUpNetworks>> sRolledUpNetworks_;
     };

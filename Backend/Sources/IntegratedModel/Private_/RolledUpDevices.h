@@ -59,9 +59,12 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
 
     public:
         /**
+         *  Call after a change of user settings. Cheap: the next cache fill recomputes the rollup with the new settings, on its
+         *  own copy, holding no lock - so till then (allowedStaleness), GetCached can return a rollup from before the change.
+         *
          *  \note   \em Thread-Safety   <a href="Thread-Safety.md#Internally-Synchronized-Thread-Safety">Internally-Synchronized-Thread-Safety</a>
          */
-        static void InvalidateCache (DBAccess::Mgr* dbAccessMgr);
+        static void InvalidateCache ();
 
     public:
         /**
@@ -77,9 +80,6 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
         nonvirtual auto MapAggregatedID2ItsRollupID (const GUID& aggregatedDeviceID) const -> optional<GUID>;
 
     public:
-        nonvirtual void ResetUserOverrides (DBAccess::Mgr* dbAccessMgr, const Mapping<GUID, Device::UserOverridesType>& userOverrides);
-
-    public:
         nonvirtual void MergeIn (DBAccess::Mgr* dbAccessMgr, const Iterable<Device>& devices2MergeIn);
 
     private:
@@ -87,6 +87,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
             ePass,
             eFail
         };
+        void ResetUserOverrides_ (DBAccess::Mgr* dbAccessMgr, const Mapping<GUID, Device::UserOverridesType>& userOverrides);
         // if fails simple merge, returns false, so must call recomputeall
         PassFailType_ MergeIn_ (DBAccess::Mgr* dbAccessMgr, const Device& d2MergeIn);
         void          MergeInUpdate_ (const Device& rollupDevice, const Device& newDevice2MergeIn);
@@ -102,6 +103,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
         Mapping<GUID, GUID>       fRaw2RollupIDMap_; // each aggregate deviceid is mapped to at most one rollup id)
         RolledUpNetworks          fUseRolledUpNetworks;
         RolledUpNetworkInterfaces fUseNetworkInterfaceRollups;
+        unsigned int              fUserSettingsGeneration_{}; // the count of InvalidateCache calls its user settings are from
         // sRolledUpDevicesSoFar_: keep a cache of the rolled up devices so far, just
         // as a slight performance tweek
         static Synchronized<optional<RolledUpDevices>> sRolledUpDevicesSoFar_;

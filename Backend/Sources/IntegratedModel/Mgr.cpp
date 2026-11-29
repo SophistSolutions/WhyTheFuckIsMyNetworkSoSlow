@@ -279,7 +279,7 @@ void IntegratedModel::Mgr::SetDeviceUserSettings (const Common::GUID& id, const 
 {
     AssertNotNull (sDBAccessMgr_);
     if (sDBAccessMgr_->SetDeviceUserSettings (id, settings)) {
-        RollupSummary_::RolledUpDevices::InvalidateCache (sDBAccessMgr_.get ());
+        RollupSummary_::RolledUpDevices::InvalidateCache ();
     }
 }
 
@@ -352,7 +352,7 @@ void IntegratedModel::Mgr::SetNetworkUserSettings (const Common::GUID& id, const
 {
     AssertNotNull (sDBAccessMgr_);
     if (sDBAccessMgr_->SetNetworkUserSettings (id, settings)) {
-        RollupSummary_::RolledUpNetworks::InvalidateCache (sDBAccessMgr_.get ());
+        RollupSummary_::RolledUpNetworks::InvalidateCache ();
     }
 }
 

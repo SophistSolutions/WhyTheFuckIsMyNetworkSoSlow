@@ -3,6 +3,8 @@
  */
 #include "Stroika/Frameworks/StroikaPreComp.h"
 
+#include <atomic>
+
 #include "Stroika/Foundation/Cache/TimedCache.h"
 #include "Stroika/Foundation/Common/GUID.h"
 #include "Stroika/Foundation/Common/KeyValuePair.h"
@@ -53,9 +55,9 @@ using WebServices::Model::NetworkInterfaceCollection;
 using IntegratedModel::Private_::RolledUpNetworks;
 
 namespace {
-    // Counts InvalidateCache calls - changes of user settings - so a cache fill can tell one came while it ran; guarded by
-    // sRolledUpNetworks_'s lock
-    unsigned int sUserSettingsGeneration_{0};
+    // Counts InvalidateCache calls - changes of user settings: a cache fill recomputes a rollup whose fUserSettingsGeneration_
+    // differs, so InvalidateCache itself is cheap and takes no lock
+    atomic<unsigned int> sUserSettingsGeneration_{0};
 }
 
 /*
@@ -80,7 +82,7 @@ RolledUpNetworks::RolledUpNetworks (DBAccess::Mgr* dbAccessMgr, const Iterable<N
     MergeIn (dbAccessMgr, nets2MergeIn);
 }
 
-void RolledUpNetworks::ResetUserOverrides (DBAccess::Mgr* dbAccessMgr, const Mapping<GUID, Network::UserOverridesType>& userOverrides)
+void RolledUpNetworks::ResetUserOverrides_ (DBAccess::Mgr* dbAccessMgr, const Mapping<GUID, Network::UserOverridesType>& userOverrides)
 {
     RequireNotNull (dbAccessMgr);
     fStarterRollups_ = userOverrides.Map<NetworkCollection> ([] (const auto& guid2UOTPair) -> Network {
@@ -141,19 +143,21 @@ RolledUpNetworks RolledUpNetworks::GetCached (DBAccess::Mgr* dbAccessMgr, Time::
 
         // Start with the existing rolled up objects
         // and merge in any more recent discovery changes
-        unsigned int     userSettingsGeneration{};
-        RolledUpNetworks result = [allowedStaleness, dbAccessMgr, &userSettingsGeneration] () {
+        unsigned int     userSettingsGeneration = sUserSettingsGeneration_; // read before the user settings it vouches for
+        RolledUpNetworks result                 = [allowedStaleness, dbAccessMgr, userSettingsGeneration] () {
             auto rolledUpNetworkInterfacess = RolledUpNetworkInterfaces::GetCached (dbAccessMgr, allowedStaleness * 3.0); // longer allowedStaleness cuz we dont care much about this and the parts
             // we look at really dont change
-            auto lk                = sRolledUpNetworks_.cget ();
-            userSettingsGeneration = sUserSettingsGeneration_;
+            auto lk = sRolledUpNetworks_.cget ();
             if (lk.cref () == nullopt) {
                 // first time through, so load from database lazily
                 dbAccessMgr->CheckDatabaseLoadCompleted ();
                 // @todo add more stuff here - empty preset rules from DB
                 // merge two tables - ID to fingerprint and user settings tables and store those in this rollup early
                 // maybe make CTOR for rolledupnetworks take in ital DB netwworks and rules, and have copyis CTOR taking orig networks and new rules?
-                return RolledUpNetworks{dbAccessMgr, dbAccessMgr->GetRawNetworks (), dbAccessMgr->GetNetworkUserSettings (), rolledUpNetworkInterfacess};
+                RolledUpNetworks initialDBNetworks{dbAccessMgr, dbAccessMgr->GetRawNetworks (), dbAccessMgr->GetNetworkUserSettings (),
+                                                   rolledUpNetworkInterfacess};
+                initialDBNetworks.fUserSettingsGeneration_ = userSettingsGeneration;
+                return initialDBNetworks;
             }
             else {
                 // the stored rollup holds the interface rollup of its first fill: give it the current one, or a network's
@@ -163,28 +167,21 @@ RolledUpNetworks RolledUpNetworks::GetCached (DBAccess::Mgr* dbAccessMgr, Time::
                 return r;
             }
         }();
-        result.MergeIn (dbAccessMgr, IntegratedModel::Private_::FromDiscovery::GetNetworks ());
-        {
-            auto lk = sRolledUpNetworks_.rwget ();
-            // An InvalidateCache since the copy above changed the stored rollup's user settings: storing result as is would undo it
-            if (userSettingsGeneration != sUserSettingsGeneration_) {
-                result.ResetUserOverrides (dbAccessMgr, dbAccessMgr->GetNetworkUserSettings ());
-            }
-            lk.store (result); // save here so we can update rollup networks instead of creating anew each time
+        if (result.fUserSettingsGeneration_ != userSettingsGeneration) {
+            result.ResetUserOverrides_ (dbAccessMgr, dbAccessMgr->GetNetworkUserSettings ());
+            result.fUserSettingsGeneration_ = userSettingsGeneration;
         }
+        result.MergeIn (dbAccessMgr, IntegratedModel::Private_::FromDiscovery::GetNetworks ());
+        // save here so we can update rollup networks instead of creating anew each time; after an InvalidateCache while this ran,
+        // its fUserSettingsGeneration_ is behind, so the next fill applies the new user settings
+        sRolledUpNetworks_.store (result);
         return result;
     });
 }
 
-void RolledUpNetworks::InvalidateCache (DBAccess::Mgr* dbAccessMgr)
+void RolledUpNetworks::InvalidateCache ()
 {
-    RequireNotNull (dbAccessMgr);
-    auto lk = sRolledUpNetworks_.rwget ();
     ++sUserSettingsGeneration_;
-    if (lk->has_value ()) {
-        lk.rwref ()->ResetUserOverrides (dbAccessMgr, dbAccessMgr->GetNetworkUserSettings ());
-    }
-    // else OK if not yet loaded, nothing to invalidate
 }
 
 auto RolledUpNetworks::MergeIn_ (DBAccess::Mgr* dbAccessMgr, const Network& net2MergeIn) -> PassFailType_
