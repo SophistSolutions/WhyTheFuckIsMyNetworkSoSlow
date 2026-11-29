@@ -65,18 +65,11 @@ The TLDR from Release-Notes.md, then:
 ```markdown
 ## Install
 
-[Getting started](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/blob/<VER>/Documentation/Getting-Started.md)
-has the details: settings, logs, upgrading, uninstalling.
+- **Linux, with Docker**: `docker run -d --name wtf --network host --restart unless-stopped -e WTF_PORT=8080 -v wtf-data:/var/opt/WhyTheFuckIsMyNetworkSoSlow sophistsolutionsinc/whythefuckismynetworksoslow:<VER>` - then open http://localhost:8080/
+- **Windows 10/11**: download [WhyTheFuckIsMyNetworkSoSlow-Windows-<VER>-x86_64.msi](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/releases/download/<VER>/WhyTheFuckIsMyNetworkSoSlow-Windows-<VER>-x86_64.msi) and run it (it is not signed: if Windows says "Windows protected your PC", click More info, then Run anyway). Then open http://localhost/
+- **Ubuntu without Docker**: download the `.deb` for your version - [22.04](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/releases/download/<VER>/whythefuckismynetworksoslow-<VER>-ubuntu-22.04_x86_64.deb), [24.04](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/releases/download/<VER>/whythefuckismynetworksoslow-<VER>-ubuntu-24.04_x86_64.deb), [26.04](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/releases/download/<VER>/whythefuckismynetworksoslow-<VER>-ubuntu-26.04_x86_64.deb) - then `sudo apt install ./<that file>`, and open http://localhost/
 
-- **Windows 10/11**: download the `.msi` and run it (it is not signed: if Windows says "Windows protected your PC", click
-  More info, then Run anyway). Then open http://localhost/
-- **Ubuntu 22.04, 24.04, 26.04**: download the `.deb` for your version, then
-  `sudo apt install ./whythefuckismynetworksoslow-<VER>-ubuntu-<version>_x86_64.deb` - and open http://localhost/
-- **Docker (Linux)**:
-  `docker run -d --name wtf --network host -e WTF_PORT=8080 -v wtf-data:/var/opt/WhyTheFuckIsMyNetworkSoSlow sophistsolutionsinc/whythefuckismynetworksoslow:<VER>`
-  and open `http://<host>:8080/`
-
-WTF serves its page on port 80 by default - `WebServerPort` in AppSettings.json changes it (see Getting started).
+[Getting started](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/blob/<VER>/Documentation/Getting-Started.md) has the details: settings, logs, upgrading, uninstalling.
 
 ## Details
 
