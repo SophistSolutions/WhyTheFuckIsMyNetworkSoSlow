@@ -70,6 +70,9 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common {
         template <Stroika::Foundation::Common::invocable_r<VALUE> CACHE_FILLER_T>
         nonvirtual VALUE LookupValue (TimeStampDifferenceType maxAge, CACHE_FILLER_T&& cacheFiller);
 
+    public:
+        nonvirtual void Add (const VALUE& value);
+
     private:
         std::mutex    fMutex_;
         StroikaCache_ fCache_;

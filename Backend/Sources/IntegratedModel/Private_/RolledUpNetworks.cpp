@@ -132,7 +132,7 @@ RolledUpNetworks RolledUpNetworks::GetCached (DBAccess::Mgr* dbAccessMgr, Time::
     // sCache_.fHoldWriteLockDuringCacheFill = true; // so only one call to filler lambda at a time
     // NOW testable with TRAITS on TimedCache!!! --LGP 2026-03-27
     // BUT because of DEADLOCK issue noted below - probably should explicitly set to FALSE (already defaults to false) --LGP 2026-03-27
-    return sCache_.LookupValue (allowedStaleness, [allowedStaleness, dbAccessMgr] () -> RolledUpNetworks {
+    auto cacheFiller = [allowedStaleness, dbAccessMgr] () -> RolledUpNetworks {
         /*
          *  DEADLOCK NOTE
          *      Since this can be called while rolling up DEVICES, its important that this code not call anything involving device rollup since
@@ -176,7 +176,16 @@ RolledUpNetworks RolledUpNetworks::GetCached (DBAccess::Mgr* dbAccessMgr, Time::
         // its fUserSettingsGeneration_ is behind, so the next fill applies the new user settings
         sRolledUpNetworks_.store (result);
         return result;
-    });
+    };
+    // a cached rollup from before the last InvalidateCache (one that returned before this call) is recomputed - whatever
+    // allowedStaleness says - so a GET after an edit shows it
+    unsigned int     userSettingsGeneration = sUserSettingsGeneration_;
+    RolledUpNetworks result                 = sCache_.LookupValue (allowedStaleness, cacheFiller);
+    if (result.fUserSettingsGeneration_ < userSettingsGeneration) {
+        result = cacheFiller ();
+        sCache_.Add (result);
+    }
+    return result;
 }
 
 void RolledUpNetworks::InvalidateCache ()

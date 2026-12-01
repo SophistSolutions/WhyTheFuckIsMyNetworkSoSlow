@@ -136,7 +136,7 @@ RolledUpDevices RolledUpDevices::GetCached (DBAccess::Mgr* dbAccessMgr, Time::Du
     // sCache_.fHoldWriteLockDuringCacheFill = true; // so only one call to filler lambda at a time
     // NOW testable with TRAITS on TimedCache!!! --LGP 2026-03-27
     // BUT because of DEADLOCK issue noted below - probably should explicitly set to FALSE (already defaults to false) --LGP 2026-03-27
-    return sCache_.LookupValue (allowedStaleness, [dbAccessMgr, allowedStaleness] () -> RolledUpDevices {
+    auto cacheFiller = [dbAccessMgr, allowedStaleness] () -> RolledUpDevices {
         Debug::TraceContextBumper ctx{Stroika_Foundation_Debug_OptionalizeTraceArgs ("...RolledUpDevices::GetCached...cachefiller")};
         Debug::TimingTrace        ttrc{L"RolledUpDevices::GetCached...cachefiller", 1s};
 
@@ -179,7 +179,16 @@ RolledUpDevices RolledUpDevices::GetCached (DBAccess::Mgr* dbAccessMgr, Time::Du
         // its fUserSettingsGeneration_ is behind, so the next fill applies the new user settings
         sRolledUpDevicesSoFar_.store (result);
         return result;
-    });
+    };
+    // a cached rollup from before the last InvalidateCache (one that returned before this call) is recomputed - whatever
+    // allowedStaleness says - so a GET after an edit shows it
+    unsigned int    userSettingsGeneration = sUserSettingsGeneration_;
+    RolledUpDevices result                 = sCache_.LookupValue (allowedStaleness, cacheFiller);
+    if (result.fUserSettingsGeneration_ < userSettingsGeneration) {
+        result = cacheFiller ();
+        sCache_.Add (result);
+    }
+    return result;
 }
 
 void RolledUpDevices::InvalidateCache ()

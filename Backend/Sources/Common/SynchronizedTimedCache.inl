@@ -61,11 +61,14 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common {
             }
         }
         VALUE v = std::forward<CACHE_FILLER_T> (cacheFiller) ();
-        {
-            std::lock_guard critSec{fMutex_};
-            fCache_.Add (v);
-        }
+        Add (v);
         return v;
+    }
+    template <typename VALUE>
+    inline void SynchronizedTimedCache<void, VALUE>::Add (const VALUE& value)
+    {
+        std::lock_guard critSec{fMutex_};
+        fCache_.Add (value);
     }
 #endif
 
