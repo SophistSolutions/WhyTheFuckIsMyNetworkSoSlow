@@ -13,6 +13,7 @@ Makefile text eol=lf diff
 *.mk text eol=lf diff
 *.pl text eol=lf diff
 *.PATCH text eol=lf diff
+*.patch text eol=lf diff
 *.h text diff
 *.inl text diff
 *.cpp text diff

@@ -46,7 +46,9 @@ version only when one is needed, a compiler bug say (LGP, 2026-10-23). On Window
 - `Installers/` - .deb and .rpm (each with a systemd unit), and the WiX .msi. `Installers/Docker/` makes a Docker image
   for Linux from the Release .deb; CI publishes it (`:dev` from `v1-Dev`, `:<VERSION>` from `v1-Release`).
 - `ThirdPartyComponents/` - Stroika (git submodule, at `StroikaRoot`) and `EthernetMACAddressOUIPrefixes` (nmap's
-  mac-prefixes file, downloaded by the build).
+  mac-prefixes file, downloaded by the build). `Stroika/Patches/<Stroika version>/` - fixes WTF carries until a Stroika
+  release has them (a v3-Dev commit, say), which make applies to StroikaRoot (so `git status` shows the submodule ` m`),
+  and `make distclean` removes.
 - `DockerBuildContainers/` - WTF's build images (built on Stroika's), published as
   `sophistsolutionsinc/whythefuckismynetworksoslow-*:v1` by the `build-Dev-Docker-Containers` workflow (run by hand).
 - `.github/workflows/build-N-test.yml` - CI on every push: builds on Ubuntu 22.04, 24.04 and 26.04, macOS and
@@ -111,8 +113,10 @@ Stroika's build section applies. The WTF-specific parts:
 
 Between Stroika releases the submodule tracks Stroika's `v3-Dev`. To upgrade:
 1. `git status` - note what is local, the submodule pointer especially.
-2. Move the submodule, from WTF's root: `make latest-submodules STROIKA_COMMIT=v3-Dev` (a checkout and pull in
-   StroikaRoot; `STROIKA_COMMIT=<tag>` for a release).
+2. Move the submodule, from WTF's root: `make latest-submodules STROIKA_COMMIT=v3-Dev` (it removes WTF's patches, then
+   a checkout and pull in StroikaRoot; `STROIKA_COMMIT=<tag>` for a release). Then delete
+   `ThirdPartyComponents/Stroika/Patches/<the old version>/`, once the new Stroika has each fix its patches name - the
+   build warns of a directory for another version, and of a patch already in Stroika.
 3. Read Stroika's `Release-Notes.md`, "Upgrade Notes (X to Y)", for every release passed (`git describe` in the
    submodule, before and after). For each note, search WTF (excluding `ThirdPartyComponents/`); and compare WTF's
    Skel-derived files - the top `Makefile`, `Workspaces/`, `Installers/Makefile`, `html/` - with Stroika's

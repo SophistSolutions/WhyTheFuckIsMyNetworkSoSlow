@@ -50,7 +50,9 @@ ifeq ($(shell $(StroikaRoot)Build/Scripts/GetConfigurations --quiet),)
 endif
 
 
-STROIKA_CONFIG_PARAMS_COMMON=
+### WTF uses no MongoDB (its database is a LocalDocumentDB or SQLite): so no mongo-cxx-driver, one of the slowest
+### third-party components to build
+STROIKA_CONFIG_PARAMS_COMMON=--mongo-cxx-driver no
 
 STROIKA_CONFIG_PARAMS_DEBUG=--apply-default-debug-flags
 STROIKA_CONFIG_PARAMS_RELEASE=--apply-default-release-flags
@@ -69,8 +71,15 @@ endif
 
 
 
+### Stroika fixes WTF carries until a Stroika release has them - ThirdPartyComponents/Stroika/Patches - applied before
+### Stroika's scripts or sources are used
+.PHONY: apply-stroika-patches
+apply-stroika-patches:
+	@$(MAKE) --directory=ThirdPartyComponents/Stroika --no-print-directory apply-patches MAKE_INDENT_LEVEL=$(MAKE_INDENT_LEVEL)
+
+
 .PHONY: default-configurations
-default-configurations:
+default-configurations:	apply-stroika-patches
 	@if [ ! -d ConfigurationFiles ] ; then $(MAKE) --silent build-root; fi
 	@$(StroikaRoot)Build/Scripts/PrintLevelLeader $(MAKE_INDENT_LEVEL) && $(ECHO) Configuring...
 ifeq ($(DETECTED_HOST_OS), Darwin)
@@ -101,7 +110,7 @@ endif
 		$(StroikaRoot)Build/Scripts/ApplyConfiguration --only-vscode $$i;\
 	done
 
-build-root:
+build-root:	apply-stroika-patches
 	@$(StroikaRoot)Build/Scripts/PrintLevelLeader $(MAKE_INDENT_LEVEL) && $(ECHO) Making BuildRoot...
 	@export MAKE_INDENT_LEVEL=$$(($(MAKE_INDENT_LEVEL)+1)) && cd $(StroikaRoot) && ./Build/Scripts/MakeBuildRoot ../../../
 
@@ -111,10 +120,13 @@ apply-configurations-to-vscode:
 		MAKE_INDENT_LEVEL=$$(($(MAKE_INDENT_LEVEL)+1)) $(StroikaRoot)Build/Scripts/ApplyConfiguration --only-vscode $$i;\
 	done
 
-list-configurations list-configuration-tags apply-configurations apply-configuration apply-configurations-if-needed reconfigure:
+list-configurations list-configuration-tags:
 	@$(MAKE) --directory $(StroikaRoot) --silent CONFIGURATION_TAGS="$(CONFIGURATION_TAGS)" $@
 
-project-files:
+apply-configurations apply-configuration apply-configurations-if-needed reconfigure:	apply-stroika-patches
+	@$(MAKE) --directory $(StroikaRoot) --silent CONFIGURATION_TAGS="$(CONFIGURATION_TAGS)" $@
+
+project-files:	apply-stroika-patches
 	@$(MAKE) --directory $(StroikaRoot) --silent CONFIGURATION_TAGS="$(CONFIGURATION_TAGS)" $@
 
 distclean:
@@ -125,6 +137,7 @@ endif
 	@rm -rf Builds ConfigurationFiles IntermediateFiles
 	@$(MAKE) --no-print-directory clobber MAKE_INDENT_LEVEL=$$(($(MAKE_INDENT_LEVEL)+1))
 	-@$(MAKE) --no-print-directory --directory $(StroikaRoot) --silent $@ MAKE_INDENT_LEVEL=$$(($(MAKE_INDENT_LEVEL)+1))
+	@$(MAKE) --directory=ThirdPartyComponents/Stroika --no-print-directory unapply-patches MAKE_INDENT_LEVEL=$$(($(MAKE_INDENT_LEVEL)+1))
 
 clean clobber:
 ifeq ($(CONFIGURATION),)
@@ -172,6 +185,7 @@ update-submodules:
 STROIKA_COMMIT?=v3-Release
 latest-submodules:
 	@$(StroikaRoot)/Build/Scripts/PrintProgressLine $(MAKE_INDENT_LEVEL) "WTF $(call FUNCTION_CAPITALIZE_WORD,$@):"
+	@$(MAKE) --directory=ThirdPartyComponents/Stroika --no-print-directory unapply-patches MAKE_INDENT_LEVEL=$$(($(MAKE_INDENT_LEVEL)+1))
 	@$(StroikaRoot)/Build/Scripts/PrintProgressLine $$(($(MAKE_INDENT_LEVEL)+1)) "Checkout Latest Stroika (STROIKA_COMMIT=${STROIKA_COMMIT})"
 	@(cd $(StroikaRoot) && git checkout $(STROIKA_COMMIT) --quiet && git pull --quiet)
 

@@ -1,0 +1,21 @@
+Stroika v3-Dev's 3e2237969f (#1241), its ApplyConfiguration hunk: under MSYS2, 3.0d25 runs CreatePackageConfigFiles by a
+C:/... path, which MSYS2's python 3.12 takes as relative - so configure fails ("can't open file .../StroikaRoot/C:/...").
+
+diff --git a/Build/Scripts/ApplyConfiguration b/Build/Scripts/ApplyConfiguration
+index 27c0b1e777..6975586271 100755
+--- a/Build/Scripts/ApplyConfiguration
++++ b/Build/Scripts/ApplyConfiguration
+@@ -636,11 +636,8 @@ def Main(argv):
+         sys.stdout.write("done\n")
+         sys.stdout.write(leader)
+         sys.stdout.flush()
+-        # the Perl ran it by a mixed (C:/...) path on MSYS, to work around MSYS issues with the Visual C++ tools
+-        script = os.path.join(THIS_DIR, "CreatePackageConfigFiles")
+-        if IsHostMSYS():
+-            script = Trim(Backtick(["cygpath", "-m", THIS_DIR])[0]) + "/CreatePackageConfigFiles"
+-        rc = subprocess.call([sys.executable, script, "--configuration", activeConfiguration])
++        # THIS_DIR is in the path form sys.executable takes (a POSIX python3 takes a C:/... path as relative)
++        rc = subprocess.call([sys.executable, os.path.join(THIS_DIR, "CreatePackageConfigFiles"), "--configuration", activeConfiguration])
+         if rc != 0:
+             Die("Error running CreatePackageConfigFiles --configuration " + activeConfiguration + " - exiting\n", rc & 0xFF or 255)
+     if genVSIntellisense:
