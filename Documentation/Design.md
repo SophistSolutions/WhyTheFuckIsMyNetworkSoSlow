@@ -9,6 +9,9 @@ discussions; not a description of the code. "Where the code stands" near the end
 WTF finds the networks and devices it can see and keeps their history. The direction: collect enough measurements to
 tell, when a network goes bad, what is wrong and where.
 
+Mostly that means the host's real wired or Wi-Fi network. Virtual ones - VPNs, docker, Hyper-V, WSL - matter only
+sometimes: getting them roughly right is enough.
+
 ## Principles
 
 - **Record what was seen; derive everything else.** Rules - identity, aging - can then change without losing information.
@@ -111,8 +114,12 @@ A snapshot belongs to an existing object when:
      - no gateway at all (Hyper-V, WSL, a docker bridge): the address range and interface together;
    - a device: a MAC; for a device with only randomized MACs, stable attributes instead - host name with type, OS and
      open ports, SSDP UDN (open).
-3. **several objects qualify:** the one agreeing on the most attributes. Ties: open.
-4. **missing values are filled in** on the object as they become known.
+3. **several objects qualify:** the one agreeing on the most attributes; on a tie, the oldest anchor (decided
+   2026-12-01) - so a snapshot matching several equally (a hotspot seen with several carrier addresses, then with none)
+   never makes a new object.
+4. **missing values are filled in** on the object as they become known. A new network is anchored at once, without
+   waiting for its external-address lookup (decided 2026-12-01): waiting would delay every new network, for the travel
+   router's rare bad case (below).
 
 **The automatic rules err toward splitting**: a wrong split costs a user merge; a wrong merge is much harder to see.
 
@@ -226,8 +233,10 @@ commits that each work alone.
 1. **Identity by attributes; IDs as anchors.** Networks and interfaces stop using hashes; the automatic anchors move out
    of the user-settings tables; network merges are stated by attributes or ID, and the API's PATCH operations and help
    change with them. The automatic rule that makes one network of everything seen through one host-internal interface
-   (a docker bridge, say) carries over. Needs Stroika 3.0d26's interface types - tunnel, PPP, cellular, host-internal -
-   for the network rule (Matching): Stroika 3.0d25 reports every interface on Linux and macOS as Ethernet or Wi-Fi.
+   (a docker bridge, say) carries over. Built on Stroika 3.0d25, whose interface types the network rule (Matching) uses
+   as they are: on Linux and macOS it reports every interface as Ethernet or Wi-Fi, so a VPN or docker bridge there
+   takes the fallback - roughly right, which is enough (Goal). 3.0d26 renames the types and adds PPP, cellular and a
+   host-internal flag: mapped into the rule at that upgrade.
 2. **Snapshots with no identity.** Discovery stops merging devices on a shared IP alone, and stores rows keyed by
    attributes and observer: one row per key, per observer, per run. (One row per key for all time would lose the gaps
    between runs: a device away for two weeks would look seen throughout.) An adapter turns the rows into the per-key
@@ -276,10 +285,6 @@ included, waits for review not). Review rounds set the calendar more than the wo
 
 Each names the step that needs it settled.
 
-- **Ties** (Migration step 1): a snapshot matching several objects equally (a hotspot seen with several carrier
-  addresses, then with none) must not make a new object each time. Proposed: the oldest anchor wins.
-- **Waiting for the external address** (step 1): wait a few minutes for the external-address lookup before anchoring a
-  new Ethernet or Wi-Fi network? It would shrink the travel router's bad case.
 - **Devices with only randomized MACs** (matching on stable attributes, after step 2): which stable attributes, and how
   strong.
 - **Aging** (Aging): bucket sizes and retention; daily summaries, and on whose day; what a device's history should show
