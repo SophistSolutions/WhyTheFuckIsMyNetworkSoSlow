@@ -30,8 +30,8 @@ done.
     just left - and let the user merge and split (#59); (3) fold devices on a host-internal network (docker0) into the
     host, once Stroika #1248 says which networks those are (as #94); (4) by default, show the devices seen recently
     (#57, #61). Related: #58 (design doc for IDs), #67, #53.
-  - **The plan: Documentation/Design.md** (reviewed by LGP 2026-12-01), its Migration section. Step 1 needs Stroika
-    3.0d26's interface types, so it starts after that upgrade.
+  - **The plan: Documentation/Design.md** (reviewed by LGP 2026-12-01), its Migration section. Step 1 is built on
+    Stroika 3.0d25, its interface types as they are; 3.0d26's are mapped into the network rule at that upgrade.
 
 - **TSan testing** (LGP 2026-11-28: part of the development plan): a ThreadSanitizer build of WTF, run under load - before
   each release, and after each Stroika upgrade. A scratch run on medusa (2026-11-27, 1 hour, no crash) reported 6 data
