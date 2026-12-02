@@ -54,11 +54,11 @@ namespace {
 
     // The database used when AppSettings names none - and then written into AppSettings. Its number goes up when what an
     // earlier version stored is not worth keeping.
-    const filesystem::path kDefaultDBRoot_{"db-localDBDir-v3"};
+    const filesystem::path kDefaultDBRoot_{"db-localDBDir-v4"};
 
     // Earlier versions' defaults: an AppSettings naming one of these got it by default, not by choice, so it moves to
     // kDefaultDBRoot_ (the old database is left on disk). A database the user named is kept.
-    const filesystem::path kEarlierDefaultDBRoots_[] = {"db-localDBDir-v1", "db-localDBDir-v2"};
+    const filesystem::path kEarlierDefaultDBRoots_[] = {"db-localDBDir-v1", "db-localDBDir-v2", "db-localDBDir-v3"};
 }
 
 /*

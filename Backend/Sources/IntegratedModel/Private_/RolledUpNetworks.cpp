@@ -54,6 +54,7 @@ using WebServices::Model::NetworkInterfaceCollection;
 
 using IntegratedModel::Private_::RolledUpNetworks;
 using IntegratedModel::Private_::DBAccess::NetworkAnchor;
+using IntegratedModel::Private_::DBAccess::NetworkIdentity;
 
 namespace {
     // Counts InvalidateCache calls - changes of user settings: a cache fill recomputes a rollup whose fUserSettingsGeneration_
@@ -75,6 +76,118 @@ namespace {
             return nw;
         });
     }
+
+    Mapping<GUID, NetworkIdentity> GetAnchorIdentities_ (const Mapping<GUID, NetworkAnchor>& anchors)
+    {
+        return anchors.Map<Mapping<GUID, NetworkIdentity>> (
+            [] (const KeyValuePair<GUID, NetworkAnchor>& i) { return KeyValuePair<GUID, NetworkIdentity>{i.fKey, i.fValue.fIdentity}; });
+    }
+
+    using InterfaceType = IO::Network::Interface::Type;
+
+    // A network seen through Ethernet or Wi-Fi, with a gateway whose hardware address is not known yet, is not rolled up
+    // until it is (ARP takes a moment), or this long has passed - then the gateway's IP and the address range identify it
+    constexpr Time::DurationSeconds kWaitForGatewayHardwareAddress_{3min};
+
+    // The link type of the interfaces a network was seen through picks the strong attribute that identifies it
+    enum class LinkType_ {
+        eUnknown,
+        eEthernetOrWiFi,
+        eHostInternal, // a docker bridge, a VM's host-only network, loopback
+        eOther,        // a tunnel, PPP, cellular
+    };
+    LinkType_ GetLinkType_ (const Set<InterfaceType>& types)
+    {
+        if (types.Contains (InterfaceType::eWiredEthernet) or types.Contains (InterfaceType::eWIFI)) {
+            return LinkType_::eEthernetOrWiFi;
+        }
+        if (types.Contains (InterfaceType::eTunnel) or types.Contains (InterfaceType::eOther)) {
+            return LinkType_::eOther;
+        }
+        return types.empty () ? LinkType_::eUnknown : LinkType_::eHostInternal;
+    }
+
+    InternetAddress::AddressFamily GetAddressFamily_ (const InternetAddress& a)
+    {
+        return a.GetAddressFamily ();
+    }
+    InternetAddress::AddressFamily GetAddressFamily_ (const CIDR& c)
+    {
+        return c.GetBaseInternetAddress ().GetAddressFamily ();
+    }
+
+    // What of a and b to compare: of addresses, the IPv4 ones when both have some - an IPv6 prefix can change while the
+    // IPv4 range stays - else all
+    template <typename T>
+    pair<Set<T>, Set<T>> Comparable_ (const Set<T>& a, const Set<T>& b)
+    {
+        if constexpr (same_as<T, CIDR> or same_as<T, InternetAddress>) {
+            auto v4 = [] (const Set<T>& s) {
+                return Set<T>{s.Where ([] (const T& i) { return GetAddressFamily_ (i) == InternetAddress::AddressFamily::V4; })};
+            };
+            Set<T> a4 = v4 (a);
+            Set<T> b4 = v4 (b);
+            if (not a4.empty () and not b4.empty ()) {
+                return {a4, b4};
+            }
+        }
+        return {a, b};
+    }
+    // Known on both sides, with nothing in common
+    template <typename T>
+    bool Differ_ (const Set<T>& a, const Set<T>& b)
+    {
+        auto [ca, cb] = Comparable_ (a, b);
+        return not ca.empty () and not cb.empty () and not ca.Intersects (cb);
+    }
+    template <typename T>
+    bool Share_ (const Set<T>& a, const Set<T>& b)
+    {
+        auto [ca, cb] = Comparable_ (a, b);
+        return ca.Intersects (cb);
+    }
+
+    /*
+     *  Documentation/Design.md's Matching rules: nullopt if a network seen with identity sighting is not the rollup with
+     *  identity rollup; else how many attributes they share - of the rollups it matches, it goes in the one sharing most.
+     */
+    optional<unsigned int> Match_ (const NetworkIdentity& rollup, const NetworkIdentity& sighting)
+    {
+        LinkType_ linkType       = GetLinkType_ (sighting.fInterfaceTypes);
+        LinkType_ rollupLinkType = GetLinkType_ (rollup.fInterfaceTypes);
+        // 1. no attribute known on both sides differs
+        if ((linkType != LinkType_::eUnknown and rollupLinkType != LinkType_::eUnknown and linkType != rollupLinkType) or
+            Differ_ (rollup.fAddressRanges, sighting.fAddressRanges) or Differ_ (rollup.fGateways, sighting.fGateways) or
+            Differ_ (rollup.fGatewayHardwareAddresses, sighting.fGatewayHardwareAddresses) or
+            Differ_ (rollup.fExternalAddresses, sighting.fExternalAddresses)) {
+            return nullopt;
+        }
+        bool ranges          = Share_ (rollup.fAddressRanges, sighting.fAddressRanges);
+        bool gateways        = Share_ (rollup.fGateways, sighting.fGateways);
+        bool gatewayHardware = Share_ (rollup.fGatewayHardwareAddresses, sighting.fGatewayHardwareAddresses);
+        bool external        = Share_ (rollup.fExternalAddresses, sighting.fExternalAddresses);
+        bool interfaces      = Share_ (rollup.fInterfaces, sighting.fInterfaces);
+        // 2. they share a strong attribute: which one, the link type it was seen through decides
+        bool strong = [&] () {
+            if (linkType == LinkType_::eHostInternal) {
+                return interfaces; // all that is seen through one host-internal interface is one network
+            }
+            if (sighting.fGateways.empty ()) {
+                return ranges and interfaces; // no gateway at all: Hyper-V, WSL, a direct link
+            }
+            if (linkType == LinkType_::eOther) {
+                return ranges and gateways and interfaces; // no gateway hardware address to see
+            }
+            if (not rollup.fGatewayHardwareAddresses.empty () and not sighting.fGatewayHardwareAddresses.empty ()) {
+                return gatewayHardware;
+            }
+            return ranges and gateways; // a gateway that never answered ARP (and, by 1, the external address not differing)
+        }();
+        if (not strong) {
+            return nullopt;
+        }
+        return static_cast<unsigned int> (ranges) + gateways + gatewayHardware + external + interfaces;
+    }
 }
 
 /*
@@ -88,6 +201,7 @@ RolledUpNetworks::RolledUpNetworks (DBAccess::Mgr* dbAccessMgr, const Iterable<N
     : fUseNetworkInterfaceRollups{useNetworkInterfaceRollups}
     , fAnchors_{anchors}
     , fStarterRollups_{MakeStarterRollups_ (anchors, userOverrides)}
+    , fIdentities_{GetAnchorIdentities_ (anchors)}
 {
     MergeIn (dbAccessMgr, nets2MergeIn);
 }
@@ -200,45 +314,86 @@ void RolledUpNetworks::InvalidateCache ()
 auto RolledUpNetworks::MergeIn_ (DBAccess::Mgr* dbAccessMgr, const Network& net2MergeIn) -> PassFailType_
 {
     RequireNotNull (dbAccessMgr);
-    // @todo https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/75 - fix corner case
-    Network::FingerprintType net2MergeInFingerprint      = net2MergeIn.GenerateFingerprintFromProperties ();
-    const auto [oShouldRollIntoNet, shouldInvalidateAll] = ShouldRollupInto_ (net2MergeIn, net2MergeInFingerprint);
-    if (shouldInvalidateAll == PassFailType_::ePass) {
-        if (oShouldRollIntoNet) {
-            // then we rollup to this same rollup network - very common case - so just re-rollup, and we are done
-            AddUpdateIn_ (*oShouldRollIntoNet, net2MergeIn, net2MergeInFingerprint);
-        }
-        else {
-            AddNewIn_ (dbAccessMgr, net2MergeIn, net2MergeInFingerprint);
-        }
+    // a network the interface rollup has no interface of yet - discovered since it was computed - waits for a later merge
+    if (not net2MergeIn.fAttachedInterfaces.All (
+            [this] (const GUID& i) { return fUseNetworkInterfaceRollups.MapAggregatedID2ItsRollupID (i).has_value (); })) {
         return PassFailType_::ePass;
     }
-    return PassFailType_::eFail;
+    NetworkIdentity sighting = GetIdentity_ (net2MergeIn);
+    if (GetLinkType_ (sighting.fInterfaceTypes) == LinkType_::eEthernetOrWiFi and not sighting.fGateways.empty () and
+        sighting.fGatewayHardwareAddresses.empty () and not net2MergeIn.fSeen.empty () and
+        net2MergeIn.fSeen.GetDistanceSpanned () < kWaitForGatewayHardwareAddress_ and
+        net2MergeIn.fSeen.GetUpperBound () + kWaitForGatewayHardwareAddress_ > DateTime::Now ()) {
+        return PassFailType_::ePass; // and one whose gateway's hardware address may yet arrive, too
+    }
+    if (optional<GUID> formerRollupID = fMapAggregatedNetID2RollupID_.Lookup (net2MergeIn.fID)) {
+        // still in the rollup it was in before - the common case - or a change of its attributes moved it: recompute all
+        Network formerRollup = Memory::ValueOf (fRolledUpNetworks_.Lookup (*formerRollupID));
+        if (UserSettingsClaim_ (formerRollup, net2MergeIn) or Match_ (Memory::ValueOf (fIdentities_.Lookup (*formerRollupID)), sighting)) {
+            AddUpdateIn_ (formerRollup, net2MergeIn, sighting);
+            return PassFailType_::ePass;
+        }
+        return PassFailType_::eFail;
+    }
+    if (optional<Network> rollup = FindRollup_ (net2MergeIn, sighting)) {
+        AddUpdateIn_ (*rollup, net2MergeIn, sighting);
+    }
+    else {
+        AddNewIn_ (dbAccessMgr, net2MergeIn, sighting);
+    }
+    return PassFailType_::ePass;
 }
 
-auto RolledUpNetworks::ShouldRollupInto_ (const Network& net2MergeIn, const Network::FingerprintType& net2MergeInFingerprint)
-    -> tuple<optional<Network>, PassFailType_>
+NetworkIdentity RolledUpNetworks::GetIdentity_ (const Network& net2MergeIn) const
 {
-    optional<GUID> formerRollupID = fMapFingerprint2RollupID.Lookup (net2MergeInFingerprint);
-    if (formerRollupID) {
-        auto alreadyRolledUpNetwork = Memory::ValueOf (fRolledUpNetworks_.Lookup (*formerRollupID)); // must be in list because we keep those in sync here in this class
-        if (ShouldRollupInto_CheckIsCompatibleWithTarget_ (net2MergeIn, net2MergeInFingerprint, alreadyRolledUpNetwork)) {
-            return make_tuple (alreadyRolledUpNetwork, PassFailType_::ePass);
-        }
-        return make_tuple (nullopt, PassFailType_::eFail); // rolled into a different one before, so have to recompute anyhow
-    }
-    // SEARCH FULL LIST of already rolled up networks to find the right network to roll into; then the starter rollups (which
-    // it makes a rolled up network)
-    auto isCompatible = [&] (const Network& r) {
-        return ShouldRollupInto_CheckIsCompatibleWithTarget_ (net2MergeIn, net2MergeInFingerprint, r);
+    // net2MergeIn is unaggregated, and so are its fAttachedInterfaces
+    return NetworkIdentity{
+        .fAddressRanges            = net2MergeIn.fNetworkAddresses,
+        .fGateways                 = net2MergeIn.fGateways,
+        .fGatewayHardwareAddresses = net2MergeIn.fGatewayHardwareAddresses,
+        .fExternalAddresses        = net2MergeIn.fExternalAddresses.value_or (Set<InternetAddress>{}),
+        .fInterfaces               = fUseNetworkInterfaceRollups.MapAggregatedID2ItsRollupID (net2MergeIn.fAttachedInterfaces),
+        .fInterfaceTypes           = fUseNetworkInterfaceRollups.GetRawNetworkInterfaces (net2MergeIn.fAttachedInterfaces)
+                                         .Map<Set<InterfaceType>> ([] (const NetworkInterface& i) { return i.fType; }),
     };
-    if (auto ri = fRolledUpNetworks_.First (isCompatible)) {
-        return make_tuple (ri, PassFailType_::ePass);
+}
+
+auto RolledUpNetworks::FindRollup_ (const Network& net2MergeIn, const NetworkIdentity& sighting) const -> optional<Network>
+{
+    // the rolled up networks, then the starter rollups none has rolled into yet
+    auto forEachRollup = [this] (const function<void (const Network&)>& f) {
+        fRolledUpNetworks_.Apply (f);
+        fStarterRollups_.Apply ([&] (const Network& s) {
+            if (not fRolledUpNetworks_.Contains (s.fID)) {
+                f (s);
+            }
+        });
+    };
+    // user settings beat the automatic rules
+    optional<Network> result;
+    forEachRollup ([&] (const Network& r) {
+        if (not result and UserSettingsClaim_ (r, net2MergeIn)) {
+            result = r;
+        }
+    });
+    if (result) {
+        return result;
     }
-    if (auto si = fStarterRollups_.First (isCompatible)) {
-        return make_tuple (si, PassFailType_::ePass);
-    }
-    return make_tuple (nullopt, PassFailType_::ePass); // a network matching none: MergeIn_ adds a new rollup for it
+    // else the rollup the Matching rules give most in common with it; on a tie, the one with the oldest anchor
+    unsigned int bestScore{};
+    auto         createdAt = [this] (const GUID& rollupID) {
+        optional<NetworkAnchor> a = fAnchors_.Lookup (rollupID);
+        return a ? a->fCreatedAt : DateTime::kMax;
+    };
+    forEachRollup ([&] (const Network& r) {
+        if (optional<unsigned int> score = Match_ (fIdentities_.LookupValue (r.fID), sighting)) {
+            if (not result or *score > bestScore or (*score == bestScore and createdAt (r.fID) < createdAt (result->fID))) {
+                result    = r;
+                bestScore = *score;
+            }
+        }
+    });
+    return result;
 }
 
 bool RolledUpNetworks::SeenOnlyThrough_ (const Network& net2MergeIn, const Network::UserOverridesType::NetworkInterfaceAggregateRule& interfaceRule) const
@@ -249,21 +404,10 @@ bool RolledUpNetworks::SeenOnlyThrough_ (const Network& net2MergeIn, const Netwo
     });
 }
 
-bool RolledUpNetworks::ShouldRollupInto_CheckIsCompatibleWithTarget_ (const Network& net2MergeIn, const Network::FingerprintType& net2MergeInFingerprint,
-                                                                      const Network& targetRollup) const
+bool RolledUpNetworks::UserSettingsClaim_ (const Network& targetRollup, const Network& net2MergeIn) const
 {
-    if (auto anchor = fAnchors_.Lookup (targetRollup.fID)) {
-        if (anchor->fFingerprint == net2MergeInFingerprint) {
-            return true;
-        }
-        for (const auto& rule : anchor->fInternalInterfaces) {
-            if (SeenOnlyThrough_ (net2MergeIn, rule)) {
-                return true;
-            }
-        }
-    }
     if (auto riu = targetRollup.fUserOverrides) {
-        if (riu->fAggregateFingerprints and riu->fAggregateFingerprints->Contains (net2MergeInFingerprint)) {
+        if (riu->fAggregateFingerprints and riu->fAggregateFingerprints->Contains (net2MergeIn.GenerateFingerprintFromProperties ())) {
             return true;
         }
         if (riu->fAggregateGatewayHardwareAddresses and riu->fAggregateGatewayHardwareAddresses->Intersects (net2MergeIn.fGatewayHardwareAddresses)) {
@@ -283,51 +427,43 @@ bool RolledUpNetworks::ShouldRollupInto_CheckIsCompatibleWithTarget_ (const Netw
     return false;
 }
 
-void RolledUpNetworks::AddUpdateIn_ (const Network& addNet2MergeFromThisRollup, const Network& net2MergeIn, const Network::FingerprintType& net2MergeInFingerprint)
+void RolledUpNetworks::AddUpdateIn_ (const Network& addNet2MergeFromThisRollup, const Network& net2MergeIn, const NetworkIdentity& sighting)
 {
-    Assert (net2MergeIn.GenerateFingerprintFromProperties () == net2MergeInFingerprint); // provided to avoid cost of recompute
     Network newRolledUpNetwork = Network::Rollup (addNet2MergeFromThisRollup, net2MergeIn);
-    newRolledUpNetwork.fAttachedInterfaces += fUseNetworkInterfaceRollups.MapAggregatedID2ItsRollupID (net2MergeIn.fAttachedInterfaces);
-    Assert (addNet2MergeFromThisRollup.fAggregatesFingerprints == newRolledUpNetwork.fAggregatesFingerprints); // spot check - should be same...
+    newRolledUpNetwork.fAttachedInterfaces += sighting.fInterfaces;
+    Memory::AccumulateIf (&newRolledUpNetwork.fAggregatesFingerprints, Set<Network::FingerprintType>{net2MergeIn.GenerateFingerprintFromProperties ()});
     fRolledUpNetworks_.Add (newRolledUpNetwork);
     fMapAggregatedNetID2RollupID_.Add (net2MergeIn.fID, newRolledUpNetwork.fID);
-    fMapFingerprint2RollupID.Add (net2MergeInFingerprint, newRolledUpNetwork.fID);
+    NetworkIdentity identity = fIdentities_.LookupValue (newRolledUpNetwork.fID);
+    identity += sighting; // so a value one network lacks is filled in from another
+    fIdentities_.Add (newRolledUpNetwork.fID, identity);
 }
 
-void RolledUpNetworks::AddNewIn_ (DBAccess::Mgr* dbAccessMgr, const Network& net2MergeIn, const Network::FingerprintType& net2MergeInFingerprint)
+void RolledUpNetworks::AddNewIn_ (DBAccess::Mgr* dbAccessMgr, const Network& net2MergeIn, const NetworkIdentity& sighting)
 {
     RequireNotNull (dbAccessMgr);
-    Assert (net2MergeIn.GenerateFingerprintFromProperties () == net2MergeInFingerprint); // provided to avoid cost of recompute
-    Network newRolledUpNetwork                 = net2MergeIn;
-    newRolledUpNetwork.fAttachedInterfaces     = fUseNetworkInterfaceRollups.MapAggregatedID2ItsRollupID (net2MergeIn.fAttachedInterfaces);
-    newRolledUpNetwork.fAggregatesReversibly   = Set<GUID>{net2MergeIn.fID};
-    newRolledUpNetwork.fAggregatesFingerprints = Set<Network::FingerprintType>{net2MergeInFingerprint};
-    // @todo fix this code so each time through we UPDATE sDBAccessMgr_ with latest 'fingerprint' of each dynamic network
-    NetworkAnchor anchor = dbAccessMgr->FindOrCreateNetworkAnchor (net2MergeIn);
-    fAnchors_.Add (anchor.fID, anchor); // so the next network with this fingerprint rolls in here
-    newRolledUpNetwork.fID = anchor.fID;
-    if (fRolledUpNetworks_.Contains (newRolledUpNetwork.fID)) {
-        // Should probably never happen, but since depends on data in database, program defensively
-
-        // at this point we have a net2MergeIn that said 'no' to ShouldRollup to all existing networks we've rolled up before
-        // and yet somehow, result contains a network that used our ID?
-        auto shouldntRollUpButTookOurIDNet = Memory::ValueOf (fRolledUpNetworks_.Lookup (newRolledUpNetwork.fID));
-        DbgTrace ("shouldntRollUpButTookOurIDNet={}"_f, shouldntRollUpButTookOurIDNet);
-        DbgTrace (L"net2MergeIn={}"_f, net2MergeIn);
-        //Assert (not ShouldRollup_ (shouldntRollUpButTookOurIDNet, net2MergeIn));
-        Logger::sThe.Log (Logger::eWarning, "Got rollup network ID from cache that is already in use: {} (for external address {})"_f,
-                          newRolledUpNetwork.fID, newRolledUpNetwork.fExternalAddresses);
-        newRolledUpNetwork.fID = GUID::GenerateNew ();
+    NetworkAnchor anchor = dbAccessMgr->FindOrCreateNetworkAnchor (sighting);
+    fAnchors_.Add (anchor.fID, anchor);
+    if (optional<Network> anchorsRollup = fRolledUpNetworks_.Lookup (anchor.fID)) {
+        // an anchor with exactly this identity has a rollup here already - one the Matching rules cannot match (with no
+        // strong attribute to share): this network is in it
+        AddUpdateIn_ (*anchorsRollup, net2MergeIn, sighting);
+        return;
     }
-    newRolledUpNetwork.fUserOverrides = dbAccessMgr->LookupNetworkUserSettings (newRolledUpNetwork.fID);
+    Network newRolledUpNetwork                 = net2MergeIn;
+    newRolledUpNetwork.fID                     = anchor.fID;
+    newRolledUpNetwork.fAttachedInterfaces     = sighting.fInterfaces;
+    newRolledUpNetwork.fAggregatesReversibly   = Set<GUID>{net2MergeIn.fID};
+    newRolledUpNetwork.fAggregatesFingerprints = Set<Network::FingerprintType>{net2MergeIn.GenerateFingerprintFromProperties ()};
+    newRolledUpNetwork.fUserOverrides          = dbAccessMgr->LookupNetworkUserSettings (newRolledUpNetwork.fID);
     if (newRolledUpNetwork.fUserOverrides && newRolledUpNetwork.fUserOverrides->fName) {
         newRolledUpNetwork.fNames.Add (*newRolledUpNetwork.fUserOverrides->fName, 500);
     }
     fRolledUpNetworks_.Add (newRolledUpNetwork);
     fMapAggregatedNetID2RollupID_.Add (net2MergeIn.fID, newRolledUpNetwork.fID);
-
-    // is this guarnateed unique?
-    fMapFingerprint2RollupID.Add (net2MergeInFingerprint, newRolledUpNetwork.fID);
+    NetworkIdentity identity = anchor.fIdentity;
+    identity += sighting;
+    fIdentities_.Add (newRolledUpNetwork.fID, identity);
 }
 
 void RolledUpNetworks::RecomputeAll_ (DBAccess::Mgr* dbAccessMgr)
@@ -336,10 +472,9 @@ void RolledUpNetworks::RecomputeAll_ (DBAccess::Mgr* dbAccessMgr)
     RequireNotNull (dbAccessMgr);
     fRolledUpNetworks_.clear ();
     fMapAggregatedNetID2RollupID_.clear ();
-    fMapFingerprint2RollupID.clear ();
-    fRawNetworks_.Apply ([this, dbAccessMgr] (const Network& n) {
-        if (MergeIn_ (dbAccessMgr, n) == PassFailType_::eFail) {
-            AddNewIn_ (dbAccessMgr, n, n.GenerateFingerprintFromProperties ());
-        }
+    fIdentities_ = GetAnchorIdentities_ (fAnchors_);
+    fRawNetworks_.Apply ([this, dbAccessMgr] ([[maybe_unused]] const Network& n) {
+        [[maybe_unused]] PassFailType_ r = MergeIn_ (dbAccessMgr, n);
+        Assert (r == PassFailType_::ePass); // none is in a rollup yet, so none can have moved out of one
     });
 }

@@ -56,6 +56,23 @@ using WebServices::Model::NetworkInterfaceCollection;
 using IntegratedModel::Private_::DBAccess::DeviceAnchor;
 using IntegratedModel::Private_::DBAccess::Mgr;
 using IntegratedModel::Private_::DBAccess::NetworkAnchor;
+using IntegratedModel::Private_::DBAccess::NetworkIdentity;
+
+/*
+ ********************************************************************************
+ ************** IntegratedModel::Private_::DBAccess::NetworkIdentity ************
+ ********************************************************************************
+ */
+NetworkIdentity& NetworkIdentity::operator+= (const NetworkIdentity& rhs)
+{
+    fAddressRanges += rhs.fAddressRanges;
+    fGateways += rhs.fGateways;
+    fGatewayHardwareAddresses += rhs.fGatewayHardwareAddresses;
+    fExternalAddresses += rhs.fExternalAddresses;
+    fInterfaces += rhs.fInterfaces;
+    fInterfaceTypes += rhs.fInterfaceTypes;
+    return *this;
+}
 
 /*
  ********************************************************************************
@@ -76,10 +93,19 @@ const LazyInitialized<ObjectVariantMapper> Mgr::kDBObjectMapper_{[] () {
         {Document::kID, &DeviceAnchor::fID},
         {"hardwareAddresses"sv, &DeviceAnchor::fHardwareAddresses},
     });
+    mapper.AddCommonType<Set<IO::Network::Interface::Type>> ();
+    mapper.AddClass<NetworkIdentity> ({
+        {"addressRanges"sv, &NetworkIdentity::fAddressRanges},
+        {"gateways"sv, &NetworkIdentity::fGateways},
+        {"gatewayHardwareAddresses"sv, &NetworkIdentity::fGatewayHardwareAddresses},
+        {"externalAddresses"sv, &NetworkIdentity::fExternalAddresses},
+        {"interfaces"sv, &NetworkIdentity::fInterfaces},
+        {"interfaceTypes"sv, &NetworkIdentity::fInterfaceTypes},
+    });
     mapper.AddClass<NetworkAnchor> ({
         {Document::kID, &NetworkAnchor::fID},
-        {"fingerprint"sv, &NetworkAnchor::fFingerprint},
-        {"internalInterfaces"sv, &NetworkAnchor::fInternalInterfaces},
+        {"identity"sv, &NetworkAnchor::fIdentity},
+        {"createdAt"sv, &NetworkAnchor::fCreatedAt},
     });
     mapper.AddClass<ExternalDeviceUserSettingsElt_> ({
         {"UserSettings"sv, &ExternalDeviceUserSettingsElt_::fUserSettings},
@@ -178,26 +204,14 @@ GUID Mgr::FindOrCreateDeviceID (const Set<String>& hwAddresses)
     return newAnchor.fID;
 }
 
-NetworkAnchor Mgr::FindOrCreateNetworkAnchor (const Model::Network& network)
+NetworkAnchor Mgr::FindOrCreateNetworkAnchor (const NetworkIdentity& identity)
 {
     Debug::TimingTrace ttrc{"FindOrCreateNetworkAnchor", 1ms}; // sb very quick
-    NetworkAnchor      newAnchor{.fID = GUID::GenerateNew (), .fFingerprint = network.GenerateFingerprintFromProperties ()};
-    using NetworkInterfaceAggregateRule = Model::Network::UserOverridesType::NetworkInterfaceAggregateRule;
-    for (const GUID& i : network.fAttachedInterfaces) {
-        // an interface discovered since the background thread last stored them is not among the database's yet; and one the
-        // database never stored (see RolledUpNetworkInterfaces's constructor), that discovery no longer sees, adds nothing
-        optional<NetworkInterface> ni = GetRawNetworkInterfaces ().Lookup (i);
-        if (not ni) {
-            ni = FromDiscovery::GetNetworkInterfaces ().First ([&] (const NetworkInterface& n) { return n.fID == i; });
-        }
-        if (ni and ni->fType == IO::Network::Interface::Type::eDeviceVirtualInternalNetwork) {
-            newAnchor.fInternalInterfaces += NetworkInterfaceAggregateRule{*ni->fType, ni->GenerateFingerprintFromProperties ()};
-        }
-    }
-    auto lk = fCachedNetworkAnchors_.rwget ();
-    if (auto i = lk.cref ().MappedValues ().First ([&] (const NetworkAnchor& a) { return a.fFingerprint == newAnchor.fFingerprint; })) {
+    auto               lk = fCachedNetworkAnchors_.rwget ();
+    if (auto i = lk.cref ().MappedValues ().First ([&] (const NetworkAnchor& a) { return a.fIdentity == identity; })) {
         return *i;
     }
+    NetworkAnchor newAnchor{.fID = GUID::GenerateNew (), .fIdentity = identity, .fCreatedAt = DateTime::Now ()};
     fNetworkAnchorsTableConnection_.rwget ().cref ().AddOrUpdate (newAnchor);
     lk.rwref ().Add (newAnchor.fID, newAnchor);
     return newAnchor;

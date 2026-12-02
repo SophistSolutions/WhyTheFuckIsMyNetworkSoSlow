@@ -43,6 +43,9 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
     using Stroika::Foundation::DataExchange::VariantValue;
     using Stroika::Foundation::Execution::LazyInitialized;
     using Stroika::Foundation::Execution::Synchronized;
+    using Stroika::Foundation::IO::Network::CIDR;
+    using Stroika::Foundation::IO::Network::InternetAddress;
+    using Stroika::Foundation::Time::DateTime;
     using Stroika::Foundation::Time::Duration;
 
     using WebServices::Model::Device;
@@ -64,17 +67,34 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
     };
 
     /**
-     *  As DeviceAnchor, for a network rollup: its ID, stored with the fingerprint of the network it was first made for.
+     *  What identifies a network (Documentation/Design.md, "Matching"): the attributes it was seen with, and the interfaces
+     *  it was seen through. An empty set is unknown. A network rollup's identity gathers those of the networks rolled into
+     *  it, so a value missing from one is filled in from another.
      */
-    struct NetworkAnchor {
-        GUID                     fID;
-        Network::FingerprintType fFingerprint; ///< a network with this fingerprint is in this anchor's rollup
+    struct NetworkIdentity {
+        Set<CIDR>                         fAddressRanges;
+        Set<InternetAddress>              fGateways;
+        Set<String>                       fGatewayHardwareAddresses;
+        Set<InternetAddress>              fExternalAddresses;
+        Set<GUID>                         fInterfaces;     ///< the rolled up network interfaces it was seen through
+        Set<IO::Network::Interface::Type> fInterfaceTypes; ///< their types - the link type, which picks the rule
+
+        bool operator== (const NetworkIdentity&) const = default;
 
         /**
-         *  The host-internal interfaces (a docker bridge, say) that network was seen through: a network seen through only
-         *  one of them is in this anchor's rollup too - one network for all that is seen through that interface.
+         *  Adds what rhs knows
          */
-        Sequence<Network::UserOverridesType::NetworkInterfaceAggregateRule> fInternalInterfaces;
+        nonvirtual NetworkIdentity& operator+= (const NetworkIdentity& rhs);
+    };
+
+    /**
+     *  As DeviceAnchor, for a network rollup: its ID, stored with the identity of the network it was first made for, and
+     *  when - a network matching several rollups equally is in the oldest anchor's.
+     */
+    struct NetworkAnchor {
+        GUID            fID;
+        NetworkIdentity fIdentity;
+        DateTime        fCreatedAt{DateTime::kMin};
     };
 
     /**
@@ -109,11 +129,11 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
 
     public:
         /**
-         *  Returns the network anchor for network's fingerprint, creating and storing one if none exists. As
+         *  Returns the network anchor with exactly this identity, creating and storing one if none has it. As
          *  FindOrCreateDeviceID, the lookup and the creation are one step, so rollups computed concurrently get the same
-         *  anchor - one per fingerprint.
+         *  anchor.
          */
-        nonvirtual NetworkAnchor FindOrCreateNetworkAnchor (const Network& network);
+        nonvirtual NetworkAnchor FindOrCreateNetworkAnchor (const NetworkIdentity& identity);
 
     public:
         nonvirtual Mapping<GUID, DeviceAnchor> GetDeviceAnchors () const;
