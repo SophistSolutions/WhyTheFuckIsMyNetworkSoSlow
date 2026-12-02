@@ -570,10 +570,12 @@ void WSImpl::PatchNetwork (const String& id, const DataExchange::JSON::Patch::Op
                     updateVal.fTags =
                         op.value->As<Sequence<VariantValue>> ().Map<Set<String>> ([] (const VariantValue& vv) { return vv.As<String> (); });
                 }
-                else if (op.path == "/userOverrides/aggregateFingerprints"sv) {
+                else if (op.path == "/userOverrides/aggregateNetworks"sv) {
                     // for now only support replacing the whole array at a time
-                    updateVal.fAggregateFingerprints =
-                        op.value->As<Sequence<VariantValue>> ().Map<Set<GUID>> ([] (const VariantValue& vv) { return vv.As<String> (); });
+                    updateVal.fAggregateNetworks = ClientErrorException::TreatExceptionsAsClientError ([&] () {
+                        return op.value->As<Sequence<VariantValue>> ().Map<Set<GUID>> (
+                            [] (const VariantValue& vv) { return GUID{vv.As<String> ()}; });
+                    });
                 }
                 else if (op.path == "/userOverrides/aggregateGatewayHardwareAddresses"sv) {
                     // for now only support replacing the whole array at a time
@@ -609,8 +611,8 @@ void WSImpl::PatchNetwork (const String& id, const DataExchange::JSON::Patch::Op
                     // for now only support replacing the whole array at a time
                     updateVal.fTags = optional<Set<String>>{};
                 }
-                else if (op.path == "/userOverrides/aggregateFingerprints"sv) {
-                    updateVal.fAggregateFingerprints = nullopt;
+                else if (op.path == "/userOverrides/aggregateNetworks"sv) {
+                    updateVal.fAggregateNetworks = nullopt;
                 }
                 else if (op.path == "/userOverrides/aggregateGatewayHardwareAddresses"sv) {
                     updateVal.fAggregateGatewayHardwareAddresses = nullopt;

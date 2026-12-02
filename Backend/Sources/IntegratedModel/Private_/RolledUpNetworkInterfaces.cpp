@@ -192,7 +192,7 @@ void RolledUpNetworkInterfaces::MergeIn_ (const optional<GUID>& forDeviceID, con
     // @todo same FAIL logic we have in Network objects needed here
     // friendly name - for example - of network interface can change while running, so must be able to invalidate and recompute this list
 
-    Network::FingerprintType netInterface2MergeInFingerprint = net2MergeIn.GenerateFingerprintFromProperties ();
+    NetworkInterface::FingerprintType netInterface2MergeInFingerprint = net2MergeIn.GenerateFingerprintFromProperties ();
     auto rolledUpNetworkInterace = NetworkInterface::Rollup (fRolledUpNetworkInterfaces_.Lookup (netInterface2MergeInFingerprint), net2MergeIn);
     fRolledUpNetworkInterfaces_.Add (rolledUpNetworkInterace);
     fMapAggregatedNetInterfaceID2RollupID_.Add (net2MergeIn.fID, rolledUpNetworkInterace.fID);

@@ -394,15 +394,6 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
          */
         optional<Set<GUID>> fAggregatesIrreversibly;
 
-        using FingerprintType = GUID;
-
-        /**
-         *  If present, this is the union of all fingerprints combined into this network. This is dynamically determined
-         *  (a computed property) of the given network. That means if a network (dynamic and still running) changes any properties
-         *  its GenerateFingerprintFromProperties () may change.
-         */
-        optional<Set<FingerprintType>> fAggregatesFingerprints;
-
         /**
          *  this ID is stored in the database
          */
@@ -429,13 +420,15 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
 
             // LOSE NEGATIVE RULES - DONT THIS OR THAT - ONLY INCLUDE POSITIVE RULES CUZ THEN CLEAR HOW TO RESOLVE CONFLICTS
 
-            optional<Set<GUID>>            fAggregateNetworks;
-            optional<Set<FingerprintType>> fAggregateFingerprints;
-            optional<Set<String>>          fAggregateGatewayHardwareAddresses;
+            /**
+             *  The IDs of rolled up networks this one includes - merged into it: each such ID then names this network.
+             */
+            optional<Set<GUID>>   fAggregateNetworks;
+            optional<Set<String>> fAggregateGatewayHardwareAddresses;
 
             struct NetworkInterfaceAggregateRule {
-                IO::Network::Interface::Type fInterfaceType;
-                FingerprintType              fFingerprint;
+                IO::Network::Interface::Type      fInterfaceType;
+                NetworkInterface::FingerprintType fFingerprint;
 
                 /**
                  *  @see Characters::ToString ();
@@ -465,10 +458,6 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
 #if qStroika_Foundation_Debug_AssertionsChecked
         optional<Mapping<String, DataExchange::VariantValue>> fDebugProps;
 #endif
-
-        /**
-         */
-        nonvirtual FingerprintType GenerateFingerprintFromProperties () const;
 
         /**
          *  @see Characters::ToString ();

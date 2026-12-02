@@ -77,6 +77,20 @@ namespace {
         });
     }
 
+    // fMergedInto_: each network the user merged into another (its fAggregateNetworks), to that other
+    Mapping<GUID, GUID> GetMergedInto_ (const Mapping<GUID, Network::UserOverridesType>& userOverrides)
+    {
+        Mapping<GUID, GUID> result;
+        for (const KeyValuePair<GUID, Network::UserOverridesType>& i : userOverrides) {
+            if (i.fValue.fAggregateNetworks) {
+                for (const GUID& merged : *i.fValue.fAggregateNetworks) {
+                    result.Add (merged, i.fKey);
+                }
+            }
+        }
+        return result;
+    }
+
     Mapping<GUID, NetworkIdentity> GetAnchorIdentities_ (const Mapping<GUID, NetworkAnchor>& anchors)
     {
         return anchors.Map<Mapping<GUID, NetworkIdentity>> (
@@ -201,6 +215,7 @@ RolledUpNetworks::RolledUpNetworks (DBAccess::Mgr* dbAccessMgr, const Iterable<N
     : fUseNetworkInterfaceRollups{useNetworkInterfaceRollups}
     , fAnchors_{anchors}
     , fStarterRollups_{MakeStarterRollups_ (anchors, userOverrides)}
+    , fMergedInto_{GetMergedInto_ (userOverrides)}
     , fIdentities_{GetAnchorIdentities_ (anchors)}
 {
     MergeIn (dbAccessMgr, nets2MergeIn);
@@ -212,12 +227,41 @@ void RolledUpNetworks::ResetAnchorsAndUserOverrides_ (DBAccess::Mgr* dbAccessMgr
     RequireNotNull (dbAccessMgr);
     fAnchors_        = anchors;
     fStarterRollups_ = MakeStarterRollups_ (anchors, userOverrides);
+    fMergedInto_     = GetMergedInto_ (userOverrides);
     RecomputeAll_ (dbAccessMgr);
 }
 
 auto RolledUpNetworks::MapAggregatedID2ItsRollupID (const GUID& netID) const -> optional<GUID>
 {
     return fMapAggregatedNetID2RollupID_.Lookup (netID);
+}
+
+GUID RolledUpNetworks::ResolveMergedID (const GUID& rollupID) const
+{
+    GUID      result = rollupID;
+    Set<GUID> seen{result};
+    while (optional<GUID> into = fMergedInto_.Lookup (result)) {
+        if (seen.Contains (*into)) {
+            break; // merges that form a cycle: stop where it closes
+        }
+        seen += *into;
+        result = *into;
+    }
+    return result;
+}
+
+Network RolledUpNetworks::GetMergeTarget_ (const Network& rollup) const
+{
+    GUID targetID = ResolveMergedID (rollup.fID);
+    return targetID == rollup.fID ? rollup : GetRollupOrStarter_ (targetID);
+}
+
+Network RolledUpNetworks::GetRollupOrStarter_ (const GUID& mergeTargetID) const
+{
+    if (optional<Network> target = fRolledUpNetworks_.Lookup (mergeTargetID)) {
+        return *target;
+    }
+    return Memory::ValueOf (fStarterRollups_.Lookup (mergeTargetID)); // its user settings name the merge, so it has a starter rollup
 }
 
 void RolledUpNetworks::MergeIn (DBAccess::Mgr* dbAccessMgr, const Iterable<Network>& nets2MergeIn)
@@ -327,16 +371,22 @@ auto RolledUpNetworks::MergeIn_ (DBAccess::Mgr* dbAccessMgr, const Network& net2
         return PassFailType_::ePass; // and one whose gateway's hardware address may yet arrive, too
     }
     if (optional<GUID> formerRollupID = fMapAggregatedNetID2RollupID_.Lookup (net2MergeIn.fID)) {
-        // still in the rollup it was in before - the common case - or a change of its attributes moved it: recompute all
+        // still in the rollup it was in before - the common case, directly or through a user's merge - or a change of its
+        // attributes moved it: recompute all
         Network formerRollup = Memory::ValueOf (fRolledUpNetworks_.Lookup (*formerRollupID));
-        if (UserSettingsClaim_ (formerRollup, net2MergeIn) or Match_ (Memory::ValueOf (fIdentities_.Lookup (*formerRollupID)), sighting)) {
+        bool stays = UserSettingsClaim_ (formerRollup, net2MergeIn) or Match_ (Memory::ValueOf (fIdentities_.Lookup (*formerRollupID)), sighting);
+        if (not stays) {
+            optional<Network> rollup = FindRollup_ (net2MergeIn, sighting);
+            stays                    = rollup and GetMergeTarget_ (*rollup).fID == *formerRollupID;
+        }
+        if (stays) {
             AddUpdateIn_ (formerRollup, net2MergeIn, sighting);
             return PassFailType_::ePass;
         }
         return PassFailType_::eFail;
     }
     if (optional<Network> rollup = FindRollup_ (net2MergeIn, sighting)) {
-        AddUpdateIn_ (*rollup, net2MergeIn, sighting);
+        AddUpdateIn_ (GetMergeTarget_ (*rollup), net2MergeIn, sighting);
     }
     else {
         AddNewIn_ (dbAccessMgr, net2MergeIn, sighting);
@@ -406,14 +456,9 @@ bool RolledUpNetworks::SeenOnlyThrough_ (const Network& net2MergeIn, const Netwo
 
 bool RolledUpNetworks::UserSettingsClaim_ (const Network& targetRollup, const Network& net2MergeIn) const
 {
+    // (fAggregateNetworks names rolled up networks, not net2MergeIn: GetMergeTarget_ follows it)
     if (auto riu = targetRollup.fUserOverrides) {
-        if (riu->fAggregateFingerprints and riu->fAggregateFingerprints->Contains (net2MergeIn.GenerateFingerprintFromProperties ())) {
-            return true;
-        }
         if (riu->fAggregateGatewayHardwareAddresses and riu->fAggregateGatewayHardwareAddresses->Intersects (net2MergeIn.fGatewayHardwareAddresses)) {
-            return true;
-        }
-        if (riu->fAggregateNetworks and riu->fAggregateNetworks->Contains (net2MergeIn.fID)) {
             return true;
         }
         if (riu->fAggregateNetworkInterfacesMatching) {
@@ -431,7 +476,6 @@ void RolledUpNetworks::AddUpdateIn_ (const Network& addNet2MergeFromThisRollup, 
 {
     Network newRolledUpNetwork = Network::Rollup (addNet2MergeFromThisRollup, net2MergeIn);
     newRolledUpNetwork.fAttachedInterfaces += sighting.fInterfaces;
-    Memory::AccumulateIf (&newRolledUpNetwork.fAggregatesFingerprints, Set<Network::FingerprintType>{net2MergeIn.GenerateFingerprintFromProperties ()});
     fRolledUpNetworks_.Add (newRolledUpNetwork);
     fMapAggregatedNetID2RollupID_.Add (net2MergeIn.fID, newRolledUpNetwork.fID);
     NetworkIdentity identity = fIdentities_.LookupValue (newRolledUpNetwork.fID);
@@ -444,18 +488,22 @@ void RolledUpNetworks::AddNewIn_ (DBAccess::Mgr* dbAccessMgr, const Network& net
     RequireNotNull (dbAccessMgr);
     NetworkAnchor anchor = dbAccessMgr->FindOrCreateNetworkAnchor (sighting);
     fAnchors_.Add (anchor.fID, anchor);
+    if (GUID targetID = ResolveMergedID (anchor.fID); targetID != anchor.fID) {
+        // an anchor found, not made, whose network the user merged into another
+        AddUpdateIn_ (GetRollupOrStarter_ (targetID), net2MergeIn, sighting);
+        return;
+    }
     if (optional<Network> anchorsRollup = fRolledUpNetworks_.Lookup (anchor.fID)) {
         // an anchor with exactly this identity has a rollup here already - one the Matching rules cannot match (with no
         // strong attribute to share): this network is in it
         AddUpdateIn_ (*anchorsRollup, net2MergeIn, sighting);
         return;
     }
-    Network newRolledUpNetwork                 = net2MergeIn;
-    newRolledUpNetwork.fID                     = anchor.fID;
-    newRolledUpNetwork.fAttachedInterfaces     = sighting.fInterfaces;
-    newRolledUpNetwork.fAggregatesReversibly   = Set<GUID>{net2MergeIn.fID};
-    newRolledUpNetwork.fAggregatesFingerprints = Set<Network::FingerprintType>{net2MergeIn.GenerateFingerprintFromProperties ()};
-    newRolledUpNetwork.fUserOverrides          = dbAccessMgr->LookupNetworkUserSettings (newRolledUpNetwork.fID);
+    Network newRolledUpNetwork               = net2MergeIn;
+    newRolledUpNetwork.fID                   = anchor.fID;
+    newRolledUpNetwork.fAttachedInterfaces   = sighting.fInterfaces;
+    newRolledUpNetwork.fAggregatesReversibly = Set<GUID>{net2MergeIn.fID};
+    newRolledUpNetwork.fUserOverrides        = dbAccessMgr->LookupNetworkUserSettings (newRolledUpNetwork.fID);
     if (newRolledUpNetwork.fUserOverrides && newRolledUpNetwork.fUserOverrides->fName) {
         newRolledUpNetwork.fNames.Add (*newRolledUpNetwork.fUserOverrides->fName, 500);
     }

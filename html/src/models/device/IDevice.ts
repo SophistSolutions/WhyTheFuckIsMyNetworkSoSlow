@@ -13,19 +13,12 @@ export interface IManufacturer {
   webSiteURL?: string;
 }
 
-export interface IDevice_UserOverridesType_NetworkInterfaceAggregateRule {
-  interfaceType: string;
-  fingerPrint: string;
-}
-
 export interface IDevice_UserOverridesType {
   name?: string;
   tags?: string[];
   notes?: string;
-  aggregateNetworks?: string[];
-  aggregateFingerprints?: string[];
-  aggregateGatewayHardwareAddresses?: string[];
-  aggregateNetworkInterfacesMatching?: IDevice_UserOverridesType_NetworkInterfaceAggregateRule[];
+  aggregateDevices?: string[];
+  aggregateDeviceHardwareAddresses?: string[];
 }
 
 export interface IDevice {

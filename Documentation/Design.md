@@ -220,7 +220,7 @@ Two kinds of data, handled differently:
 | Rollup recomputed from snapshots | Yes - `RolledUpDevices`, `RolledUpNetworks`, `RolledUpNetworkInterfaces` are rebuilt at each start from the stored records plus Discovery's current ones |
 | Identity is the attributes | Networks: yes, by the Matching rules (`Match_` in RolledUpNetworks.cpp), with Stroika 3.0d25's interface types; a network whose gateway MAC is not known yet waits up to 3 minutes for it. Interfaces: a hash (`GenerateFingerprintFromProperties`) - an interface's ID is its hash |
 | IDs are anchors | Automatic anchors, in their own tables, apart from user settings: a device anchor holds the first device's MAC set, a network anchor the identity it was first seen with. Each starts an empty rollup, listed once something rolls into it. No aliases: two anchors' groups never become one |
-| User overrides | User settings - names, notes, tags, merges; network merges are lists of fingerprints. No splits |
+| User overrides | User settings - names, notes, tags, merges. A network merge names the merged networks' IDs (`aggregateNetworks`; each then names the network it was merged into), or attributes: gateway MACs, interfaces. No splits |
 | Aging | None: every run's records, and every anchor, are kept |
 | Measurements | Interface link speeds and "seen" ranges (one per way of seeing); no latency or DNS data |
 | Peers | None. Discovery searches for and listens to SSDP; WTF does not advertise itself |

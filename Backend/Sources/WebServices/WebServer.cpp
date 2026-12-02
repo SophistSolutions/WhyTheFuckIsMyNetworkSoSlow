@@ -609,10 +609,10 @@ const WebServiceMethodDescription WebServer::Rep_::kNetworks_{
     {},
     Sequence<String>{
         "curl http://localhost/api/v1/networks"sv, "curl http://localhost/api/v1/networks?recurse=true"sv,
-        "curl http://localhost/api/v1/networks/{ID}"sv, "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/name\",\"value\":\"34churchst\"}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/notes\",\"value\":\"## Note1\\n##Note2\"}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/tags\",\"value\":[\"tag1\",\"tag2\"]}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"remove\",\"path\":\"/userOverrides/tags\"}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/aggregateFingerprints\",\"value\":[\"449b7f39-0cba-6cf6-dc7d-1b1998566098\",\"27ea14ab-04c8-e8f5-ddff-a3bd24503497\"]}]' http://localhost/api/v1/networks/4b0103ed-5dfc-8639-0fb4-7dbcd62fb9fb",
+        "curl http://localhost/api/v1/networks/{ID}"sv, "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/name\",\"value\":\"34churchst\"}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/notes\",\"value\":\"## Note1\\n##Note2\"}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/tags\",\"value\":[\"tag1\",\"tag2\"]}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"remove\",\"path\":\"/userOverrides/tags\"}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/aggregateNetworks\",\"value\":[\"449b7f39-0cba-6cf6-dc7d-1b1998566098\",\"27ea14ab-04c8-e8f5-ddff-a3bd24503497\"]}]' http://localhost/api/v1/networks/4b0103ed-5dfc-8639-0fb4-7dbcd62fb9fb",
         "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d "
-        "'[{\"op\":\"remove\",\"path\":\"/userOverrides/aggregateFingerprints\"}]' "
-        "http://localhost/api/v1/networks/1e0dba3d-55f9-cdee-5d81-0a83aae5ab43",
+        "'[{\"op\":\"remove\",\"path\":\"/userOverrides/aggregateNetworks\"}]' "
+        "http://localhost/api/v1/networks/4b0103ed-5dfc-8639-0fb4-7dbcd62fb9fb",
         "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d "
         "'[{\"op\":\"add\",\"path\":\"/userOverrides/aggregateGatewayHardwareAddresses\",\"value\":[\"70:97:41:94:1a:00\"]}]' "
         "http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d",
@@ -625,7 +625,8 @@ const WebServiceMethodDescription WebServer::Rep_::kNetworks_{
         "http://localhost/api/v1/networks/a4fbd565-cea8-3885-8393-2d7ac6954457"},
     Sequence<String>{"Fetch the list of known Networks."sv, "query-string: ids=[a,b,c] - optional - if omitted returns all)"sv,
                      "@todo - in the future - add support for parameters to this fetch - which can be used to filter/subset etc"sv,
-                     "For PATCH API, only supported operations are 'add /userSettings/name' and 'delete /userSettings/name' (and /userSettings/tags, /userSettings/notes)"sv},
+                     "For PATCH API, only supported operations are 'add /userSettings/name' and 'delete /userSettings/name' (and /userSettings/tags, /userSettings/notes)"sv,
+                     "PATCH /userOverrides/aggregateNetworks merges the networks with those IDs into this one: their IDs then name it"sv},
 };
 const WebServiceMethodDescription WebServer::Rep_::kNetworkInterfaces_{
     "api/v1/network-interfaces"sv,

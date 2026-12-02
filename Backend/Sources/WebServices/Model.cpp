@@ -390,8 +390,7 @@ String Model::Network::UserOverridesType::NetworkInterfaceAggregateRule::ToStrin
  */
 bool Model::Network::UserOverridesType::IsNonTrivial () const
 {
-    return fName or fTags or fNotes or fAggregateNetworks or fAggregateFingerprints or fAggregateGatewayHardwareAddresses or
-           fAggregateNetworkInterfacesMatching;
+    return fName or fTags or fNotes or fAggregateNetworks or fAggregateGatewayHardwareAddresses or fAggregateNetworkInterfacesMatching;
 }
 
 String Model::Network::UserOverridesType::ToString () const
@@ -409,9 +408,6 @@ String Model::Network::UserOverridesType::ToString () const
     }
     if (fAggregateNetworks) {
         sb << "AggregateNetworks: "sv << fAggregateNetworks << ", "sv;
-    }
-    if (fAggregateFingerprints) {
-        sb << "AggregateFingerprints: "sv << fAggregateFingerprints << ", "sv;
     }
     if (fAggregateGatewayHardwareAddresses) {
         sb << "AggregateGatewayHardwareAddresses: "sv << fAggregateGatewayHardwareAddresses << ", "sv;
@@ -442,7 +438,6 @@ const DataExchange::ObjectVariantMapper Model::Network::UserOverridesType::kMapp
         {"tags"sv, &UserOverridesType::fTags},
         {"notes"sv, &UserOverridesType::fNotes},
         {"aggregateNetworks"sv, &UserOverridesType::fAggregateNetworks},
-        {"aggregateFingerprints"sv, &UserOverridesType::fAggregateFingerprints},
         {"aggregateGatewayHardwareAddresses"sv, &UserOverridesType::fAggregateGatewayHardwareAddresses},
         {"aggregateNetworkInterfacesMatching"sv, &UserOverridesType::fAggregateNetworkInterfacesMatching},
     });
@@ -475,7 +470,6 @@ Network Network::Merge (const Network& baseNetwork, const Network& priorityNetwo
     MergeSeen_ (&merged.fSeen, priorityNetwork.fSeen);
     Memory::AccumulateIf (&merged.fAggregatesReversibly, priorityNetwork.fAggregatesReversibly); // @todo consider if this is right way to combine
     Memory::AccumulateIf (&merged.fAggregatesIrreversibly, priorityNetwork.fAggregatesIrreversibly);
-    Memory::AccumulateIf (&merged.fAggregatesFingerprints, priorityNetwork.fAggregatesFingerprints);
     Memory::CopyToIf (&merged.fIDPersistent, priorityNetwork.fIDPersistent);
     Memory::CopyToIf (&merged.fUserOverrides, priorityNetwork.fUserOverrides); // for now, no need to look inside and accumulate because only one place can generate user-overrides - some special TBD database record - LGP 2022-09-14
 #if qStroika_Foundation_Debug_AssertionsChecked
@@ -518,79 +512,6 @@ Network Network::Rollup (const Network& rollupNetwork, const Network& instanceNe
     return merged;
 }
 
-Network::FingerprintType Network::GenerateFingerprintFromProperties () const
-{
-    /*
-     *  A network is not a super-well defined concept, so deciding if two instances of a network refer to the same
-     *  network is a bit of a judgement call.
-     * 
-     *  But a few key things probably make sense:
-     *      >   Same ISP
-     *      >   Same GeoLoc (with exceptions)
-     *      >   Same IPv4 CIDR
-     *      >   Same Gateway addresses (hardware address, local gateway address, external address)
-     * 
-     *  Things we allow to differ:
-     *      >   details of any IP-v6 network addresses (if there were IPV4 CIDRs agreed upon).
-     * 
-     *  Now since geoloc tends to vary needlessly, and same for ISP reporting, just use the external address.
-     *  This TOO can float (and maybe we want to do something about that like trim a few significant bits?).
-     * 
-     *  note - if external id floats, this will change, and it will look like a new network. NOT SURE best to include
-     *  network id, but often a good idea, and not hard to add records allowing combine of networks (more of a PITA than
-     *  other way where we didn't include and had to force separate).
-     */
-    auto useCIDRs = [] (const Set<CIDR>& ias) {
-        // for some reason, gateway list sometimes contains IPv4 only, and sometimes IPv4 and IPv6 addresses
-        // treat the list the same if the gateway list ipv4s at least are the same (and non-empty)
-        // if IPv4 CIDRs same (and non-empty), then ignore differences in IPv4 addressses
-        Set<CIDR> ipv4s{
-            ias.Where ([] (const CIDR& i) { return i.GetBaseInternetAddress ().GetAddressFamily () == InternetAddress::AddressFamily::V4; })};
-        return ipv4s.empty () ? ias : ipv4s;
-    };
-    auto useAddresses = [] (const Set<InternetAddress>& ias) {
-        // for some reason, gateway list sometimes contains IPv4 only, and sometimes IPv4 and IPv6 addresses
-        // treat the list the same if the gateway list ipv4s at least are the same (and non-empty)
-        // if IPv4 CIDRs same (and non-empty), then ignore differences in IPv4 addressses
-        Set<InternetAddress> ipv4s{
-            ias.Where ([] (const InternetAddress& i) { return i.GetAddressFamily () == InternetAddress::AddressFamily::V4; })};
-        return ipv4s.empty () ? ias : ipv4s;
-    };
-
-    // combine hardare addresses of gateway with gateway address, and external ip address (and hash)
-    // into a single ID that probably mostly uniquely ids a network.
-    StringBuilder sb;
-
-    auto accumList = [&sb]<typename T> (const Set<T>& elts) {
-        switch (elts.size ()) {
-            case 0:
-                sb << "/"sv;
-                break;
-            case 1:
-                sb << elts.Nth (0).template As<String> ();
-                sb << "/"sv;
-                break;
-            default: {
-                // regularize
-                for (const T& i : SortedSet<T>{elts}) {
-                    sb << i.template As<String> ();
-                    sb << "/"sv;
-                }
-            } break;
-        }
-    };
-    if (fExternalAddresses) {
-        accumList (*fExternalAddresses);
-    }
-    sb << ";"sv;
-    accumList (useCIDRs (fNetworkAddresses));
-    sb << ";"sv;
-    accumList (useAddresses (fGateways));
-    sb << ";"sv;
-    accumList (fGatewayHardwareAddresses);
-    return Cryptography::Digest::ComputeDigest<Cryptography::Digest::Algorithm::MD5> (sb.str ());
-}
-
 String Network::ToString () const
 {
     StringBuilder sb;
@@ -608,7 +529,6 @@ String Network::ToString () const
     sb << "Seen: "sv << fSeen << ", "sv;
     sb << "Aggregates-Reversibly: "sv << fAggregatesReversibly << ", "sv;
     sb << "Aggregates-Irreverisbly: "sv << fAggregatesIrreversibly << ", "sv;
-    sb << "Aggregates-Fingerprints: "sv << fAggregatesFingerprints << ", "sv;
     sb << "IDPersistent: "sv << fIDPersistent;
     sb << "}"sv;
     return sb;
@@ -692,7 +612,6 @@ const ObjectVariantMapper Network::kMapper = [] () {
         {"seen"sv, &Network::fSeen, kDateRangeMapper_},
         {"aggregatesReversibly"sv, &Network::fAggregatesReversibly},
         {"aggregatesIrreversibly"sv, &Network::fAggregatesIrreversibly},
-        {"aggregatesFingerprints"sv, &Network::fAggregatesFingerprints},
         {"idIsPersistent"sv, &Network::fIDPersistent},
         {"userOverrides"sv, &Network::fUserOverrides},
     });
@@ -701,14 +620,6 @@ const ObjectVariantMapper Network::kMapper = [] () {
         {"debugProps"sv, &Network::fDebugProps},
     });
 #endif
-    if constexpr (kIncludeFingerprintsInOutputTMP2Test_) {
-        mapper.AddSubClass<Network, Network> (
-            {}, {.fAfterFrom = [] (const ObjectVariantMapper&, const Network* objOfType, VariantValue* updateResult) -> void {
-                Mapping<String, VariantValue> m = updateResult->As<Mapping<String, VariantValue>> ();
-                m.Add ("fingerprint"sv, VariantValue{objOfType->GenerateFingerprintFromProperties ().As<String> ()});
-                *updateResult = VariantValue{m};
-            }});
-    }
     mapper.AddCommonType<Sequence<Network>> ();
 
     return mapper;

@@ -65,9 +65,9 @@ version only when one is needed, a compiler bug say (LGP, 2026-10-23). On Window
 ## Model.h is a contract
 
 `WebServices/Model.h`'s types are, all at once, the API's JSON, the documents stored in the database, and what the
-rollup fingerprints hash (`GenerateFingerprintFromProperties`). So renaming a mapper's field name (`"platformInterfaceID"`,
-`"aggregatesReversibly"`, ...) breaks the UI and every existing database; and changing what a fingerprint hashes changes
-rollup IDs, orphaning the user settings stored under the old ones. Agree a migration first.
+rollup's interface fingerprints hash (`NetworkInterface::GenerateFingerprintFromProperties`). So renaming a mapper's field
+name (`"platformInterfaceID"`, `"aggregatesReversibly"`, ...) breaks the UI and every existing database; and changing what
+a fingerprint hashes changes rollup IDs, orphaning the user settings stored under the old ones. Agree a migration first.
 
 ## Build
 

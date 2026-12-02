@@ -84,6 +84,13 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
 
     public:
         /**
+         *  The ID of the rolled up network that rollupID names: rollupID itself, unless the user merged that network into
+         *  another (Network::UserOverridesType::fAggregateNetworks) - then that one's, so a link holding it still works.
+         */
+        nonvirtual GUID ResolveMergedID (const GUID& rollupID) const;
+
+    public:
+        /**
          *  Modify this set of rolled up networks with this net2MergeIn. If we've seen this network before (by ID)
          *  possibly remove it from some rollup, and possibly even remove that (if now empty) rollup.
          *
@@ -108,7 +115,10 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
          *  if none matches.
          */
         optional<Network> FindRollup_ (const Network& net2MergeIn, const DBAccess::NetworkIdentity& sighting) const;
-        bool              UserSettingsClaim_ (const Network& targetRollup, const Network& net2MergeIn) const;
+        // rollup, or the network the user merged it into
+        Network GetMergeTarget_ (const Network& rollup) const;
+        Network GetRollupOrStarter_ (const GUID& mergeTargetID) const;
+        bool    UserSettingsClaim_ (const Network& targetRollup, const Network& net2MergeIn) const;
         // Is net2MergeIn seen through only the interface interfaceRule names?
         bool SeenOnlyThrough_ (const Network& net2MergeIn, const Network::UserOverridesType::NetworkInterfaceAggregateRule& interfaceRule) const;
         void AddUpdateIn_ (const Network& addNet2MergeFromThisRollup, const Network& net2MergeIn, const DBAccess::NetworkIdentity& sighting);
@@ -121,6 +131,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
         // an empty rollup for each anchor and user-settings record, with its ID and user settings: one becomes a rolled up
         // network (in fRolledUpNetworks_) when a network rolls into it - so one that none does is never listed
         NetworkCollection fStarterRollups_;
+        // each network the user merged into another, to that other (from fAggregateNetworks)
+        Mapping<GUID, GUID> fMergedInto_;
         // each rollup's (and starter rollup's) identity: its anchor's, with those of the networks rolled into it added
         Mapping<GUID, DBAccess::NetworkIdentity> fIdentities_;
         NetworkCollection                        fRawNetworks_; // used for RecomputeAll_

@@ -2,14 +2,18 @@ import { IGeographicLocation } from '../network/IGeographicLocation';
 import { IInternetServiceProvider } from '../network/IInternetServiceProvider';
 import { IDateTimeRange } from '../common/IDateTimeRange';
 
-// @todo PROBABLY WRONG - MUST REVSIIT
+export interface INetwork_UserOverridesType_NetworkInterfaceAggregateRule {
+  interfaceType: string;
+  fingerprint: string;
+}
+
 export interface INetwork_UserOverridesType {
   name?: string;
   tags?: string[];
   notes?: string;
-  aggregateDevices?: string[];
-  aggregateDeviceHardwareAddresses?: string[];
+  aggregateNetworks?: string[]; // the IDs of networks merged into this one
   aggregateGatewayHardwareAddresses?: string[];
+  aggregateNetworkInterfacesMatching?: INetwork_UserOverridesType_NetworkInterfaceAggregateRule[];
 }
 
 export interface INetwork {

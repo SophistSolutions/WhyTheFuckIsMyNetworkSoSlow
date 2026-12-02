@@ -258,7 +258,8 @@ optional<IntegratedModel::Network> IntegratedModel::Mgr::GetNetwork (const GUID&
     // first check rolled up networks, and then raw/unrolled up networks
     AssertNotNull (sDBAccessMgr_);
     auto networkRollupsCache = RollupSummary_::RolledUpNetworks::GetCached (sDBAccessMgr_.get ());
-    auto result              = networkRollupsCache.GetNetworks ().Lookup (id);
+    // the ID of a network merged into another names that other
+    auto result = networkRollupsCache.GetNetworks ().Lookup (networkRollupsCache.ResolveMergedID (id));
     if (result) {
         if (ttl != nullptr) {
             *ttl = kTTLForRollupsReturned_;
