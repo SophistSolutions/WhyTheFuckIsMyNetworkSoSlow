@@ -53,11 +53,28 @@ using WebServices::Model::NetworkInterface;
 using WebServices::Model::NetworkInterfaceCollection;
 
 using IntegratedModel::Private_::RolledUpNetworks;
+using IntegratedModel::Private_::DBAccess::NetworkAnchor;
 
 namespace {
     // Counts InvalidateCache calls - changes of user settings: a cache fill recomputes a rollup whose fUserSettingsGeneration_
     // differs, so InvalidateCache itself is cheap and takes no lock
     atomic<unsigned int> sUserSettingsGeneration_{0};
+
+    // fStarterRollups_: an empty rollup for each anchor and each user-settings record, with its ID and user settings
+    NetworkCollection MakeStarterRollups_ (const Mapping<GUID, NetworkAnchor>& anchors, const Mapping<GUID, Network::UserOverridesType>& userOverrides)
+    {
+        Set<GUID> ids{anchors.Keys ()};
+        ids += userOverrides.Keys ();
+        return ids.Map<NetworkCollection> ([&] (const GUID& id) {
+            Network nw;
+            nw.fID            = id;
+            nw.fUserOverrides = userOverrides.Lookup (id);
+            if (nw.fUserOverrides and nw.fUserOverrides->fName) {
+                nw.fNames.Add (*nw.fUserOverrides->fName, 500);
+            }
+            return nw;
+        });
+    }
 }
 
 /*
@@ -66,34 +83,21 @@ namespace {
  ********************************************************************************
  */
 RolledUpNetworks::RolledUpNetworks (DBAccess::Mgr* dbAccessMgr, const Iterable<Network>& nets2MergeIn,
-                                    const Mapping<GUID, Network::UserOverridesType>& userOverrides, const RolledUpNetworkInterfaces& useNetworkInterfaceRollups)
+                                    const Mapping<GUID, NetworkAnchor>& anchors, const Mapping<GUID, Network::UserOverridesType>& userOverrides,
+                                    const RolledUpNetworkInterfaces& useNetworkInterfaceRollups)
     : fUseNetworkInterfaceRollups{useNetworkInterfaceRollups}
+    , fAnchors_{anchors}
+    , fStarterRollups_{MakeStarterRollups_ (anchors, userOverrides)}
 {
-    fStarterRollups_   = userOverrides.Map<NetworkCollection> ([] (const auto& guid2UOTPair) -> Network {
-        Network nw;
-        nw.fID            = guid2UOTPair.fKey;
-        nw.fUserOverrides = guid2UOTPair.fValue;
-        if (nw.fUserOverrides and nw.fUserOverrides->fName) {
-            nw.fNames.Add (*nw.fUserOverrides->fName, 500);
-        }
-        return nw;
-    });
-    fRolledUpNetworks_ = fStarterRollups_;
     MergeIn (dbAccessMgr, nets2MergeIn);
 }
 
-void RolledUpNetworks::ResetUserOverrides_ (DBAccess::Mgr* dbAccessMgr, const Mapping<GUID, Network::UserOverridesType>& userOverrides)
+void RolledUpNetworks::ResetAnchorsAndUserOverrides_ (DBAccess::Mgr* dbAccessMgr, const Mapping<GUID, NetworkAnchor>& anchors,
+                                                      const Mapping<GUID, Network::UserOverridesType>& userOverrides)
 {
     RequireNotNull (dbAccessMgr);
-    fStarterRollups_ = userOverrides.Map<NetworkCollection> ([] (const auto& guid2UOTPair) -> Network {
-        Network nw;
-        nw.fID            = guid2UOTPair.fKey;
-        nw.fUserOverrides = guid2UOTPair.fValue;
-        if (nw.fUserOverrides and nw.fUserOverrides->fName) {
-            nw.fNames.Add (*nw.fUserOverrides->fName, 500);
-        }
-        return nw;
-    });
+    fAnchors_        = anchors;
+    fStarterRollups_ = MakeStarterRollups_ (anchors, userOverrides);
     RecomputeAll_ (dbAccessMgr);
 }
 
@@ -154,8 +158,8 @@ RolledUpNetworks RolledUpNetworks::GetCached (DBAccess::Mgr* dbAccessMgr, Time::
                 // @todo add more stuff here - empty preset rules from DB
                 // merge two tables - ID to fingerprint and user settings tables and store those in this rollup early
                 // maybe make CTOR for rolledupnetworks take in ital DB netwworks and rules, and have copyis CTOR taking orig networks and new rules?
-                RolledUpNetworks initialDBNetworks{dbAccessMgr, dbAccessMgr->GetRawNetworks (), dbAccessMgr->GetNetworkUserSettings (),
-                                                   rolledUpNetworkInterfacess};
+                RolledUpNetworks initialDBNetworks{dbAccessMgr, dbAccessMgr->GetRawNetworks (), dbAccessMgr->GetNetworkAnchors (),
+                                                   dbAccessMgr->GetNetworkUserSettings (), rolledUpNetworkInterfacess};
                 initialDBNetworks.fUserSettingsGeneration_ = userSettingsGeneration;
                 return initialDBNetworks;
             }
@@ -168,7 +172,7 @@ RolledUpNetworks RolledUpNetworks::GetCached (DBAccess::Mgr* dbAccessMgr, Time::
             }
         }();
         if (result.fUserSettingsGeneration_ != userSettingsGeneration) {
-            result.ResetUserOverrides_ (dbAccessMgr, dbAccessMgr->GetNetworkUserSettings ());
+            result.ResetAnchorsAndUserOverrides_ (dbAccessMgr, dbAccessMgr->GetNetworkAnchors (), dbAccessMgr->GetNetworkUserSettings ());
             result.fUserSettingsGeneration_ = userSettingsGeneration;
         }
         result.MergeIn (dbAccessMgr, IntegratedModel::Private_::FromDiscovery::GetNetworks ());
@@ -223,18 +227,41 @@ auto RolledUpNetworks::ShouldRollupInto_ (const Network& net2MergeIn, const Netw
         }
         return make_tuple (nullopt, PassFailType_::eFail); // rolled into a different one before, so have to recompute anyhow
     }
-    // SEARCH FULL LIST of already rolled up networks to find the right network to roll into
-    for (const auto& ri : fRolledUpNetworks_) {
-        if (ShouldRollupInto_CheckIsCompatibleWithTarget_ (net2MergeIn, net2MergeInFingerprint, ri)) {
-            return make_tuple (ri, PassFailType_::ePass);
-        }
+    // SEARCH FULL LIST of already rolled up networks to find the right network to roll into; then the starter rollups (which
+    // it makes a rolled up network)
+    auto isCompatible = [&] (const Network& r) {
+        return ShouldRollupInto_CheckIsCompatibleWithTarget_ (net2MergeIn, net2MergeInFingerprint, r);
+    };
+    if (auto ri = fRolledUpNetworks_.First (isCompatible)) {
+        return make_tuple (ri, PassFailType_::ePass);
+    }
+    if (auto si = fStarterRollups_.First (isCompatible)) {
+        return make_tuple (si, PassFailType_::ePass);
     }
     return make_tuple (nullopt, PassFailType_::ePass); // a network matching none: MergeIn_ adds a new rollup for it
 }
 
-bool RolledUpNetworks::ShouldRollupInto_CheckIsCompatibleWithTarget_ (const Network& net2MergeIn, const Network::FingerprintType& net2MergeInFingerprint,
-                                                                      const Network& targetRollup)
+bool RolledUpNetworks::SeenOnlyThrough_ (const Network& net2MergeIn, const Network::UserOverridesType::NetworkInterfaceAggregateRule& interfaceRule) const
 {
+    // net2MergeIn is unaggregated, and so are its fAttachedInterfaces
+    return fUseNetworkInterfaceRollups.GetRawNetworkInterfaces (net2MergeIn.fAttachedInterfaces).All ([&] (const NetworkInterface& i) {
+        return i.fType == interfaceRule.fInterfaceType and i.GenerateFingerprintFromProperties () == interfaceRule.fFingerprint;
+    });
+}
+
+bool RolledUpNetworks::ShouldRollupInto_CheckIsCompatibleWithTarget_ (const Network& net2MergeIn, const Network::FingerprintType& net2MergeInFingerprint,
+                                                                      const Network& targetRollup) const
+{
+    if (auto anchor = fAnchors_.Lookup (targetRollup.fID)) {
+        if (anchor->fFingerprint == net2MergeInFingerprint) {
+            return true;
+        }
+        for (const auto& rule : anchor->fInternalInterfaces) {
+            if (SeenOnlyThrough_ (net2MergeIn, rule)) {
+                return true;
+            }
+        }
+    }
     if (auto riu = targetRollup.fUserOverrides) {
         if (riu->fAggregateFingerprints and riu->fAggregateFingerprints->Contains (net2MergeInFingerprint)) {
             return true;
@@ -247,11 +274,7 @@ bool RolledUpNetworks::ShouldRollupInto_CheckIsCompatibleWithTarget_ (const Netw
         }
         if (riu->fAggregateNetworkInterfacesMatching) {
             for (const auto& rule : *riu->fAggregateNetworkInterfacesMatching) {
-                // net2MergeIn is unaggregated and so net2MergeIn.fAttachedInterfaces are as well dont call fUseNetworkInterfaceRollups.GetConcreteNeworkInterfaces
-                // but also need api to grab aggreaged guy by ID
-                if (fUseNetworkInterfaceRollups.GetRawNetworkInterfaces (net2MergeIn.fAttachedInterfaces).All ([&] (const NetworkInterface& i) {
-                        return i.fType == rule.fInterfaceType and i.GenerateFingerprintFromProperties () == rule.fFingerprint;
-                    })) {
+                if (SeenOnlyThrough_ (net2MergeIn, rule)) {
                     return true;
                 }
             }
@@ -280,7 +303,9 @@ void RolledUpNetworks::AddNewIn_ (DBAccess::Mgr* dbAccessMgr, const Network& net
     newRolledUpNetwork.fAggregatesReversibly   = Set<GUID>{net2MergeIn.fID};
     newRolledUpNetwork.fAggregatesFingerprints = Set<Network::FingerprintType>{net2MergeInFingerprint};
     // @todo fix this code so each time through we UPDATE sDBAccessMgr_ with latest 'fingerprint' of each dynamic network
-    newRolledUpNetwork.fID = dbAccessMgr->FindOrCreateNetworkID (newRolledUpNetwork, net2MergeIn);
+    NetworkAnchor anchor = dbAccessMgr->FindOrCreateNetworkAnchor (net2MergeIn);
+    fAnchors_.Add (anchor.fID, anchor); // so the next network with this fingerprint rolls in here
+    newRolledUpNetwork.fID = anchor.fID;
     if (fRolledUpNetworks_.Contains (newRolledUpNetwork.fID)) {
         // Should probably never happen, but since depends on data in database, program defensively
 
@@ -312,7 +337,6 @@ void RolledUpNetworks::RecomputeAll_ (DBAccess::Mgr* dbAccessMgr)
     fRolledUpNetworks_.clear ();
     fMapAggregatedNetID2RollupID_.clear ();
     fMapFingerprint2RollupID.clear ();
-    fRolledUpNetworks_ += fStarterRollups_;
     fRawNetworks_.Apply ([this, dbAccessMgr] (const Network& n) {
         if (MergeIn_ (dbAccessMgr, n) == PassFailType_::eFail) {
             AddNewIn_ (dbAccessMgr, n, n.GenerateFingerprintFromProperties ());

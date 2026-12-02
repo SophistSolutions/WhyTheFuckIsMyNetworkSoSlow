@@ -17,8 +17,8 @@ done.
     workaround), and each stored its own new ID for a MAC new to it - 6 records for one MAC in one protagoras run. The
     records already stored get no cleanup code (LGP 2026-10-29): a new default database, `db-localDBDir-v2`, also for an
     AppSettings naming 1.0d20's `-v1` (2026-11-05); a database named by hand (protagoras' `db-v19.db`, medusa's
-    `db-v20`) is kept. Networks had the same bug (`FindOrCreateNetworkID`, 2026-10-29). One whose MAC is no
-    longer seen is still listed (#90).
+    `db-v20`) is kept. Networks had the same bug (`FindOrCreateNetworkID`, 2026-10-29). Since 2026-12-02 none is
+    listed: those records are anchors, in their own tables, and a rollup is listed once something rolls into it (#90).
   - 176 docker containers (docker0 133, the second bridge 43): a new random MAC per container start, so a new device.
   - 274 on the LAN: 83 with a global MAC (83 distinct - fine); 191 with only randomized ("locally administered") MACs -
     phones, laptops, watches with private Wi-Fi addresses: "Mac.lan" is 8 devices, "iPhone.lan" 5, "Watch.lan" 4.

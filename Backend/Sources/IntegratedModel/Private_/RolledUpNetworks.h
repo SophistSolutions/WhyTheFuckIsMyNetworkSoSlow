@@ -44,7 +44,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
      */
     struct RolledUpNetworks {
     public:
-        RolledUpNetworks (DBAccess::Mgr* dbAccessMgr, const Iterable<Network>& nets2MergeIn,
+        RolledUpNetworks (DBAccess::Mgr* dbAccessMgr, const Iterable<Network>& nets2MergeIn, const Mapping<GUID, DBAccess::NetworkAnchor>& anchors,
                           const Mapping<GUID, Network::UserOverridesType>& userOverrides, const RolledUpNetworkInterfaces& useNetworkInterfaceRollups);
         RolledUpNetworks (const RolledUpNetworks&)            = default;
         RolledUpNetworks (RolledUpNetworks&&)                 = default;
@@ -96,7 +96,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
             ePass,
             eFail
         };
-        void ResetUserOverrides_ (DBAccess::Mgr* dbAccessMgr, const Mapping<GUID, Network::UserOverridesType>& userOverrides);
+        void ResetAnchorsAndUserOverrides_ (DBAccess::Mgr* dbAccessMgr, const Mapping<GUID, DBAccess::NetworkAnchor>& anchors,
+                                            const Mapping<GUID, Network::UserOverridesType>& userOverrides);
         // if fails simple merge, returns false, so must call recomputeall
         PassFailType_ MergeIn_ (DBAccess::Mgr* dbAccessMgr, const Network& net2MergeIn);
         /*
@@ -114,15 +115,20 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
          */
         tuple<optional<Network>, PassFailType_> ShouldRollupInto_ (const Network& net2MergeIn, const Network::FingerprintType& net2MergeInFingerprint);
         bool ShouldRollupInto_CheckIsCompatibleWithTarget_ (const Network& net2MergeIn, const Network::FingerprintType& net2MergeInFingerprint,
-                                                            const Network& targetRollup);
+                                                            const Network& targetRollup) const;
+        // Is net2MergeIn seen through only the interface interfaceRule names?
+        bool SeenOnlyThrough_ (const Network& net2MergeIn, const Network::UserOverridesType::NetworkInterfaceAggregateRule& interfaceRule) const;
         void AddUpdateIn_ (const Network& addNet2MergeFromThisRollup, const Network& net2MergeIn, const Network::FingerprintType& net2MergeInFingerprint);
         void AddNewIn_ (DBAccess::Mgr* dbAccessMgr, const Network& net2MergeIn, const Network::FingerprintType& net2MergeInFingerprint);
         void RecomputeAll_ (DBAccess::Mgr* dbAccessMgr);
 
     private:
-        RolledUpNetworkInterfaces               fUseNetworkInterfaceRollups;
-        NetworkCollection                       fRawNetworks_; // used for RecomputeAll_
+        RolledUpNetworkInterfaces              fUseNetworkInterfaceRollups;
+        Mapping<GUID, DBAccess::NetworkAnchor> fAnchors_;
+        // an empty rollup for each anchor and user-settings record, with its ID and user settings: one becomes a rolled up
+        // network (in fRolledUpNetworks_) when a network rolls into it - so one that none does is never listed
         NetworkCollection                       fStarterRollups_;
+        NetworkCollection                       fRawNetworks_; // used for RecomputeAll_
         NetworkCollection                       fRolledUpNetworks_;
         Mapping<GUID, GUID>                     fMapAggregatedNetID2RollupID_; // each aggregate netid is mapped to at most one rollup id)
         Mapping<Network::FingerprintType, GUID> fMapFingerprint2RollupID;      // each fingerprint can map to at most one rollup...

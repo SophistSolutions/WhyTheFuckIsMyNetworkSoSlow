@@ -54,6 +54,30 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
     using WebServices::Model::NetworkInterfaceCollection;
 
     /**
+     *  An automatic anchor (Documentation/Design.md, "IDs are anchors"): a device rollup's ID, stored with the hardware
+     *  addresses of the device it was first made for - so after a restart the rollup holding them takes the same ID, and
+     *  keeps the user settings stored under it. Made by the rollup, never by the user, and stored apart from user settings.
+     */
+    struct DeviceAnchor {
+        GUID        fID;
+        Set<String> fHardwareAddresses; ///< a device with any of these is in this anchor's rollup
+    };
+
+    /**
+     *  As DeviceAnchor, for a network rollup: its ID, stored with the fingerprint of the network it was first made for.
+     */
+    struct NetworkAnchor {
+        GUID                     fID;
+        Network::FingerprintType fFingerprint; ///< a network with this fingerprint is in this anchor's rollup
+
+        /**
+         *  The host-internal interfaces (a docker bridge, say) that network was seen through: a network seen through only
+         *  one of them is in this anchor's rollup too - one network for all that is seen through that interface.
+         */
+        Sequence<Network::UserOverridesType::NetworkInterfaceAggregateRule> fInternalInterfaces;
+    };
+
+    /**
      *  Wrapper on Database access all goes in this DBAccess::Mgr_ module; All ORM/data mapping etc
      *  goes on inside this module. All data upgrade etc processes in this module. All DB IO in this module.
      *  WebServices::Model objects  (Devices etc) go in and out.
@@ -75,9 +99,9 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
 
     public:
         /**
-         *  Returns the ID of the device user settings record holding exactly these hardware addresses
-         *  (fAggregateDeviceHardwareAddresses), creating and storing one if none exists. The lookup and the creation are one step,
-         *  under the user settings' lock, so rollups computed concurrently get the same ID - one record per set of addresses.
+         *  Returns the ID of the device anchor holding exactly these hardware addresses, creating and storing one if none
+         *  does. The lookup and the creation are one step, under the anchors' lock, so rollups computed concurrently get the
+         *  same ID - one anchor per set of addresses.
          *
          *  With no hardware addresses, it returns a new ID and stores nothing.
          */
@@ -85,11 +109,17 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
 
     public:
         /**
-         *  Returns the ID of the network user settings record whose fAggregateFingerprints holds containedNetwork's fingerprint,
-         *  creating and storing one if none does. As FindOrCreateDeviceID, the lookup and the creation are one step, under the
-         *  user settings' lock, so rollups computed concurrently get the same ID - one record per fingerprint.
+         *  Returns the network anchor for network's fingerprint, creating and storing one if none exists. As
+         *  FindOrCreateDeviceID, the lookup and the creation are one step, so rollups computed concurrently get the same
+         *  anchor - one per fingerprint.
          */
-        nonvirtual GUID FindOrCreateNetworkID ([[maybe_unused]] const Network& rollupNetwork, const Network& containedNetwork);
+        nonvirtual NetworkAnchor FindOrCreateNetworkAnchor (const Network& network);
+
+    public:
+        nonvirtual Mapping<GUID, DeviceAnchor> GetDeviceAnchors () const;
+
+    public:
+        nonvirtual Mapping<GUID, NetworkAnchor> GetNetworkAnchors () const;
 
     public:
         nonvirtual Mapping<GUID, Device::UserOverridesType> GetDeviceUserSettings () const;
@@ -129,12 +159,14 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         nonvirtual uintmax_t GetDBFileSize () const;
 
     private:
+        // stored with the rolled up device's ID as the document's ID, so a change replaces the record, and a removal finds it
         struct ExternalDeviceUserSettingsElt_ {
             GUID                      fDeviceID; // rolled up device id
             Device::UserOverridesType fUserSettings;
         };
 
     private:
+        // as ExternalDeviceUserSettingsElt_
         struct ExternalNetworkUserSettingsElt_ {
             GUID                       fNetworkID; // rolled up network id
             Network::UserOverridesType fUserSettings;
@@ -148,11 +180,14 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         static const LazyInitialized<ObjectVariantMapper> kDBObjectMapper_;
 
     private:
-        static constexpr Version kCurrentVersion_ = Version{1, 0, VersionStage::Alpha, 0};
         BackendApp::Common::DB fDB_; // Not accessed directly except during construction/destruction (connection pointers allocated in MGR CTOR)
         Execution::Thread::Ptr                                                         fDatabaseSyncThread_{};
+        Synchronized<Mapping<GUID, DeviceAnchor>>                                      fCachedDeviceAnchors_;
+        Synchronized<Mapping<GUID, NetworkAnchor>>                                     fCachedNetworkAnchors_;
         Synchronized<Mapping<GUID, Device::UserOverridesType>>                         fCachedDeviceUserSettings_;
         Synchronized<Mapping<GUID, Network::UserOverridesType>>                        fCachedNetworkUserSettings_;
+        Synchronized<Document::ObjectCollection::Ptr<DeviceAnchor>>                    fDeviceAnchorsTableConnection_;
+        Synchronized<Document::ObjectCollection::Ptr<NetworkAnchor>>                   fNetworkAnchorsTableConnection_;
         Synchronized<Document::ObjectCollection::Ptr<ExternalDeviceUserSettingsElt_>>  fDeviceUserSettingsTableConnection_;
         Synchronized<Document::ObjectCollection::Ptr<ExternalNetworkUserSettingsElt_>> fNetworkUserSettingsTableConnection_;
         Document::ObjectCollection::Ptr<Device>           fDeviceTableConnection_;  // only accessed from a background database thread
@@ -161,10 +196,6 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         Synchronized<DeviceCollection>                    fDBDevices_;                       // mirror database contents in RAM
         Synchronized<NetworkCollection>                   fDBNetworks_;                      // ''
         Synchronized<NetworkInterfaceCollection>          fDBNetworkInterfaces_;             // ''
-
-        // the latest copy of what is in the DB (manually kept up to date)
-        // NOTE: These are all non-rolled up objects
-        Synchronized<Mapping<String, GUID>> fAdvisoryHWAddr2GUIDCache_;
 
     protected:
         void _StartBackgroundThread ();

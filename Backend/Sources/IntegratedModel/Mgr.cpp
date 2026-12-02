@@ -87,65 +87,7 @@ namespace {
             inherited::_OneTimeStartupLoadDB ();
             Logger::sThe.Log (Logger::eInfo, "Loaded {} network interface snapshots, {} network snapshots and {} device snapshots from database"_f,
                               GetRawNetworkInterfaces ().size (), GetRawNetworks ().size (), GetRawDevices ().size ());
-            // @todo post-processing, maybe deleting some user settings
-            PruneBadNetworks_ ();
-            Logger::sThe.Log (Logger::eInfo, "Successfully post-processed database"_f);
             fFinishedInitialDBLoad_ = true;
-        }
-        void PruneBadNetworks_ ()
-        {
-            Debug::TraceContextBumper ctx{"MyDBAccessRep_::PruneBadNetworks_"};
-            using namespace IntegratedModel::Private_;
-            try {
-                Mapping<GUID, Network::UserOverridesType> netUserSettings = GetNetworkUserSettings ();
-                RolledUpNetworkInterfaces                 tmpNetInterfaceRollups{this->GetRawDevices (), this->GetRawNetworkInterfaces ()};
-                RolledUpNetworks tmpNetworkRollup{this, this->GetRawNetworks (), netUserSettings, tmpNetInterfaceRollups};
-                auto             isBad = [&] (const KeyValuePair<GUID, Network::UserOverridesType> kvp) {
-                    // @todo check for bad and remove
-                    // See if it has BOTH zero concrete networks inside, and is not referenced by any devices
-                    try {
-                        Network nw = Memory::ValueOf (tmpNetworkRollup.GetNetworks ().Lookup (kvp.fKey));
-                        size_t  aggCnt{};
-                        if (nw.fAggregatesIrreversibly) {
-                            aggCnt += nw.fAggregatesIrreversibly->size ();
-                        }
-                        if (nw.fAggregatesReversibly) {
-                            aggCnt += nw.fAggregatesReversibly->size ();
-                        }
-                        if (aggCnt == 0) {
-                            // Not sure if this is ever legit
-                            DbgTrace ("Found net to remove: {}"_f, kvp.fKey);
-                            return true;
-                        }
-                        return false;
-                    }
-                    catch (const Thread::AbortException&) {
-                        Execution::ReThrow (); // a stop request must end the thread, not count as a bad network
-                    }
-                    catch (...) {
-                        WeakAssertNotReached (); // not expected, but handled (Release AssertNotReached is unreachable ())
-                        return true;
-                    }
-                };
-                Set<GUID> toRemove;
-                for (auto i : netUserSettings) {
-                    if (isBad (i)) {
-                        toRemove += i.fKey;
-                    }
-                }
-                if (not toRemove.empty ()) {
-                    Logger::sThe.Log (Logger::eWarning, "Networks marked for purge: {}"_f, toRemove);
-                    for (auto i : toRemove) {
-                        this->SetNetworkUserSettings (i, nullopt);
-                    }
-                }
-            }
-            catch (const Thread::AbortException&) {
-                Execution::ReThrow ();
-            }
-            catch (...) {
-                WeakAssertNotReached (); // would be bad - but handled (see above)
-            }
         }
         bool GetFinishedInitialDBLoad () const
         {

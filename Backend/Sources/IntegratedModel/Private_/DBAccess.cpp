@@ -53,7 +53,9 @@ using WebServices::Model::NetworkCollection;
 using WebServices::Model::NetworkInterface;
 using WebServices::Model::NetworkInterfaceCollection;
 
+using IntegratedModel::Private_::DBAccess::DeviceAnchor;
 using IntegratedModel::Private_::DBAccess::Mgr;
+using IntegratedModel::Private_::DBAccess::NetworkAnchor;
 
 /*
  ********************************************************************************
@@ -69,13 +71,23 @@ const LazyInitialized<ObjectVariantMapper> Mgr::kDBObjectMapper_{[] () {
 
     mapper.AddCommonType<Range<DateTime>> (ObjectVariantMapper::RangeSerializerOptions{"lowerBound"sv, "upperBound"sv}); // lower-camel-case names happier in javascript?
 
+    // Document::kID ("id") names each record's document, so AddOrUpdate replaces it, and Remove finds it
+    mapper.AddClass<DeviceAnchor> ({
+        {Document::kID, &DeviceAnchor::fID},
+        {"hardwareAddresses"sv, &DeviceAnchor::fHardwareAddresses},
+    });
+    mapper.AddClass<NetworkAnchor> ({
+        {Document::kID, &NetworkAnchor::fID},
+        {"fingerprint"sv, &NetworkAnchor::fFingerprint},
+        {"internalInterfaces"sv, &NetworkAnchor::fInternalInterfaces},
+    });
     mapper.AddClass<ExternalDeviceUserSettingsElt_> ({
         {"UserSettings"sv, &ExternalDeviceUserSettingsElt_::fUserSettings},
-        {"DeviceID"sv, &ExternalDeviceUserSettingsElt_::fDeviceID},
+        {Document::kID, &ExternalDeviceUserSettingsElt_::fDeviceID},
     });
     mapper.AddClass<ExternalNetworkUserSettingsElt_> ({
         {"UserSettings"sv, &ExternalNetworkUserSettingsElt_::fUserSettings},
-        {"NetworkID"sv, &ExternalNetworkUserSettingsElt_::fNetworkID},
+        {Document::kID, &ExternalNetworkUserSettingsElt_::fNetworkID},
     });
 
     return mapper;
@@ -87,6 +99,8 @@ Mgr::Mgr ()
 
     auto conn = fDB_.GetInternallySynchronizedConnection (); // a single shared connection-ptr to DB (internally synchronized)
 
+    fDeviceAnchorsTableConnection_ = Document::ObjectCollection::New<DeviceAnchor> (conn.CreateCollection ("DeviceAnchors"sv), kDBObjectMapper_);
+    fNetworkAnchorsTableConnection_ = Document::ObjectCollection::New<NetworkAnchor> (conn.CreateCollection ("NetworkAnchors"sv), kDBObjectMapper_);
     fDeviceUserSettingsTableConnection_ =
         Document::ObjectCollection::New<ExternalDeviceUserSettingsElt_> (conn.CreateCollection ("DeviceUserSettings"sv), kDBObjectMapper_);
     fNetworkUserSettingsTableConnection_ =
@@ -97,6 +111,26 @@ Mgr::Mgr ()
         Document::ObjectCollection::New<NetworkInterface> (conn.CreateCollection ("NetworkInterfaces"sv), kDBObjectMapper_);
 
     // Each table is read before its cache is locked: everywhere else the cache's lock is taken first, then the table's
+    try {
+        Debug::TimingTrace ttrc{"...load of fCachedDeviceAnchors_ from database ", 1s};
+        auto               anchors = fDeviceAnchorsTableConnection_.rwget ().cref ().GetAll ().Map<Mapping<GUID, DeviceAnchor>> (
+            [] (const DeviceAnchor& i) { return KeyValuePair<GUID, DeviceAnchor>{i.fID, i}; });
+        fCachedDeviceAnchors_.store (move (anchors));
+    }
+    catch (...) {
+        Logger::sThe.Log (Logger::eCriticalError, "Failed to load fCachedDeviceAnchors_ from db: {}"_f, current_exception ());
+        Execution::ReThrow ();
+    }
+    try {
+        Debug::TimingTrace ttrc{"...load of fCachedNetworkAnchors_ from database ", 1s};
+        auto               anchors = fNetworkAnchorsTableConnection_.rwget ().cref ().GetAll ().Map<Mapping<GUID, NetworkAnchor>> (
+            [] (const NetworkAnchor& i) { return KeyValuePair<GUID, NetworkAnchor>{i.fID, i}; });
+        fCachedNetworkAnchors_.store (move (anchors));
+    }
+    catch (...) {
+        Logger::sThe.Log (Logger::eCriticalError, "Failed to load fCachedNetworkAnchors_ from db: {}"_f, current_exception ());
+        Execution::ReThrow ();
+    }
     try {
         Debug::TimingTrace ttrc{"...load of fCachedDeviceUserSettings_ from database ", 1s};
         auto userSettings = fDeviceUserSettingsTableConnection_.rwget ().cref ().GetAll ().Map<Mapping<GUID, Model::Device::UserOverridesType>> (
@@ -132,54 +166,41 @@ GUID Mgr::FindOrCreateDeviceID (const Set<String>& hwAddresses)
         WeakAssert (false);
         return GUID::GenerateNew ();
     }
-    auto lk = fCachedDeviceUserSettings_.rwget ();
-    for (const KeyValuePair<GUID, Device::UserOverridesType>& i : lk.cref ()) {
-        if (i.fValue.fAggregateDeviceHardwareAddresses == hwAddresses) {
-            return i.fKey;
+    auto lk = fCachedDeviceAnchors_.rwget ();
+    for (const DeviceAnchor& i : lk.cref ().MappedValues ()) {
+        if (i.fHardwareAddresses == hwAddresses) {
+            return i.fID;
         }
     }
-    GUID                             newRes = GUID::GenerateNew ();
-    Model::Device::UserOverridesType tmp;
-    tmp.fAggregateDeviceHardwareAddresses = hwAddresses;
-    fDeviceUserSettingsTableConnection_.rwget ().cref ().AddOrUpdate (ExternalDeviceUserSettingsElt_{newRes, tmp});
-    lk.rwref ().Add (newRes, tmp);
-    return newRes;
+    DeviceAnchor newAnchor{.fID = GUID::GenerateNew (), .fHardwareAddresses = hwAddresses};
+    fDeviceAnchorsTableConnection_.rwget ().cref ().AddOrUpdate (newAnchor);
+    lk.rwref ().Add (newAnchor.fID, newAnchor);
+    return newAnchor.fID;
 }
 
-GUID Mgr::FindOrCreateNetworkID ([[maybe_unused]] const Model::Network& rollupNetwork, const Model::Network& containedNetwork)
+NetworkAnchor Mgr::FindOrCreateNetworkAnchor (const Model::Network& network)
 {
-    Debug::TimingTrace                ttrc{"FindOrCreateNetworkID", 1ms}; // sb very quick
-    Network::FingerprintType          fingerprint = containedNetwork.GenerateFingerprintFromProperties ();
-    Model::Network::UserOverridesType tmp;
-    tmp.fAggregateFingerprints = Set<GUID>{fingerprint};
-    /*
-     *  Automatically create rules to group 'internal device networks'
-     */
+    Debug::TimingTrace ttrc{"FindOrCreateNetworkAnchor", 1ms}; // sb very quick
+    NetworkAnchor      newAnchor{.fID = GUID::GenerateNew (), .fFingerprint = network.GenerateFingerprintFromProperties ()};
     using NetworkInterfaceAggregateRule = Model::Network::UserOverridesType::NetworkInterfaceAggregateRule;
-    for (const GUID& i : containedNetwork.fAttachedInterfaces) {
+    for (const GUID& i : network.fAttachedInterfaces) {
         // an interface discovered since the background thread last stored them is not among the database's yet; and one the
-        // database never stored (see RolledUpNetworkInterfaces's constructor), that discovery no longer sees, makes no rule
+        // database never stored (see RolledUpNetworkInterfaces's constructor), that discovery no longer sees, adds nothing
         optional<NetworkInterface> ni = GetRawNetworkInterfaces ().Lookup (i);
         if (not ni) {
             ni = FromDiscovery::GetNetworkInterfaces ().First ([&] (const NetworkInterface& n) { return n.fID == i; });
         }
         if (ni and ni->fType == IO::Network::Interface::Type::eDeviceVirtualInternalNetwork) {
-            if (tmp.fAggregateNetworkInterfacesMatching == nullopt) {
-                tmp.fAggregateNetworkInterfacesMatching = Sequence<NetworkInterfaceAggregateRule>{};
-            }
-            *tmp.fAggregateNetworkInterfacesMatching += NetworkInterfaceAggregateRule{*ni->fType, ni->GenerateFingerprintFromProperties ()};
+            newAnchor.fInternalInterfaces += NetworkInterfaceAggregateRule{*ni->fType, ni->GenerateFingerprintFromProperties ()};
         }
     }
-    auto lk = fCachedNetworkUserSettings_.rwget ();
-    for (const KeyValuePair<GUID, Network::UserOverridesType>& i : lk.cref ()) {
-        if (i.fValue.fAggregateFingerprints and i.fValue.fAggregateFingerprints->Contains (fingerprint)) {
-            return i.fKey;
-        }
+    auto lk = fCachedNetworkAnchors_.rwget ();
+    if (auto i = lk.cref ().MappedValues ().First ([&] (const NetworkAnchor& a) { return a.fFingerprint == newAnchor.fFingerprint; })) {
+        return *i;
     }
-    GUID newRes = GUID::GenerateNew ();
-    fNetworkUserSettingsTableConnection_.rwget ().cref ().AddOrUpdate (ExternalNetworkUserSettingsElt_{newRes, tmp});
-    lk.rwref ().Add (newRes, tmp);
-    return newRes;
+    fNetworkAnchorsTableConnection_.rwget ().cref ().AddOrUpdate (newAnchor);
+    lk.rwref ().Add (newAnchor.fID, newAnchor);
+    return newAnchor;
 }
 
 bool Mgr::SetDeviceUserSettings (const GUID& id, const std::optional<Device::UserOverridesType>& settings)
@@ -319,6 +340,10 @@ void Mgr::BackupDB2_ (const filesystem::path& backupFile)
 
         BackendApp::Common::BLOBMgr::sThe.BackupTo (db);
 
+        ObjectCollection::Ptr<DeviceAnchor> deviceAnchors =
+            ObjectCollection::New<DeviceAnchor> (db.CreateCollection ("DeviceAnchors"sv), kDBObjectMapper_);
+        ObjectCollection::Ptr<NetworkAnchor> networkAnchors =
+            ObjectCollection::New<NetworkAnchor> (db.CreateCollection ("NetworkAnchors"sv), kDBObjectMapper_);
         ObjectCollection::Ptr<ExternalDeviceUserSettingsElt_> deviceUserSettings =
             ObjectCollection::New<ExternalDeviceUserSettingsElt_> (db.CreateCollection ("DeviceUserSettings"sv), kDBObjectMapper_);
         ObjectCollection::Ptr<ExternalNetworkUserSettingsElt_> networkUserSettingsTableConnection_ =
@@ -328,6 +353,8 @@ void Mgr::BackupDB2_ (const filesystem::path& backupFile)
         ObjectCollection::Ptr<NetworkInterface> networkInterfaceTableConnection_ =
             ObjectCollection::New<NetworkInterface> (db.CreateCollection ("NetworkInterfaces"sv), kDBObjectMapper_);
 
+        fCachedDeviceAnchors_.load ().MappedValues ().Apply ([&] (const DeviceAnchor& i) { deviceAnchors.Add (i); });
+        fCachedNetworkAnchors_.load ().MappedValues ().Apply ([&] (const NetworkAnchor& i) { networkAnchors.Add (i); });
         fCachedDeviceUserSettings_.load ().Apply ([&] (const KeyValuePair<GUID, Device::UserOverridesType>& i) {
             deviceUserSettings.Add (ExternalDeviceUserSettingsElt_{.fDeviceID = i.fKey, .fUserSettings = i.fValue});
         });

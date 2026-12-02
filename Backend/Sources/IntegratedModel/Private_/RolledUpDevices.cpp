@@ -53,11 +53,28 @@ using WebServices::Model::NetworkInterface;
 using WebServices::Model::NetworkInterfaceCollection;
 
 using IntegratedModel::Private_::RolledUpDevices;
+using IntegratedModel::Private_::DBAccess::DeviceAnchor;
 
 namespace {
     // Counts InvalidateCache calls - changes of user settings: a cache fill recomputes a rollup whose fUserSettingsGeneration_
     // differs, so InvalidateCache itself is cheap and takes no lock
     atomic<unsigned int> sUserSettingsGeneration_{0};
+
+    // fStarterRollups_: an empty rollup for each anchor and each user-settings record, with its ID and user settings
+    DeviceCollection MakeStarterRollups_ (const Mapping<GUID, DeviceAnchor>& anchors, const Mapping<GUID, Device::UserOverridesType>& userOverrides)
+    {
+        Set<GUID> ids{anchors.Keys ()};
+        ids += userOverrides.Keys ();
+        return ids.Map<DeviceCollection> ([&] (const GUID& id) {
+            Device d;
+            d.fID            = id;
+            d.fUserOverrides = userOverrides.Lookup (id);
+            if (d.fUserOverrides and d.fUserOverrides->fName) {
+                d.fNames.Add (*d.fUserOverrides->fName, 500);
+            }
+            return d;
+        });
+    }
 }
 
 /*
@@ -67,21 +84,13 @@ namespace {
  */
 
 RolledUpDevices::RolledUpDevices (DBAccess::Mgr* dbAccessMgr, const Iterable<Device>& devices2MergeIn,
-                                  const Mapping<GUID, Device::UserOverridesType>& userOverrides,
+                                  const Mapping<GUID, DBAccess::DeviceAnchor>& anchors, const Mapping<GUID, Device::UserOverridesType>& userOverrides,
                                   const RolledUpNetworks& useRolledUpNetworks, const RolledUpNetworkInterfaces& useNetworkInterfaceRollups)
-    : fUseRolledUpNetworks{useRolledUpNetworks}
+    : fAnchors_{anchors}
+    , fStarterRollups_{MakeStarterRollups_ (anchors, userOverrides)}
+    , fUseRolledUpNetworks{useRolledUpNetworks}
     , fUseNetworkInterfaceRollups{useNetworkInterfaceRollups}
 {
-    fStarterRollups_ = userOverrides.Map<Iterable<Device>> ([] (const auto& guid2UOTPair) -> Device {
-        Device d;
-        d.fID            = guid2UOTPair.fKey;
-        d.fUserOverrides = guid2UOTPair.fValue;
-        if (d.fUserOverrides and d.fUserOverrides->fName) {
-            d.fNames.Add (*d.fUserOverrides->fName, 500);
-        }
-        return d;
-    });
-    fRolledUpDevices = fStarterRollups_;
     MergeIn (dbAccessMgr, devices2MergeIn);
 }
 
@@ -90,18 +99,12 @@ auto RolledUpDevices::MapAggregatedID2ItsRollupID (const GUID& aggregatedDeviceI
     return fRaw2RollupIDMap_.Lookup (aggregatedDeviceID);
 }
 
-void RolledUpDevices::ResetUserOverrides_ (DBAccess::Mgr* dbAccessMgr, const Mapping<GUID, Device::UserOverridesType>& userOverrides)
+void RolledUpDevices::ResetAnchorsAndUserOverrides_ (DBAccess::Mgr* dbAccessMgr, const Mapping<GUID, DBAccess::DeviceAnchor>& anchors,
+                                                     const Mapping<GUID, Device::UserOverridesType>& userOverrides)
 {
     RequireNotNull (dbAccessMgr);
-    fStarterRollups_ = userOverrides.Map<DeviceCollection> ([] (const auto& guid2UOTPair) -> Device {
-        Device d;
-        d.fID            = guid2UOTPair.fKey;
-        d.fUserOverrides = guid2UOTPair.fValue;
-        if (d.fUserOverrides and d.fUserOverrides->fName) {
-            d.fNames.Add (*d.fUserOverrides->fName, 500);
-        }
-        return d;
-    });
+    fAnchors_        = anchors;
+    fStarterRollups_ = MakeStarterRollups_ (anchors, userOverrides);
     RecomputeAll_ (dbAccessMgr);
 }
 
@@ -155,8 +158,12 @@ RolledUpDevices RolledUpDevices::GetCached (DBAccess::Mgr* dbAccessMgr, Time::Du
                 // @todo add more stuff here - empty preset rules from DB
                 // merge two tables - ID to fingerprint and user settings tables and store those in this rollup early
                 // maybe make CTOR for rolledupnetworks take in ital DB netwworks and rules, and have copyis CTOR taking orig networks and new rules?
-                RolledUpDevices initialDBDevices{dbAccessMgr, dbAccessMgr->GetRawDevices (), dbAccessMgr->GetDeviceUserSettings (),
-                                                 rolledUpNetworks, rolledUpNetworkInterfacess};
+                RolledUpDevices initialDBDevices{dbAccessMgr,
+                                                 dbAccessMgr->GetRawDevices (),
+                                                 dbAccessMgr->GetDeviceAnchors (),
+                                                 dbAccessMgr->GetDeviceUserSettings (),
+                                                 rolledUpNetworks,
+                                                 rolledUpNetworkInterfacess};
                 initialDBDevices.fUserSettingsGeneration_ = userSettingsGeneration;
                 return initialDBDevices;
             }
@@ -170,7 +177,7 @@ RolledUpDevices RolledUpDevices::GetCached (DBAccess::Mgr* dbAccessMgr, Time::Du
             }
         }();
         if (result.fUserSettingsGeneration_ != userSettingsGeneration) {
-            result.ResetUserOverrides_ (dbAccessMgr, dbAccessMgr->GetDeviceUserSettings ());
+            result.ResetAnchorsAndUserOverrides_ (dbAccessMgr, dbAccessMgr->GetDeviceAnchors (), dbAccessMgr->GetDeviceUserSettings ());
             result.fUserSettingsGeneration_ = userSettingsGeneration;
         }
         // not sure we want to allow this? @todo consider throwing here or asserting out cuz nets rollup IDs would change after this
@@ -210,10 +217,14 @@ auto RolledUpDevices::MergeIn_ (DBAccess::Mgr* dbAccessMgr, const Device& d2Merg
         }
     }
     else {
-        // then see if it SHOULD be rolled into an existing rollup device, or if we should create a new one
-        if (auto i = fRolledUpDevices.First (
-                [&d2MergeIn] (const auto& exisingRolledUpDevice) { return ShouldRollup_ (exisingRolledUpDevice, d2MergeIn); })) {
+        // then see if it SHOULD be rolled into an existing rollup device, or into a starter rollup (which it makes a rolled up
+        // device), or if we should create a new one
+        auto shouldRollup = [&] (const Device& exisingRolledUpDevice) { return ShouldRollup_ (exisingRolledUpDevice, d2MergeIn); };
+        if (auto i = fRolledUpDevices.First (shouldRollup)) {
             MergeInUpdate_ (*i, d2MergeIn);
+        }
+        else if (auto s = fStarterRollups_.First (shouldRollup)) {
+            MergeInUpdate_ (*s, d2MergeIn);
         }
         else {
             MergeInNew_ (dbAccessMgr, d2MergeIn);
@@ -273,7 +284,6 @@ void RolledUpDevices::RecomputeAll_ (DBAccess::Mgr* dbAccessMgr)
     RequireNotNull (dbAccessMgr);
     fRolledUpDevices.clear ();
     fRaw2RollupIDMap_.clear ();
-    fRolledUpDevices += fStarterRollups_;
     for (const auto& di : fRawDevices_) {
         if (MergeIn_ (dbAccessMgr, di) == PassFailType_::eFail) {
             Assert (false); //nyi - or maybe just bug since we have mapping so device goes into two different rollups?
@@ -294,7 +304,7 @@ auto RolledUpDevices::MapAggregatedAttachments2Rollups_ (const Mapping<GUID, Net
     return result;
 };
 
-bool RolledUpDevices::ShouldRollup_ (const Device& exisingRolledUpDevice, const Device& d2PotentiallyMergeIn)
+bool RolledUpDevices::ShouldRollup_ (const Device& exisingRolledUpDevice, const Device& d2PotentiallyMergeIn) const
 {
     if ((exisingRolledUpDevice.fAggregatesReversibly and exisingRolledUpDevice.fAggregatesReversibly->Contains (d2PotentiallyMergeIn.fID)) or
         (exisingRolledUpDevice.fAggregatesIrreversibly and exisingRolledUpDevice.fAggregatesIrreversibly->Contains (d2PotentiallyMergeIn.fID))) {
@@ -308,6 +318,11 @@ bool RolledUpDevices::ShouldRollup_ (const Device& exisingRolledUpDevice, const 
     Set<String> d2PotentiallyMergeInHardwareAddresses = d2PotentiallyMergeIn.GetHardwareAddresses ();
     if (Set<String>::Intersects (existingRollupHWAddresses, d2PotentiallyMergeInHardwareAddresses)) {
         return true;
+    }
+    if (auto anchor = fAnchors_.Lookup (exisingRolledUpDevice.fID)) {
+        if (anchor->fHardwareAddresses.Intersects (d2PotentiallyMergeInHardwareAddresses)) {
+            return true;
+        }
     }
     if (auto userSettings = exisingRolledUpDevice.fUserOverrides) {
         if (userSettings->fAggregateDeviceHardwareAddresses) {

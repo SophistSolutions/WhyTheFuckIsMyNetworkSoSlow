@@ -18,6 +18,14 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
      ****************** IntegratedModel::Private_::DBAccess::Mgr ********************
      ********************************************************************************
      */
+    inline Mapping<GUID, DeviceAnchor> Mgr::GetDeviceAnchors () const
+    {
+        return fCachedDeviceAnchors_.load ();
+    }
+    inline Mapping<GUID, NetworkAnchor> Mgr::GetNetworkAnchors () const
+    {
+        return fCachedNetworkAnchors_.load ();
+    }
     inline Mapping<GUID, Device::UserOverridesType> Mgr::GetDeviceUserSettings () const
     {
         Debug::TimingTrace ttrc{L"IntegratedModel...GetDeviceUserSettings ()", 1ms};

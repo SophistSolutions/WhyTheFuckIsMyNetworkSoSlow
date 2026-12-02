@@ -44,7 +44,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
      */
     struct RolledUpDevices {
     public:
-        RolledUpDevices (DBAccess::Mgr* dbAccessMgr, const Iterable<Device>& devices2MergeIn, const Mapping<GUID, Device::UserOverridesType>& userOverrides,
+        RolledUpDevices (DBAccess::Mgr* dbAccessMgr, const Iterable<Device>& devices2MergeIn,
+                         const Mapping<GUID, DBAccess::DeviceAnchor>& anchors, const Mapping<GUID, Device::UserOverridesType>& userOverrides,
                          const RolledUpNetworks& useRolledUpNetworks, const RolledUpNetworkInterfaces& useNetworkInterfaceRollups);
         RolledUpDevices (const RolledUpDevices&)            = default;
         RolledUpDevices (RolledUpDevices&&)                 = default;
@@ -88,16 +89,20 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
             ePass,
             eFail
         };
-        void ResetUserOverrides_ (DBAccess::Mgr* dbAccessMgr, const Mapping<GUID, Device::UserOverridesType>& userOverrides);
+        void ResetAnchorsAndUserOverrides_ (DBAccess::Mgr* dbAccessMgr, const Mapping<GUID, DBAccess::DeviceAnchor>& anchors,
+                                            const Mapping<GUID, Device::UserOverridesType>& userOverrides);
         // if fails simple merge, returns false, so must call recomputeall
         PassFailType_ MergeIn_ (DBAccess::Mgr* dbAccessMgr, const Device& d2MergeIn);
         void          MergeInUpdate_ (const Device& rollupDevice, const Device& newDevice2MergeIn);
         void          MergeInNew_ (DBAccess::Mgr* dbAccessMgr, const Device& d2MergeIn);
         void          RecomputeAll_ (DBAccess::Mgr* dbAccessMgr);
         auto MapAggregatedAttachments2Rollups_ (const Mapping<GUID, NetworkAttachmentInfo>& nats) -> Mapping<GUID, NetworkAttachmentInfo>;
-        static bool ShouldRollup_ (const Device& exisingRolledUpDevice, const Device& d2PotentiallyMergeIn);
+        bool ShouldRollup_ (const Device& exisingRolledUpDevice, const Device& d2PotentiallyMergeIn) const;
 
     private:
+        Mapping<GUID, DBAccess::DeviceAnchor> fAnchors_;
+        // an empty rollup for each anchor and user-settings record, with its ID and user settings: one becomes a rolled up
+        // device (in fRolledUpDevices) when a device rolls into it - so one that none does is never listed
         DeviceCollection          fStarterRollups_;
         DeviceCollection          fRolledUpDevices;
         DeviceCollection          fRawDevices_;
