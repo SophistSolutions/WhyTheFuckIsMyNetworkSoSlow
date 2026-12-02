@@ -1,7 +1,8 @@
 # WTF design: snapshots, identity, aging, measurements, peers
 
-**Status: DRAFT (2026-10-30; Migration added 2026-11-02)** - the direction, from design discussions; not a description
-of the code. "Where the code stands" near the end says what exists today, and "Migration" how to get from there to here.
+**Status: DRAFT (2026-10-30; Migration added 2026-11-02; reviewed by LGP 2026-12-01)** - the direction, from design
+discussions; not a description of the code. "Where the code stands" near the end says what exists today, and
+"Migration" how to get from there to here.
 
 ## Goal
 
@@ -103,7 +104,11 @@ This applies wherever a fingerprint is used: networks and network interfaces. De
 A snapshot belongs to an existing object when:
 1. **no attribute known on both sides differs** - unknown matches anything; a known difference means a different object;
 2. **they share a strong attribute:**
-   - a network: a gateway MAC; for one with no gateway (Hyper-V, WSL, Tailscale), its address range plus its interface;
+   - a network, by the link type of the interface it was seen through (decided 2026-11-03):
+     - Ethernet and Wi-Fi: the gateway MAC. When none arrives within a few minutes (a gateway that never answers ARP),
+       the gateway IP, address range and external address together - and the API and UI mark a network so identified;
+     - tunnel, PPP, cellular - no gateway MAC to see: the address range, gateway IP and interface together;
+     - no gateway at all (Hyper-V, WSL, a docker bridge): the address range and interface together;
    - a device: a MAC; for a device with only randomized MACs, stable attributes instead - host name with type, OS and
      open ports, SSDP UDN (open).
 3. **several objects qualify:** the one agreeing on the most attributes. Ties: open.
@@ -113,27 +118,37 @@ A snapshot belongs to an existing object when:
 
 ### IDs are anchors
 
-- An ID is stored with the keys it was given for. When the rules change, each new group takes the ID of the anchor
-  whose keys it holds, so an ID - and the user settings stored under it - survives the change.
-- Two anchors for one thing (after a rule change, or made by two peers at once): the older ID wins, the other becomes
-  its alias. Every instance applies the same rule, so all converge.
+Rollup regroups everything in the snapshots at every start, so a group can come out different from last time - after a
+rule change, or a user's merge or split. An anchor is what keeps its ID: an ID stored with the keys it was first given
+for (N1, with gateway MAC 00:00:5e:00:53:01).
+- Each group takes the ID of the anchor whose keys it holds, so an ID - and the user settings stored under it -
+  survives restarts and rule changes.
+- Two groups become one, or two anchors for one thing (made by two peers at once): the older ID wins, the other becomes
+  its alias, so a link holding it still works. Every instance applies the same rule, so all converge.
+- A group splits: the part holding the anchor's keys keeps the ID; the other part gets a new one.
 - Automatic anchors are kept apart from the user's own settings.
 
 ### User overrides
 
+The automatic rules decide what is one object; the user corrects them:
+- **Merge** - "these are the same thing": objects the rules kept apart become one.
+- **Split** - "these are not the same thing": the reverse. Possible only because snapshots carry no identity. Whether,
+  and how, the UI offers it: open.
+- User rules beat automatic ones. Rollup re-runs over all the snapshots, so a correction applies to past history too,
+  not only from then on.
 - Names, notes, tags: stored by ID.
-- **Merge** - "these are the same thing".
-- **Split** - "these are not the same thing". Possible only because snapshots carry no identity. Whether, and how, the
-  UI offers it: open.
-- User rules beat automatic ones.
 
 ### Accepted risk: one router, two internet connections
 
-A travel router or a phone hotspot keeps its LAN - address range, gateway IP and MAC - wherever it goes; only the
-external address differs. While that address is unknown (a hotel's captive portal blocks the lookup), its snapshots join
-the home network. That corrects itself once the lookup works - unless home never learned its own external address, when
-the fill-in writes the hotel's into home's record. Accepted: requiring a known external address would hide every network
-without internet.
+A travel router (or a phone hotspot):
+1. It keeps the same LAN wherever it goes - address range, gateway IP, gateway MAC. Home and a hotel differ only in
+   their external address.
+2. At the hotel, the captive portal blocks the external-address lookup. Nothing known on both sides differs, so the
+   hotel's snapshots join the home network.
+3. Once the lookup works, they split off, correctly.
+4. The bad case: home never learned its own external address. Then the fill-in writes the hotel's into home's record.
+
+Accepted: requiring a known external address would hide every network without internet.
 
 ## Aging
 
@@ -143,9 +158,11 @@ without internet.
   two weeks; hourly after that; for presence alone, eventually first and last seen.
 - **Incidents keep their detail.** When a measurement crosses a threshold, the minutes around it keep full detail long
   after routine detail is summarized - bad periods are what someone looks at a month later.
-- Keys not seen for months, with no user settings, are dropped.
+- Keys not seen for months, with no user settings, may be dropped - how long they are kept is a retention setting.
 - **Deterministic:** buckets on UTC boundaries, summaries computed from the data alone, so every peer ages a copy the
-  same way.
+  same way. But a day, to a user, starts at local midnight - 7 pm in New York, on UTC boundaries. Stored buckets no
+  coarser than an hour (15 minutes covers every time zone) let a view add up local days from them; whether daily
+  summaries are needed at all, and on whose day: open.
 
 ## Measurements
 
@@ -208,8 +225,9 @@ commits that each work alone.
 
 1. **Identity by attributes; IDs as anchors.** Networks and interfaces stop using hashes; the automatic anchors move out
    of the user-settings tables; network merges are stated by attributes or ID, and the API's PATCH operations and help
-   change with them. The automatic rule that folds a device's host-internal networks into it carries over. Needs the
-   first open question settled: a network whose gateway never answers ARP must still get an ID.
+   change with them. The automatic rule that makes one network of everything seen through one host-internal interface
+   (a docker bridge, say) carries over. Needs Stroika 3.0d26's interface types - tunnel, PPP, cellular, host-internal -
+   for the network rule (Matching): Stroika 3.0d25 reports every interface on Linux and macOS as Ethernet or Wi-Fi.
 2. **Snapshots with no identity.** Discovery stops merging devices on a shared IP alone, and stores rows keyed by
    attributes and observer: one row per key, per observer, per run. (One row per key for all time would lose the gaps
    between runs: a device away for two weeks would look seen throughout.) An adapter turns the rows into the per-key
@@ -218,10 +236,9 @@ commits that each work alone.
    machines between them. Most of the risk is here: every discoverer in `Discovery/Devices.cpp` stores through
    `StoreMerged_`.
 3. **The UI's "Aggregates" becomes a history list**, on the device, network and interface detail pages.
-4. *Optional:* **carry names, notes and tags across the database reset** - devices by MAC, networks by fingerprints
-   recomputed from their attributes.
 
-The stored format changes, so the database starts fresh - the reset TODO.md already plans.
+The stored format changes, so the database starts fresh, under a new default name (as `db-localDBDir-v2` did in
+1.0d21). Nothing is carried across: no stored data is worth keeping yet (LGP, 2026-12-01).
 
 **Effort** (estimated 2026-10-31, in an AI agent's working days: about 8 hours of its own work, builds and test runs
 included, waits for review not). Review rounds set the calendar more than the work does.
@@ -231,8 +248,7 @@ included, waits for review not). Review rounds set the calendar more than the wo
 | 1. Identity by attributes | ~1 | 2-3 |
 | 2. Snapshots with no identity | 2-3 | 4-5 |
 | 3. UI history list | ~0.5 | 1 |
-| 4. Carry user settings across (optional) | ~0.3 | 1 |
-| **Today's behavior** | **3.5-4.5** | **7-10** |
+| **Today's behavior** | **3.5-4.5** | **7-9** |
 
 | New behavior, after | Agent days |
 |---|---|
@@ -243,7 +259,7 @@ included, waits for review not). Review rounds set the calendar more than the wo
 | Merge and split controls in the UI | 1-2 |
 
 **Lost:**
-- Today's stored data - except names, notes and tags, with step 4.
+- Today's stored data, names, notes and tags included.
 - Opening one run's record. Today "Aggregates" links to each run's whole record (`/#/device/<id>`); it becomes a list of
   history rows - observer, attributes, when, and what was seen with it. The same information, organized by attributes
   rather than by run.
@@ -258,13 +274,18 @@ included, waits for review not). Review rounds set the calendar more than the wo
 
 ## Open questions
 
-- **A network whose gateway MAC never arrives** (its gateway never answers ARP) has no strong attribute, so it would
-  never get an ID. Proposed: after a few minutes, use gateway IP, address range and external address together. Related:
-  wait a few minutes for the external-address lookup before anchoring a new network?
-- **Ties:** a snapshot matching several objects equally (a hotspot seen with several carrier addresses, then with none)
-  must not make a new object each time.
-- **Devices with only randomized MACs:** which stable attributes, and how strong.
-- **Aging:** bucket sizes and retention; what a device's history should show a month or a year later.
-- **Storage:** measurements as time series (SQLite tables, say) beside today's document collections.
-- **UI:** merges, splits.
-- **Peer protocol:** transport and API.
+Each names the step that needs it settled.
+
+- **Ties** (Migration step 1): a snapshot matching several objects equally (a hotspot seen with several carrier
+  addresses, then with none) must not make a new object each time. Proposed: the oldest anchor wins.
+- **Waiting for the external address** (step 1): wait a few minutes for the external-address lookup before anchoring a
+  new Ethernet or Wi-Fi network? It would shrink the travel router's bad case.
+- **Devices with only randomized MACs** (matching on stable attributes, after step 2): which stable attributes, and how
+  strong.
+- **Aging** (Aging): bucket sizes and retention; daily summaries, and on whose day; what a device's history should show
+  a month or a year later.
+- **Storage** (Measurements): measurements as time series (SQLite tables, say) beside today's document collections.
+- **UI** (merge and split controls): merges, splits.
+- **A tunnel seen by two peers** (Peers): its identity includes the observer's interface, so two instances on one VPN
+  see two networks - right for a host-internal network, likely wrong for a shared VPN.
+- **Peer protocol** (Peers): transport and API.

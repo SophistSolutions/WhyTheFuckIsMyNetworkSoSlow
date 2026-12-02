@@ -30,12 +30,8 @@ done.
     just left - and let the user merge and split (#59); (3) fold devices on a host-internal network (docker0) into the
     host, once Stroika #1248 says which networks those are (as #94); (4) by default, show the devices seen recently
     (#57, #61). Related: #58 (design doc for IDs), #67, #53.
-  - **The plan (2026-11-02): Documentation/Design.md**, its Migration section - its review postponed till after the
-    next release (LGP 2026-11-05: "complicated, and important"). Decided 2026-11-03, for Design.md's Matching: a
-    network's strong attribute by link type - tunnel, PPP, cellular: address range + gateway IP + interface at once;
-    Ethernet and Wi-Fi: the gateway MAC, falling back after a few minutes to gateway IP + range + external address, a
-    network so identified marked as such in the API and UI. Proposed: ties go to the oldest anchor; label each open
-    question with the step that needs it settled.
+  - **The plan: Documentation/Design.md** (reviewed by LGP 2026-12-01), its Migration section. Step 1 needs Stroika
+    3.0d26's interface types, so it starts after that upgrade.
 
 - **TSan testing** (LGP 2026-11-28: part of the development plan): a ThreadSanitizer build of WTF, run under load - before
   each release, and after each Stroika upgrade. A scratch run on medusa (2026-11-27, 1 hour, no crash) reported 6 data
