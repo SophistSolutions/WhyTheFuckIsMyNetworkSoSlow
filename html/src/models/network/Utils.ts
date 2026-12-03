@@ -106,6 +106,37 @@ export function GetNetworkCIDRs(n: INetwork): string {
   return n.networkAddresses.join(', ');
 }
 
+/*
+ *  What tells this network apart from others (Model.h's Network::IdentifiedBy), in words; undefined if not known
+ */
+export function FormatIdentifiedBy(n: INetwork): string | undefined {
+  switch (n.identifiedBy) {
+    case 'Gateway-Hardware-Address':
+      return "Its gateway's hardware address";
+    case 'Address-Range-And-Gateway':
+      return 'Its address range and gateway';
+    case 'Address-Range-Gateway-And-Interface':
+      return 'Its address range, gateway and interface';
+    case 'Address-Range-And-Interface':
+      return 'Its address range and interface';
+    case 'Interface':
+      return 'Its interface';
+  }
+  return n.identifiedBy;
+}
+
+/*
+ *  A network seen through Ethernet or Wi-Fi whose gateway's hardware address was never seen: the UI marks it, with
+ *  kIdentifiedWithoutGatewayHardwareAddress
+ */
+export function IsIdentifiedWithoutGatewayHardwareAddress(
+  n: INetwork
+): boolean {
+  return n.identifiedBy === 'Address-Range-And-Gateway';
+}
+export const kIdentifiedWithoutGatewayHardwareAddress =
+  "The gateway's hardware address was never seen, so another network with the same address range and gateway may be counted as this one";
+
 export function GetNetworkByID(
   networkID: string,
   networks: INetwork[]

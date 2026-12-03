@@ -13,6 +13,9 @@ import {
   GetDevicesForNetworkLink,
   GetNetworkCIDRs,
   FormatIDateTimeRange,
+  FormatIdentifiedBy,
+  IsIdentifiedWithoutGatewayHardwareAddress,
+  kIdentifiedWithoutGatewayHardwareAddress,
 } from "src/models/network/Utils";
 import { PluralizeNoun } from "src/utils/Linguistics";
 
@@ -291,6 +294,17 @@ const aliases = computed<string[] | undefined>(() => {
       <div class="col">
         {{ currentNetwork.gateways?.join(", ") }} /
         {{ currentNetwork.gatewayHardwareAddresses?.join(", ") }}
+      </div>
+    </div>
+    <div class="row" v-if="currentNetwork.identifiedBy">
+      <div class="col-3">Identified By</div>
+      <div class="col">
+        <span v-if="IsIdentifiedWithoutGatewayHardwareAddress(currentNetwork)">
+          <q-icon name="mdi-alert-outline" color="warning" size="xs" />
+          {{ FormatIdentifiedBy(currentNetwork) }}.
+          {{ kIdentifiedWithoutGatewayHardwareAddress }}.
+        </span>
+        <span v-else>{{ FormatIdentifiedBy(currentNetwork) }}</span>
       </div>
     </div>
     <div class="row" v-if="currentNetwork.DNSServers && currentNetwork.DNSServers.length">

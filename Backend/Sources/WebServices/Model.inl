@@ -54,6 +54,21 @@ namespace Stroika::Foundation::Common {
                 {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::DeviceSortParameters::SearchTerm::By::eName, L"Name"},
                 {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::DeviceSortParameters::SearchTerm::By::eType, L"Type"},
             }}};
+
+    template <>
+    constexpr EnumNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Network::IdentifiedBy>
+        DefaultNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Network::IdentifiedBy>::k{
+            EnumNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Network::IdentifiedBy>::BasicArrayInitializer{{
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Network::IdentifiedBy::eGatewayHardwareAddress,
+                 L"Gateway-Hardware-Address"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Network::IdentifiedBy::eAddressRangeAndGateway,
+                 L"Address-Range-And-Gateway"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Network::IdentifiedBy::eAddressRangeGatewayAndInterface,
+                 L"Address-Range-Gateway-And-Interface"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Network::IdentifiedBy::eAddressRangeAndInterface,
+                 L"Address-Range-And-Interface"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Network::IdentifiedBy::eInterface, L"Interface"},
+            }}};
 }
 
 #endif /*_WhyTheFuckIsMyNetworkSoSlow_BackendApp_WebServices_Model_inl_*/

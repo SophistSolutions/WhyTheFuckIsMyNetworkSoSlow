@@ -21,6 +21,8 @@ import {
   GetDeviceIDsInNetwork,
   GetDevicesForNetworkLink,
   SortNetworks,
+  IsIdentifiedWithoutGatewayHardwareAddress,
+  kIdentifiedWithoutGatewayHardwareAddress,
 } from 'src/models/network/Utils';
 
 // Components
@@ -368,6 +370,8 @@ const pagination = ref({
           <template v-slot:body="props">
             <q-tr :props="props">
               <q-td :props="props" key="name">
+                <q-icon v-if="IsIdentifiedWithoutGatewayHardwareAddress(props.row)" name="mdi-alert-outline"
+                  color="warning" size="xs" class="q-mr-xs" :title="kIdentifiedWithoutGatewayHardwareAddress" />
                 <ReadOnlyTextWithHover :message="props.row.name" :link="'/#/network/' + props.row.id" />
               </q-td>
               <q-td :props="props" key="CIDRs">

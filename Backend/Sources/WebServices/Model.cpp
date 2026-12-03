@@ -530,6 +530,9 @@ String Network::ToString () const
     sb << "Aggregates-Reversibly: "sv << fAggregatesReversibly << ", "sv;
     sb << "Aggregates-Irreverisbly: "sv << fAggregatesIrreversibly << ", "sv;
     sb << "IDPersistent: "sv << fIDPersistent;
+    if (fIdentifiedBy) {
+        sb << ", IdentifiedBy: "sv << DefaultNames<IdentifiedBy>::k.GetName (*fIdentifiedBy);
+    }
     sb << "}"sv;
     return sb;
 }
@@ -597,6 +600,9 @@ const ObjectVariantMapper Network::kMapper = [] () {
     mapper += UserOverridesType::kMapper;
     mapper.AddCommonType<optional<UserOverridesType>> ();
 
+    mapper.AddCommonType<IdentifiedBy> ();
+    mapper.AddCommonType<optional<IdentifiedBy>> ();
+
     mapper.AddClass<Network> ({
         {"id"sv, &Network::fID},
         {"names"sv, &Network::fNames},
@@ -613,6 +619,7 @@ const ObjectVariantMapper Network::kMapper = [] () {
         {"aggregatesReversibly"sv, &Network::fAggregatesReversibly},
         {"aggregatesIrreversibly"sv, &Network::fAggregatesIrreversibly},
         {"idIsPersistent"sv, &Network::fIDPersistent},
+        {"identifiedBy"sv, &Network::fIdentifiedBy},
         {"userOverrides"sv, &Network::fUserOverrides},
     });
 #if qStroika_Foundation_Debug_AssertionsChecked

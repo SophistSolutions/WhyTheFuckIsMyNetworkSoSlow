@@ -400,6 +400,30 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
         optional<bool> fIDPersistent;
 
         /**
+         *  The attributes that tell a network apart from others - Documentation/Design.md's Matching rules, which pick them
+         *  by the link type of the interfaces it is seen through.
+         */
+        enum class IdentifiedBy {
+            eGatewayHardwareAddress, ///< Ethernet or Wi-Fi: its gateway's MAC
+            /**
+             *  Ethernet or Wi-Fi, but its gateway's MAC was never seen (a gateway that never answers ARP): so another network
+             *  with the same address range and gateway - and no external address known to tell them apart - is counted as
+             *  this one. The UI marks such a network.
+             */
+            eAddressRangeAndGateway,
+            eAddressRangeGatewayAndInterface, ///< a tunnel, PPP, cellular: no gateway MAC to see
+            eAddressRangeAndInterface,        ///< no gateway: Hyper-V, WSL, a direct link
+            eInterface,                       ///< a host-internal network (a docker bridge, say): all seen through its interface
+
+            Stroika_Define_Enum_Bounds (eGatewayHardwareAddress, eInterface)
+        };
+
+        /**
+         *  Set on a rolled up network only, by the rollup - not stored in the database.
+         */
+        optional<IdentifiedBy> fIdentifiedBy;
+
+        /**
          * per network settings specified externally (typically GUI user edit)
          */
         struct UserOverridesType {

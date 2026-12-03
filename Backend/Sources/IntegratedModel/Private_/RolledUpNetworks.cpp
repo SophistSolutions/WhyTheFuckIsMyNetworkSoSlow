@@ -101,6 +101,7 @@ namespace {
 
     // A network seen through Ethernet or Wi-Fi, with a gateway whose hardware address is not known yet, is not rolled up
     // until it is (ARP takes a moment), or this long has passed - then the gateway's IP and the address range identify it
+    // (Network::IdentifiedBy::eAddressRangeAndGateway)
     constexpr Time::DurationSeconds kWaitForGatewayHardwareAddress_{3min};
 
     // The link type of the interfaces a network was seen through picks the strong attribute that identifies it
@@ -161,6 +162,26 @@ namespace {
         return ca.Intersects (cb);
     }
 
+    // The strong attribute (Documentation/Design.md's Matching rules) of a network with this identity: the link type of the
+    // interfaces it was seen through picks it
+    Network::IdentifiedBy GetIdentifiedBy_ (const NetworkIdentity& identity)
+    {
+        LinkType_ linkType = GetLinkType_ (identity.fInterfaceTypes);
+        if (linkType == LinkType_::eHostInternal) {
+            return Network::IdentifiedBy::eInterface; // all that is seen through one host-internal interface is one network
+        }
+        if (identity.fGateways.empty ()) {
+            return Network::IdentifiedBy::eAddressRangeAndInterface; // no gateway at all: Hyper-V, WSL, a direct link
+        }
+        if (linkType == LinkType_::eOther) {
+            return Network::IdentifiedBy::eAddressRangeGatewayAndInterface; // no gateway hardware address to see
+        }
+        if (not identity.fGatewayHardwareAddresses.empty ()) {
+            return Network::IdentifiedBy::eGatewayHardwareAddress;
+        }
+        return Network::IdentifiedBy::eAddressRangeAndGateway; // a gateway that never answered ARP
+    }
+
     /*
      *  Documentation/Design.md's Matching rules: nullopt if a network seen with identity sighting is not the rollup with
      *  identity rollup; else how many attributes they share - of the rollups it matches, it goes in the one sharing most.
@@ -181,21 +202,25 @@ namespace {
         bool gatewayHardware = Share_ (rollup.fGatewayHardwareAddresses, sighting.fGatewayHardwareAddresses);
         bool external        = Share_ (rollup.fExternalAddresses, sighting.fExternalAddresses);
         bool interfaces      = Share_ (rollup.fInterfaces, sighting.fInterfaces);
-        // 2. they share a strong attribute: which one, the link type it was seen through decides
+        // 2. they share a strong attribute: the sighting's
         bool strong = [&] () {
-            if (linkType == LinkType_::eHostInternal) {
-                return interfaces; // all that is seen through one host-internal interface is one network
+            switch (GetIdentifiedBy_ (sighting)) {
+                case Network::IdentifiedBy::eInterface:
+                    return interfaces;
+                case Network::IdentifiedBy::eAddressRangeAndInterface:
+                    return ranges and interfaces;
+                case Network::IdentifiedBy::eAddressRangeGatewayAndInterface:
+                    return ranges and gateways and interfaces;
+                case Network::IdentifiedBy::eGatewayHardwareAddress:
+                    if (not rollup.fGatewayHardwareAddresses.empty ()) {
+                        return gatewayHardware;
+                    }
+                    [[fallthrough]]; // a rollup with no gateway hardware address yet
+                case Network::IdentifiedBy::eAddressRangeAndGateway:
+                    return ranges and gateways; // and, by 1, the external address not differing
             }
-            if (sighting.fGateways.empty ()) {
-                return ranges and interfaces; // no gateway at all: Hyper-V, WSL, a direct link
-            }
-            if (linkType == LinkType_::eOther) {
-                return ranges and gateways and interfaces; // no gateway hardware address to see
-            }
-            if (not rollup.fGatewayHardwareAddresses.empty () and not sighting.fGatewayHardwareAddresses.empty ()) {
-                return gatewayHardware;
-            }
-            return ranges and gateways; // a gateway that never answered ARP (and, by 1, the external address not differing)
+            AssertNotReached ();
+            return false;
         }();
         if (not strong) {
             return nullopt;
@@ -364,8 +389,7 @@ auto RolledUpNetworks::MergeIn_ (DBAccess::Mgr* dbAccessMgr, const Network& net2
         return PassFailType_::ePass;
     }
     NetworkIdentity sighting = GetIdentity_ (net2MergeIn);
-    if (GetLinkType_ (sighting.fInterfaceTypes) == LinkType_::eEthernetOrWiFi and not sighting.fGateways.empty () and
-        sighting.fGatewayHardwareAddresses.empty () and not net2MergeIn.fSeen.empty () and
+    if (GetIdentifiedBy_ (sighting) == Network::IdentifiedBy::eAddressRangeAndGateway and not net2MergeIn.fSeen.empty () and
         net2MergeIn.fSeen.GetDistanceSpanned () < kWaitForGatewayHardwareAddress_ and
         net2MergeIn.fSeen.GetUpperBound () + kWaitForGatewayHardwareAddress_ > DateTime::Now ()) {
         return PassFailType_::ePass; // and one whose gateway's hardware address may yet arrive, too
@@ -476,10 +500,11 @@ void RolledUpNetworks::AddUpdateIn_ (const Network& addNet2MergeFromThisRollup, 
 {
     Network newRolledUpNetwork = Network::Rollup (addNet2MergeFromThisRollup, net2MergeIn);
     newRolledUpNetwork.fAttachedInterfaces += sighting.fInterfaces;
-    fRolledUpNetworks_.Add (newRolledUpNetwork);
-    fMapAggregatedNetID2RollupID_.Add (net2MergeIn.fID, newRolledUpNetwork.fID);
     NetworkIdentity identity = fIdentities_.LookupValue (newRolledUpNetwork.fID);
     identity += sighting; // so a value one network lacks is filled in from another
+    newRolledUpNetwork.fIdentifiedBy = GetIdentifiedBy_ (identity);
+    fRolledUpNetworks_.Add (newRolledUpNetwork);
+    fMapAggregatedNetID2RollupID_.Add (net2MergeIn.fID, newRolledUpNetwork.fID);
     fIdentities_.Add (newRolledUpNetwork.fID, identity);
 }
 
@@ -507,10 +532,11 @@ void RolledUpNetworks::AddNewIn_ (DBAccess::Mgr* dbAccessMgr, const Network& net
     if (newRolledUpNetwork.fUserOverrides && newRolledUpNetwork.fUserOverrides->fName) {
         newRolledUpNetwork.fNames.Add (*newRolledUpNetwork.fUserOverrides->fName, 500);
     }
-    fRolledUpNetworks_.Add (newRolledUpNetwork);
-    fMapAggregatedNetID2RollupID_.Add (net2MergeIn.fID, newRolledUpNetwork.fID);
     NetworkIdentity identity = anchor.fIdentity;
     identity += sighting;
+    newRolledUpNetwork.fIdentifiedBy = GetIdentifiedBy_ (identity);
+    fRolledUpNetworks_.Add (newRolledUpNetwork);
+    fMapAggregatedNetID2RollupID_.Add (net2MergeIn.fID, newRolledUpNetwork.fID);
     fIdentities_.Add (newRolledUpNetwork.fID, identity);
 }
 

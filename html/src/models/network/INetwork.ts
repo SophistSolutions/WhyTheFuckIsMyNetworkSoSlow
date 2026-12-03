@@ -22,6 +22,7 @@ export interface INetwork {
   aggregatesReversibly?: string[];
   aggregatesIrreversibly?: string[];
   idIsPersistent?: boolean;
+  identifiedBy?: string; // Model.h's Network::IdentifiedBy: 'Gateway-Hardware-Address', 'Address-Range-And-Gateway', ...
   DNSServers: string[];
   attachedInterfaces: string[]; // MOSTLY IGNORED - but keep around cuz maybe handy in debugging
   externalAddresses: string[];
