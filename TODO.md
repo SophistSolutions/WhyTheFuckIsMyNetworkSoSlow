@@ -59,6 +59,13 @@ done.
   static destruction - https://github.com/SophistSolutions/Stroika/issues/1276 (3.0d26). Once it is fixed, re-test with
   protagoras' `db-v19.db`; WTF should need no change.
 
+- **Idea, low priority (LGP 2026-12-03): name docker containers.** A container on the docker host's bridges (docker0,
+  br-*) is listed by its IP: nothing on the network names it. Docker knows the names: one `docker network inspect` per
+  network gives each container's name, IP and MAC, matched to WTF's devices by MAC. Run the docker CLI through Stroika's
+  ProcessRunner (no Stroika change); it needs `/var/run/docker.sock` (root or the docker group - and in WTF's own image,
+  the socket mounted, which is root on the host: opt-in). Docker's API over that socket directly would need Stroika's
+  HTTP client to speak over a unix socket. Fits with folding such devices into their host (Device rollup, idea 3).
+
 - A Debug .deb build on 2026-10-22 logged "dpkg-deb: error: tar subprocess was killed by signal (Broken pipe)" in
   DEB-Installer-Build.Out, though make succeeded and the .deb was complete; not reproduced (three clean builds 10/23).
 
