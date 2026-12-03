@@ -224,11 +224,11 @@ Two kinds of data, handled differently:
   different random MAC per Wi-Fi network) - hence wildcard matching and stable non-MAC attributes.
 - Two vantage points separate "the network is bad" from "this host's Wi-Fi is bad".
 
-## Where the code stands (2026-12-02)
+## Where the code stands (2026-12-03)
 
 | Design | Today |
 |---|---|
-| Snapshots carry no identity | Discovery gives each object a per-run ID before storing: devices sharing a MAC *or an IP* are one (`FindMatchingDevice_`), networks with the same gateway IPs and address ranges are one (`genProperNetworkIDAndSeen`) |
+| Snapshots carry no identity | Discovery gives each object a per-run ID before storing: devices sharing a MAC are one, or an IP when one of them has no MAC (`FindMatchingDevice_`); networks with the same gateway IPs and address ranges are one (`genProperNetworkIDAndSeen`) |
 | Stored by key, never overwritten | One stored record per Discovery ID, written every 30 s: networks and interfaces replaced (`AddOrUpdate`), devices merged (`Device::Merge`) |
 | Rollup recomputed from snapshots | Yes - `RolledUpDevices`, `RolledUpNetworks`, `RolledUpNetworkInterfaces` are rebuilt at each start from the stored records plus Discovery's current ones |
 | Identity is the attributes | Networks: yes, by the Matching rules (`Match_` in RolledUpNetworks.cpp), with Stroika 3.0d25's interface types; a network whose gateway MAC is not known yet waits up to 3 minutes for it. The API's `identifiedBy` names a network's strong attribute, and the UI marks one identified without its gateway MAC. Interfaces: yes, by the Matching rules (`Match_` in RolledUpNetworkInterfaces.cpp) |
@@ -256,7 +256,7 @@ commits that each work alone.
    objects the rollup reads today, so most of the rollup code stays. Three commits - write the rows beside today's
    records, switch the rollup to read them, stop writing the old records - with old-versus-new comparison runs on two
    machines between them. Most of the risk is here: every discoverer in `Discovery/Devices.cpp` stores through
-   `StoreMerged_`.
+   `StoreMerged_`. The plan, "Step 2 in detail" below, puts the Discovery change in a commit of its own, first.
 3. **The UI's "Aggregates" becomes a history list**, on the device, network and interface detail pages.
 
 The stored format changes, so the database starts fresh, under a new default name (as `db-localDBDir-v2` did in
@@ -294,6 +294,48 @@ included, waits for review not). Review rounds set the calendar more than the wo
 
 **Kept:** every list, page, filter and sort; editing names, notes and tags; the device, network and interface details;
 "seen" per way of seeing; ports, OS, icons and SSDP data; the API's shapes, but for `idIsPersistent`.
+
+### Step 2 in detail (PROPOSED 2026-12-03)
+
+**One row per Discovery object per run, updated in place; a new row only when what identifies the object changes**
+(decided 2026-12-03). Discovery assembles its objects as today - a device from what each discoverer finds, a network
+from its interfaces' bindings - so no discoverer changes. Every 30 s the database thread updates each object's row, as
+it updates today's record: its seen ranges, and its latest values. Only a change in its key - a new MAC, a new external
+address - starts a new row, and the old one ends there. How often an object was seen is not kept. (A row per
+discoverer sighting is the design taken literally, but means rewriting every discoverer: not now.)
+
+**Keys** are what identifies an object; everything else is carried, taking the latest value - state, not identity
+(link speeds and the like become measurements later):
+
+| Row | Key | Carried |
+|---|---|---|
+| Interface | platform ID, type, hardware address, name, description | status, link speeds, Wi-Fi details, bindings, gateways, DNS servers |
+| Network | address ranges, gateways, gateway MACs, external addresses, the interfaces it is seen through | names, DNS servers, geolocation, ISP |
+| Device | its MACs - its IPs if it has none | IPs, names, types, open ports, OS, manufacturer, icon, presentation URL, SSDP data; the networks and interfaces it was seen on (gathered) |
+
+Every row holds its observer - this instance, a GUID made with the database (peers will name it) - and the run, a GUID
+made at each start, so the gaps between runs show. Seen ranges are cut to the row's life.
+
+**Discovery stops merging devices on a shared IP alone** (`FindMatchingDevice_`): a sighting joins a device that shares
+a MAC with it, or an IP when one of the two has no MAC - the rollup's own rule (`ShouldRollup_`). Two devices with
+different MACs on one IP stay two (Lost, above: the phone with a new random MAC).
+
+**A network stays one per address range**, however many interfaces see it (a laptop's Wi-Fi and Ethernet on one LAN),
+as Discovery makes them today: so the network a device was on is never ambiguous.
+
+**A row's ID is a GUID made with it**, so to the rollup rows look like today's records, and its code stays; the UI's
+Aggregates links open a row until step 3 replaces them. A device row names the rows of the networks and interfaces
+current when it was written. A row is stored as today's record - a `Model.h` object - wrapped with its observer and run,
+so the API's types do not change.
+
+**Commits**, each working alone:
+1. Discovery: no device merge on a shared IP alone. Compare device counts before and after, on protagoras and medusa.
+2. Write rows beside today's records - new collections, in the backup too; nothing reads them yet. Check every record's
+   attributes against the rows.
+3. The rollup, and the API's lookup of a raw record by ID, read rows; a new default database (`db-localDBDir-v5`).
+   Compare old and new side by side on two machines (each on its own port and database): devices, networks and
+   interfaces, matched by attributes.
+4. Stop writing records.
 
 ## Open questions
 

@@ -678,18 +678,38 @@ namespace {
     }();
 #endif
 
-    // Look through all the existing devices, and if one appears to match, return it.
-    optional<DiscoveryInfo_> FindMatchingDevice_ (decltype (sDiscoveredDevices_)::ReadableReference& rr, const DiscoveryInfo_& d)
+    DateTime LastSeen_ (const Discovery::Device& d)
     {
-        for (const auto& di : rr.load ()) {
-            if (d.GetHardwareAddresses ().Intersects (di.GetHardwareAddresses ())) {
-                return di;
-            }
-            if (d.GetInternetAddresses ().Intersects (di.GetInternetAddresses ())) {
-                return di;
+        DateTime result = DateTime::kMin;
+        for (const optional<Range<DateTime>>& r : {d.fSeen.fARP, d.fSeen.fCollector, d.fSeen.fICMP, d.fSeen.fTCP, d.fSeen.fUDP}) {
+            if (r and r->GetUpperBound () > result) {
+                result = r->GetUpperBound ();
             }
         }
-        return nullopt;
+        return result;
+    }
+
+    /*
+     *  The device a sighting d is part of: the one sharing a MAC with it; else, when d or the device has no MAC, one sharing
+     *  an IP with it - of several, the one seen last, as the IP is now its. Two devices with different MACs on one IP stay two
+     *  (a phone's new random MAC, a docker container started again): Documentation/Design.md, "Step 2 in detail".
+     */
+    optional<DiscoveryInfo_> FindMatchingDevice_ (decltype (sDiscoveredDevices_)::ReadableReference& rr, const DiscoveryInfo_& d)
+    {
+        Set<String>              hardwareAddresses = d.GetHardwareAddresses ();
+        Set<InternetAddress>     internetAddresses = d.GetInternetAddresses ();
+        optional<DiscoveryInfo_> sharesIP;
+        for (const DiscoveryInfo_& di : rr.load ()) {
+            Set<String> diHardwareAddresses = di.GetHardwareAddresses ();
+            if (hardwareAddresses.Intersects (diHardwareAddresses)) {
+                return di;
+            }
+            if ((hardwareAddresses.empty () or diHardwareAddresses.empty ()) and
+                internetAddresses.Intersects (di.GetInternetAddresses ()) and (not sharesIP or LastSeen_ (di) > LastSeen_ (*sharesIP))) {
+                sharesIP = di;
+            }
+        }
+        return sharesIP;
     }
 
     using DeviceFinder_ = function<optional<DiscoveryInfo_> (decltype (sDiscoveredDevices_)::ReadableReference& rr)>;
