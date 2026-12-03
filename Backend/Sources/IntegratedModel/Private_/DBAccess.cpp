@@ -54,11 +54,14 @@ using WebServices::Model::NetworkInterface;
 using WebServices::Model::NetworkInterfaceCollection;
 
 using IntegratedModel::Private_::DBAccess::DeviceAnchor;
+using IntegratedModel::Private_::DBAccess::DeviceSnapshot;
 using IntegratedModel::Private_::DBAccess::Mgr;
 using IntegratedModel::Private_::DBAccess::NetworkAnchor;
 using IntegratedModel::Private_::DBAccess::NetworkIdentity;
 using IntegratedModel::Private_::DBAccess::NetworkInterfaceAnchor;
 using IntegratedModel::Private_::DBAccess::NetworkInterfaceIdentity;
+using IntegratedModel::Private_::DBAccess::NetworkInterfaceSnapshot;
+using IntegratedModel::Private_::DBAccess::NetworkSnapshot;
 
 /*
  ********************************************************************************
@@ -144,6 +147,23 @@ const LazyInitialized<ObjectVariantMapper> Mgr::kDBObjectMapper_{[] () {
         {"identity"sv, &NetworkInterfaceAnchor::fIdentity},
         {"createdAt"sv, &NetworkInterfaceAnchor::fCreatedAt},
     });
+    // a snapshot is stored as its object, with its observer and run beside the object's fields
+    mapper.AddSubClass<DeviceSnapshot, Device> ({
+        {"observer"sv, &DeviceSnapshot::fObserver},
+        {"run"sv, &DeviceSnapshot::fRun},
+    });
+    mapper.AddSubClass<NetworkSnapshot, Network> ({
+        {"observer"sv, &NetworkSnapshot::fObserver},
+        {"run"sv, &NetworkSnapshot::fRun},
+    });
+    mapper.AddSubClass<NetworkInterfaceSnapshot, NetworkInterface> ({
+        {"observer"sv, &NetworkInterfaceSnapshot::fObserver},
+        {"run"sv, &NetworkInterfaceSnapshot::fRun},
+    });
+    mapper.AddClass<InstanceRecord_> ({
+        {Document::kID, &InstanceRecord_::fID},
+        {"createdAt"sv, &InstanceRecord_::fCreatedAt},
+    });
     mapper.AddClass<ExternalDeviceUserSettingsElt_> ({
         {"UserSettings"sv, &ExternalDeviceUserSettingsElt_::fUserSettings},
         {Document::kID, &ExternalDeviceUserSettingsElt_::fDeviceID},
@@ -174,6 +194,25 @@ Mgr::Mgr ()
     fNetworkTableConnection_ = Document::ObjectCollection::New<Network> (conn.CreateCollection ("Networks"sv), kDBObjectMapper_);
     fNetworkInterfaceTableConnection_ =
         Document::ObjectCollection::New<NetworkInterface> (conn.CreateCollection ("NetworkInterfaces"sv), kDBObjectMapper_);
+    fDeviceSnapshotTableConnection_ = Document::ObjectCollection::New<DeviceSnapshot> (conn.CreateCollection ("DeviceSnapshots"sv), kDBObjectMapper_);
+    fNetworkSnapshotTableConnection_ = Document::ObjectCollection::New<NetworkSnapshot> (conn.CreateCollection ("NetworkSnapshots"sv), kDBObjectMapper_);
+    fNetworkInterfaceSnapshotTableConnection_ =
+        Document::ObjectCollection::New<NetworkInterfaceSnapshot> (conn.CreateCollection ("NetworkInterfaceSnapshots"sv), kDBObjectMapper_);
+
+    try {
+        auto instance = Document::ObjectCollection::New<InstanceRecord_> (conn.CreateCollection ("Instance"sv), kDBObjectMapper_);
+        if (optional<InstanceRecord_> i = instance.GetAll ().First ()) {
+            fInstance_ = *i;
+        }
+        else {
+            fInstance_ = InstanceRecord_{.fID = GUID::GenerateNew (), .fCreatedAt = DateTime::Now ()};
+            instance.AddOrUpdate (fInstance_);
+        }
+    }
+    catch (...) {
+        Logger::sThe.Log (Logger::eCriticalError, "Failed to load or make this instance's ID in the db: {}"_f, current_exception ());
+        Execution::ReThrow ();
+    }
 
     // Each table is read before its cache is locked: everywhere else the cache's lock is taken first, then the table's
     try {
@@ -319,6 +358,93 @@ bool Mgr::SetNetworkUserSettings (const GUID& id, const std::optional<Network::U
     }
 }
 
+namespace {
+    /*
+     *  What identifies each kind of object - its key (Documentation/Design.md, "Step 2 in detail"): a change of key starts a
+     *  new snapshot. The rest of an object is carried in its snapshot, taking the latest value.
+     */
+    struct NetworkInterfaceKey_ {
+        IO::Network::Interface::SystemIDType fPlatformInterfaceID;
+        optional<NetworkInterface::Type>     fType;
+        optional<String>                     fHardwareAddress;
+        String                               fFriendlyName;
+        optional<String>                     fDescription;
+
+        bool operator== (const NetworkInterfaceKey_&) const = default;
+    };
+    NetworkInterfaceKey_ GetKey_ (const NetworkInterface& n)
+    {
+        return NetworkInterfaceKey_{n.fInternalInterfaceID, n.fType, n.fHardwareAddress, n.fFriendlyName, n.fDescription};
+    }
+    struct NetworkKey_ {
+        Set<CIDR>                      fAddressRanges;
+        Set<InternetAddress>           fGateways;
+        Set<String>                    fGatewayHardwareAddresses;
+        optional<Set<InternetAddress>> fExternalAddresses;
+        Set<GUID>                      fInterfaces; ///< by Discovery's IDs, which last as long as the run
+
+        bool operator== (const NetworkKey_&) const = default;
+    };
+    NetworkKey_ GetKey_ (const Network& n)
+    {
+        return NetworkKey_{n.fNetworkAddresses, n.fGateways, n.fGatewayHardwareAddresses, n.fExternalAddresses, n.fAttachedInterfaces};
+    }
+    struct DeviceKey_ {
+        Set<String>          fHardwareAddresses;
+        Set<InternetAddress> fInternetAddresses; ///< for a device with no hardware address; else empty
+
+        bool operator== (const DeviceKey_&) const = default;
+    };
+    DeviceKey_ GetKey_ (const Device& d)
+    {
+        Set<String> hardwareAddresses = d.GetHardwareAddresses ();
+        return DeviceKey_{hardwareAddresses, hardwareAddresses.empty () ? d.GetInternetAddresses () : Set<InternetAddress>{}};
+    }
+
+    // the snapshot one of Discovery's objects is in now
+    template <typename KEY>
+    struct CurrentSnapshot_ {
+        KEY      fKey;
+        GUID     fID;
+        DateTime fStartedAt; ///< DateTime::kMin for the object's first snapshot in the run: its seen ranges are not cut
+    };
+
+    // the snapshot of the object Discovery has with this ID, seen now with key: its current one while its key stays the same,
+    // else a new one, started now
+    template <typename KEY>
+    CurrentSnapshot_<KEY> UpdateCurrentSnapshot_ (Mapping<GUID, CurrentSnapshot_<KEY>>* current, const GUID& discoveryID, const KEY& key)
+    {
+        optional<CurrentSnapshot_<KEY>> c = current->Lookup (discoveryID);
+        if (not c or c->fKey != key) {
+            c = CurrentSnapshot_<KEY>{.fKey = key, .fID = GUID::GenerateNew (), .fStartedAt = c ? DateTime::Now () : DateTime::kMin};
+            current->Add (discoveryID, *c);
+        }
+        return *c;
+    }
+
+    // the IDs of Discovery's objects, as the IDs of their current snapshots - one with none yet left out
+    template <typename KEY>
+    Set<GUID> MapToSnapshotIDs_ (const Set<GUID>& discoveryIDs, const Mapping<GUID, CurrentSnapshot_<KEY>>& current)
+    {
+        Set<GUID> result;
+        for (const GUID& i : discoveryIDs) {
+            if (optional<CurrentSnapshot_<KEY>> c = current.Lookup (i)) {
+                result += c->fID;
+            }
+        }
+        return result;
+    }
+
+    // the part of seen from since on, a snapshot's share of what its object has been seen
+    optional<Range<DateTime>> SeenSince_ (const optional<Range<DateTime>>& seen, const DateTime& since)
+    {
+        if (not seen or seen->GetUpperBound () < since) {
+            return nullopt;
+        }
+        return Range<DateTime>{max (seen->GetLowerBound (), since), seen->GetUpperBound ()};
+    }
+}
+
 void Mgr::_StartBackgroundThread ()
 {
     Require (fDatabaseSyncThread_ == nullptr);
@@ -329,13 +455,21 @@ void Mgr::BackgroundDatabaseThread_ ()
 {
     Debug::TraceContextBumper ctx{"BackgroundDatabaseThread_ loop"};
     _OneTimeStartupLoadDB (); // if this fails we fail (has internal retry where appropriate)
+    // by Discovery's ID, the snapshot each of its objects is in now
+    Mapping<GUID, CurrentSnapshot_<NetworkInterfaceKey_>> currentNetworkInterfaceSnapshots;
+    Mapping<GUID, CurrentSnapshot_<NetworkKey_>>          currentNetworkSnapshots;
+    Mapping<GUID, CurrentSnapshot_<DeviceKey_>>           currentDeviceSnapshots;
     while (true) {
         try {
             // periodically write the latest discovered data to the database
             Debug::TraceContextBumper ctx1{"inner loop"};
 
+            Sequence<NetworkInterface> discoveredNetworkInterfaces = FromDiscovery::GetNetworkInterfaces ();
+            Sequence<Network>          discoveredNetworks          = FromDiscovery::GetNetworks ();
+            Sequence<Device>           discoveredDevices           = FromDiscovery::GetDevices ();
+
             // UPDATE fDBNetworkInterfaces_ INCREMENTALLY to reflect reflect these merges
-            FromDiscovery::GetNetworkInterfaces ().Apply ([this] (const Model::NetworkInterface& ni) {
+            discoveredNetworkInterfaces.Apply ([this] (const Model::NetworkInterface& ni) {
                 Assert (ni.fAggregatesReversibly == nullopt); // dont write these summary values
                 fNetworkInterfaceTableConnection_.AddOrUpdate (ni);
                 fDBNetworkInterfaces_.rwget ()->Add (ni);
@@ -350,7 +484,7 @@ void Mgr::BackgroundDatabaseThread_ ()
             };
 
             // UPDATE fDBNetworks_ INCREMENTALLY to reflect reflect these merges
-            FromDiscovery::GetNetworks ().Apply ([&] (Model::Network n) {
+            discoveredNetworks.Apply ([&] (Model::Network n) {
                 Assert (n.fSeen);                            // don't track/write items which have never been seen
                 Assert (n.fAggregatesReversibly == nullopt); // dont write these summary values
                 n.fAttachedInterfaces = storedInterfacesOnly (n.fAttachedInterfaces);
@@ -359,7 +493,7 @@ void Mgr::BackgroundDatabaseThread_ ()
             });
 
             // UPDATE fDBDevices_ INCREMENTALLY to reflect reflect these merges
-            FromDiscovery::GetDevices ().Apply ([&] (Model::Device d) {
+            discoveredDevices.Apply ([&] (Model::Device d) {
                 Assert (d.fSeen.EverSeen ());
                 Assert (d.fSeen.EverSeen ());                // don't track/write items which have never been seen
                 Assert (d.fUserOverrides == nullopt);        // tracked on rollup devices, not snapshot devices
@@ -369,6 +503,47 @@ void Mgr::BackgroundDatabaseThread_ ()
                 }
                 auto rec2Update = fDB_.AddOrMergeUpdate (fDeviceTableConnection_, d);
                 fDBDevices_.rwget ()->Add (rec2Update);
+            });
+
+            // and each object into its current snapshot, beside the records above (Documentation/Design.md, "Step 2 in detail")
+            discoveredNetworkInterfaces.Apply ([&] (const Model::NetworkInterface& ni) {
+                CurrentSnapshot_<NetworkInterfaceKey_> current = UpdateCurrentSnapshot_ (&currentNetworkInterfaceSnapshots, ni.fID, GetKey_ (ni));
+                NetworkInterfaceSnapshot s{ni, fInstance_.fID, fRunID_};
+                s.fID = current.fID;
+                fNetworkInterfaceSnapshotTableConnection_.AddOrUpdate (s);
+                fDBNetworkInterfaceSnapshots_.rwget ()->Add (s.fID, s);
+            });
+            discoveredNetworks.Apply ([&] (const Model::Network& n) {
+                CurrentSnapshot_<NetworkKey_> current = UpdateCurrentSnapshot_ (&currentNetworkSnapshots, n.fID, GetKey_ (n));
+                NetworkSnapshot               s{n, fInstance_.fID, fRunID_};
+                s.fID                 = current.fID;
+                s.fAttachedInterfaces = MapToSnapshotIDs_ (n.fAttachedInterfaces, currentNetworkInterfaceSnapshots);
+                if (optional<Range<DateTime>> seen = SeenSince_ (n.fSeen, current.fStartedAt)) {
+                    s.fSeen = *seen;
+                }
+                fNetworkSnapshotTableConnection_.AddOrUpdate (s);
+                fDBNetworkSnapshots_.rwget ()->Add (s.fID, s);
+            });
+            discoveredDevices.Apply ([&] (const Model::Device& d) {
+                CurrentSnapshot_<DeviceKey_> current = UpdateCurrentSnapshot_ (&currentDeviceSnapshots, d.fID, GetKey_ (d));
+                DeviceSnapshot               s{d, fInstance_.fID, fRunID_};
+                s.fID = current.fID;
+                s.fAttachedNetworks.clear ();
+                for (const KeyValuePair<GUID, NetworkAttachmentInfo>& i : d.fAttachedNetworks) {
+                    if (optional<CurrentSnapshot_<NetworkKey_>> network = currentNetworkSnapshots.Lookup (i.fKey)) {
+                        s.fAttachedNetworks.Add (network->fID, i.fValue);
+                    }
+                }
+                if (d.fAttachedNetworkInterfaces) {
+                    s.fAttachedNetworkInterfaces = MapToSnapshotIDs_ (*d.fAttachedNetworkInterfaces, currentNetworkInterfaceSnapshots);
+                }
+                s.fSeen.fARP       = SeenSince_ (d.fSeen.fARP, current.fStartedAt);
+                s.fSeen.fCollector = SeenSince_ (d.fSeen.fCollector, current.fStartedAt);
+                s.fSeen.fICMP      = SeenSince_ (d.fSeen.fICMP, current.fStartedAt);
+                s.fSeen.fTCP       = SeenSince_ (d.fSeen.fTCP, current.fStartedAt);
+                s.fSeen.fUDP       = SeenSince_ (d.fSeen.fUDP, current.fStartedAt);
+                fDeviceSnapshotTableConnection_.AddOrUpdate (s);
+                fDBDeviceSnapshots_.rwget ()->Add (s.fID, s);
             });
 
             if (auto backupCfg = BackendApp::Common::gAppConfiguration->fBackupData) {
@@ -430,6 +605,13 @@ void Mgr::BackupDB2_ (const filesystem::path& backupFile)
         ObjectCollection::Ptr<Network> networkTableConnection_ = ObjectCollection::New<Network> (db.CreateCollection ("Networks"sv), kDBObjectMapper_);
         ObjectCollection::Ptr<NetworkInterface> networkInterfaceTableConnection_ =
             ObjectCollection::New<NetworkInterface> (db.CreateCollection ("NetworkInterfaces"sv), kDBObjectMapper_);
+        ObjectCollection::Ptr<InstanceRecord_> instance = ObjectCollection::New<InstanceRecord_> (db.CreateCollection ("Instance"sv), kDBObjectMapper_);
+        ObjectCollection::Ptr<DeviceSnapshot> deviceSnapshots =
+            ObjectCollection::New<DeviceSnapshot> (db.CreateCollection ("DeviceSnapshots"sv), kDBObjectMapper_);
+        ObjectCollection::Ptr<NetworkSnapshot> networkSnapshots =
+            ObjectCollection::New<NetworkSnapshot> (db.CreateCollection ("NetworkSnapshots"sv), kDBObjectMapper_);
+        ObjectCollection::Ptr<NetworkInterfaceSnapshot> networkInterfaceSnapshots =
+            ObjectCollection::New<NetworkInterfaceSnapshot> (db.CreateCollection ("NetworkInterfaceSnapshots"sv), kDBObjectMapper_);
 
         fCachedDeviceAnchors_.load ().MappedValues ().Apply ([&] (const DeviceAnchor& i) { deviceAnchors.Add (i); });
         fCachedNetworkAnchors_.load ().MappedValues ().Apply ([&] (const NetworkAnchor& i) { networkAnchors.Add (i); });
@@ -444,6 +626,11 @@ void Mgr::BackupDB2_ (const filesystem::path& backupFile)
         fDBDevices_.load ().Apply ([&] (const Device& i) { deviceTableConnection_.Add (i); });
         fDBNetworks_.load ().Apply ([&] (const Network& i) { networkTableConnection_.Add (i); });
         fDBNetworkInterfaces_.load ().Apply ([&] (const NetworkInterface& i) { networkInterfaceTableConnection_.Add (i); });
+        instance.Add (fInstance_);
+        fDBDeviceSnapshots_.load ().MappedValues ().Apply ([&] (const DeviceSnapshot& i) { deviceSnapshots.Add (i); });
+        fDBNetworkSnapshots_.load ().MappedValues ().Apply ([&] (const NetworkSnapshot& i) { networkSnapshots.Add (i); });
+        fDBNetworkInterfaceSnapshots_.load ().MappedValues ().Apply (
+            [&] (const NetworkInterfaceSnapshot& i) { networkInterfaceSnapshots.Add (i); });
         db.Flush ();
 
         static bool sNotedFilenameOnce_{false};
@@ -468,9 +655,10 @@ void Mgr::_OneTimeStartupLoadDB ()
      *  elsewhere.
      */
     Debug::TraceContextBumper ctx{"_OneTimeStartupLoadDB"};
-    optional<unsigned int>    netInterfaceSnapshotsLoaded{};
-    optional<unsigned int>    netSnapshotsLoaded{};
-    optional<unsigned int>    deviceSnapshotsLoaded{};
+    optional<unsigned int>    netInterfaceRecordsLoaded{};
+    optional<unsigned int>    netRecordsLoaded{};
+    optional<unsigned int>    deviceRecordsLoaded{};
+    bool                      snapshotsLoaded{};
 
     auto fetchInterfacesNetworks = [this] () -> unsigned int {
         try {
@@ -511,20 +699,39 @@ void Mgr::_OneTimeStartupLoadDB ()
             Execution::ReThrow ();
         }
     };
+    auto fetchSnapshots = [this] () {
+        try {
+            Debug::TimingTrace ttrc{"...initial load of the snapshots from database ", 1s};
+            fDBNetworkInterfaceSnapshots_.store (fNetworkInterfaceSnapshotTableConnection_.GetAll ().Map<Mapping<GUID, NetworkInterfaceSnapshot>> (
+                [] (const NetworkInterfaceSnapshot& i) { return KeyValuePair<GUID, NetworkInterfaceSnapshot>{i.fID, i}; }));
+            fDBNetworkSnapshots_.store (fNetworkSnapshotTableConnection_.GetAll ().Map<Mapping<GUID, NetworkSnapshot>> (
+                [] (const NetworkSnapshot& i) { return KeyValuePair<GUID, NetworkSnapshot>{i.fID, i}; }));
+            fDBDeviceSnapshots_.store (fDeviceSnapshotTableConnection_.GetAll ().Map<Mapping<GUID, DeviceSnapshot>> (
+                [] (const DeviceSnapshot& i) { return KeyValuePair<GUID, DeviceSnapshot>{i.fID, i}; }));
+        }
+        catch (...) {
+            Logger::sThe.Log (Logger::eError, "Probably important error reading database of snapshots: {}"_f, current_exception ());
+            Execution::ReThrow ();
+        }
+    };
 
     // retry in case of failure
     while (true) {
         try {
             // load networks before devices because devices depend on networks but not the reverse
             // each loader local-function succeeds or throws
-            if (not netInterfaceSnapshotsLoaded.has_value ()) {
-                netInterfaceSnapshotsLoaded = fetchInterfacesNetworks ();
+            if (not netInterfaceRecordsLoaded.has_value ()) {
+                netInterfaceRecordsLoaded = fetchInterfacesNetworks ();
             }
-            if (not netSnapshotsLoaded.has_value ()) {
-                netSnapshotsLoaded = fetchNets ();
+            if (not netRecordsLoaded.has_value ()) {
+                netRecordsLoaded = fetchNets ();
             }
-            if (not deviceSnapshotsLoaded.has_value ()) {
-                deviceSnapshotsLoaded = fetchDevices ();
+            if (not deviceRecordsLoaded.has_value ()) {
+                deviceRecordsLoaded = fetchDevices ();
+            }
+            if (not snapshotsLoaded) {
+                fetchSnapshots ();
+                snapshotsLoaded = true;
             }
             // If we get this far without throwing, we are DONE
             return;

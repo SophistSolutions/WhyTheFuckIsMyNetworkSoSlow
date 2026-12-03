@@ -85,8 +85,10 @@ namespace {
             Debug::TraceContextBumper ctx{"MyDBAccessRep_::_OneTimeStartupLoadDB"};
             Logger::sThe.Log (Logger::eInfo, "Opening database: '{}'"_f, BackendApp::Common::DB::pFileName ());
             inherited::_OneTimeStartupLoadDB ();
-            Logger::sThe.Log (Logger::eInfo, "Loaded {} network interface snapshots, {} network snapshots and {} device snapshots from database"_f,
-                              GetRawNetworkInterfaces ().size (), GetRawNetworks ().size (), GetRawDevices ().size ());
+            Logger::sThe.Log (Logger::eInfo, "Loaded {} network interface, {} network and {} device records, and {}, {} and {} snapshots, from database; this instance {}, this run {}"_f,
+                              GetRawNetworkInterfaces ().size (), GetRawNetworks ().size (), GetRawDevices ().size (),
+                              GetNetworkInterfaceSnapshots ().size (), GetNetworkSnapshots ().size (), GetDeviceSnapshots ().size (),
+                              GetInstanceID (), GetRunID ());
             fFinishedInitialDBLoad_ = true;
         }
         bool GetFinishedInitialDBLoad () const

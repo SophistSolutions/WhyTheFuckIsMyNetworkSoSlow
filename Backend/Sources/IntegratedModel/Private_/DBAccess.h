@@ -127,6 +127,22 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
     };
 
     /**
+     *  A snapshot (Documentation/Design.md, "Step 2 in detail"): an object as one observer saw it in one run, for as long as
+     *  its key - what identifies it - stayed the same. It is updated in place as the object is seen again, and a change of
+     *  key starts another. It holds the object as Discovery made it, but for the IDs: its own is the snapshot's, and those
+     *  it names - a device's networks and interfaces, a network's interfaces - are of the snapshots current when it was
+     *  written.
+     */
+    template <typename OBJECT>
+    struct Snapshot : OBJECT {
+        GUID fObserver; ///< the WTF instance that saw it - an ID made with its database
+        GUID fRun;      ///< an ID made at each start of WTF
+    };
+    using DeviceSnapshot           = Snapshot<Device>;
+    using NetworkSnapshot          = Snapshot<Network>;
+    using NetworkInterfaceSnapshot = Snapshot<NetworkInterface>;
+
+    /**
      *  Wrapper on Database access all goes in this DBAccess::Mgr_ module; All ORM/data mapping etc
      *  goes on inside this module. All data upgrade etc processes in this module. All DB IO in this module.
      *  WebServices::Model objects  (Devices etc) go in and out.
@@ -209,6 +225,36 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
 
     public:
         /**
+         *  This WTF instance's ID - the observer in its snapshots: made with its database, and kept in it
+         */
+        nonvirtual GUID GetInstanceID () const;
+
+    public:
+        /**
+         *  This run's ID - made at each start of WTF
+         */
+        nonvirtual GUID GetRunID () const;
+
+    public:
+        /**
+         *  Every snapshot stored, of every run - by snapshot ID
+         */
+        nonvirtual Mapping<GUID, NetworkInterfaceSnapshot> GetNetworkInterfaceSnapshots () const;
+
+    public:
+        /**
+         *  As GetNetworkInterfaceSnapshots
+         */
+        nonvirtual Mapping<GUID, NetworkSnapshot> GetNetworkSnapshots () const;
+
+    public:
+        /**
+         *  As GetNetworkInterfaceSnapshots
+         */
+        nonvirtual Mapping<GUID, DeviceSnapshot> GetDeviceSnapshots () const;
+
+    public:
+        /**
          *  Throw if dbload/setup not yet completed.
          */
         virtual void CheckDatabaseLoadCompleted () = 0;
@@ -228,6 +274,13 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         struct ExternalNetworkUserSettingsElt_ {
             GUID                       fNetworkID; // rolled up network id
             Network::UserOverridesType fUserSettings;
+        };
+
+    private:
+        // the one document of the Instance collection
+        struct InstanceRecord_ {
+            GUID     fID;
+            DateTime fCreatedAt{DateTime::kMin};
         };
 
     private:
@@ -256,6 +309,14 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         Synchronized<DeviceCollection>                    fDBDevices_;                       // mirror database contents in RAM
         Synchronized<NetworkCollection>                   fDBNetworks_;                      // ''
         Synchronized<NetworkInterfaceCollection>          fDBNetworkInterfaces_;             // ''
+        InstanceRecord_                                   fInstance_;                        // set in the constructor, then constant
+        const GUID                                        fRunID_{GUID::GenerateNew ()};
+        Document::ObjectCollection::Ptr<DeviceSnapshot>  fDeviceSnapshotTableConnection_; // only accessed from a background database thread
+        Document::ObjectCollection::Ptr<NetworkSnapshot> fNetworkSnapshotTableConnection_;                   // ''
+        Document::ObjectCollection::Ptr<NetworkInterfaceSnapshot> fNetworkInterfaceSnapshotTableConnection_; // ''
+        Synchronized<Mapping<GUID, DeviceSnapshot>>               fDBDeviceSnapshots_;           // mirror database contents in RAM
+        Synchronized<Mapping<GUID, NetworkSnapshot>>              fDBNetworkSnapshots_;          // ''
+        Synchronized<Mapping<GUID, NetworkInterfaceSnapshot>>     fDBNetworkInterfaceSnapshots_; // ''
 
     protected:
         void _StartBackgroundThread ();
