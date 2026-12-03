@@ -92,6 +92,9 @@ NetworkInterfaceIdentity& NetworkInterfaceIdentity::operator+= (const NetworkInt
     if (not fBurnedInHardwareAddress) {
         fBurnedInHardwareAddress = rhs.fBurnedInHardwareAddress;
     }
+    if (not fHostInternalName) {
+        fHostInternalName = rhs.fHostInternalName;
+    }
     return *this;
 }
 
@@ -134,6 +137,7 @@ const LazyInitialized<ObjectVariantMapper> Mgr::kDBObjectMapper_{[] () {
         {"platformInterfaceID"sv, &NetworkInterfaceIdentity::fPlatformInterfaceID},
         {"type"sv, &NetworkInterfaceIdentity::fType},
         {"burnedInHardwareAddress"sv, &NetworkInterfaceIdentity::fBurnedInHardwareAddress},
+        {"hostInternalName"sv, &NetworkInterfaceIdentity::fHostInternalName},
     });
     mapper.AddClass<NetworkInterfaceAnchor> ({
         {Document::kID, &NetworkInterfaceAnchor::fID},

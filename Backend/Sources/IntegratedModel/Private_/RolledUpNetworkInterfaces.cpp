@@ -79,8 +79,18 @@ namespace {
         return hardwareAddress;
     }
 
+    /*
+     *  A host-internal interface (a Hyper-V or VM switch's, loopback) is identified by its name, not the ID its operating
+     *  system gives it, and its hardware address is software's: Windows recreates a Hyper-V switch's adapter (at a restart,
+     *  say) with a new ID and a new hardware address - from Microsoft's block, so not marked locally administered - and
+     *  names the adapter for its switch.
+     */
     NetworkInterfaceIdentity GetIdentity_ (const NetworkInterface& n)
     {
+        if ((n.fType == NetworkInterface::Type::eDeviceVirtualInternalNetwork or n.fType == NetworkInterface::Type::eLoopback) and
+            not n.fFriendlyName.empty ()) {
+            return NetworkInterfaceIdentity{.fPlatformInterfaceID = n.fInternalInterfaceID, .fType = n.fType, .fHostInternalName = n.fFriendlyName};
+        }
         return NetworkInterfaceIdentity{.fPlatformInterfaceID     = n.fInternalInterfaceID,
                                         .fType                    = n.fType,
                                         .fBurnedInHardwareAddress = GetBurnedInHardwareAddress_ (n.fHardwareAddress)};
@@ -88,14 +98,17 @@ namespace {
 
     /*
      *  Documentation/Design.md's Matching rules for a network interface: nullopt if one seen with identity sighting is not
-     *  the rollup with identity rollup - another ID from its operating system, or a type or burned-in hardware address known
-     *  on both sides that differs; else how many attributes they share - of the rollups it matches, it goes in the one
-     *  sharing most.
+     *  the rollup with identity rollup - a type or burned-in hardware address known on both sides that differs, or another
+     *  strong attribute (a host-internal interface's name, any other's ID from its operating system); else how many
+     *  attributes they share - of the rollups it matches, it goes in the one sharing most.
      */
     optional<unsigned int> Match_ (const NetworkInterfaceIdentity& rollup, const NetworkInterfaceIdentity& sighting)
     {
-        if (rollup.fPlatformInterfaceID != sighting.fPlatformInterfaceID or (rollup.fType and sighting.fType and *rollup.fType != *sighting.fType) or
+        if ((rollup.fType and sighting.fType and *rollup.fType != *sighting.fType) or
             (rollup.fBurnedInHardwareAddress and sighting.fBurnedInHardwareAddress and *rollup.fBurnedInHardwareAddress != *sighting.fBurnedInHardwareAddress)) {
+            return nullopt;
+        }
+        if (sighting.fHostInternalName ? rollup.fHostInternalName != sighting.fHostInternalName : rollup.fPlatformInterfaceID != sighting.fPlatformInterfaceID) {
             return nullopt;
         }
         return 1u + static_cast<unsigned int> (rollup.fType and rollup.fType == sighting.fType) +

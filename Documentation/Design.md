@@ -121,7 +121,12 @@ A snapshot belongs to an existing object when:
      Linux and macOS its name. By 1, a different type or a different burned-in MAC makes another interface; a MAC
      software chose (docker's, a VM tap's, Wi-Fi's random one) and the interface's names may change. A MAC alone cannot
      identify one: two interfaces can share it (a Hyper-V external switch takes its NIC's; VM taps swap theirs by start
-     order).
+     order). So a USB adapter Windows sees anew in each USB port is a new interface in each, until a user merges them
+     (decided 2026-12-03);
+   - a host-internal network interface, as the OS reports it (a Hyper-V or VM switch's, loopback): its name, and its MAC
+     is software's (decided 2026-12-03). Windows recreates a Hyper-V switch's adapter (Default Switch, WSL's) at times,
+     with a new GUID and a new MAC - from Microsoft's block, 00:15:5d, so not marked locally administered - and names it
+     for its switch.
 3. **several objects qualify:** the one agreeing on the most attributes; on a tie, the oldest anchor (decided
    2026-12-01) - so a snapshot matching several equally (a hotspot seen with several carrier addresses, then with none)
    never makes a new object.

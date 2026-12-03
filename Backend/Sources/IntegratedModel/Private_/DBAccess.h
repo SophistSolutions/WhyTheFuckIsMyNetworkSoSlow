@@ -99,13 +99,15 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
 
     /**
      *  What identifies a network interface (Documentation/Design.md, "Matching"): the ID its operating system gives it, its
-     *  type, and its burned-in hardware address - not one software chose (docker's, a VM's, Wi-Fi's random one), which may
-     *  change. nullopt is unknown. An interface rollup's identity gathers those of the interfaces rolled into it.
+     *  type, its burned-in hardware address - not one software chose (docker's, a VM's, Wi-Fi's random one), which may
+     *  change - and a host-internal interface's name, which identifies it in place of the ID. nullopt is unknown. An
+     *  interface rollup's identity gathers those of the interfaces rolled into it.
      */
     struct NetworkInterfaceIdentity {
         IO::Network::Interface::SystemIDType   fPlatformInterfaceID;
         optional<IO::Network::Interface::Type> fType;
         optional<String>                       fBurnedInHardwareAddress;
+        optional<String>                       fHostInternalName;
 
         bool operator== (const NetworkInterfaceIdentity&) const = default;
 
