@@ -190,11 +190,13 @@ namespace {
     {
         LinkType_ linkType       = GetLinkType_ (sighting.fInterfaceTypes);
         LinkType_ rollupLinkType = GetLinkType_ (rollup.fInterfaceTypes);
-        // 1. no attribute known on both sides differs
+        // 1. no attribute known on both sides differs - but for a host-internal network only the link type: all that is
+        //    seen through one host-internal interface is one network, whatever its addresses
         if ((linkType != LinkType_::eUnknown and rollupLinkType != LinkType_::eUnknown and linkType != rollupLinkType) or
-            Differ_ (rollup.fAddressRanges, sighting.fAddressRanges) or Differ_ (rollup.fGateways, sighting.fGateways) or
-            Differ_ (rollup.fGatewayHardwareAddresses, sighting.fGatewayHardwareAddresses) or
-            Differ_ (rollup.fExternalAddresses, sighting.fExternalAddresses)) {
+            (linkType != LinkType_::eHostInternal and
+             (Differ_ (rollup.fAddressRanges, sighting.fAddressRanges) or Differ_ (rollup.fGateways, sighting.fGateways) or
+              Differ_ (rollup.fGatewayHardwareAddresses, sighting.fGatewayHardwareAddresses) or
+              Differ_ (rollup.fExternalAddresses, sighting.fExternalAddresses)))) {
             return nullopt;
         }
         bool ranges          = Share_ (rollup.fAddressRanges, sighting.fAddressRanges);

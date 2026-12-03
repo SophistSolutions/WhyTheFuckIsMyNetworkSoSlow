@@ -112,6 +112,9 @@ A snapshot belongs to an existing object when:
        the gateway IP, address range and external address together - and the API and UI mark a network so identified;
      - tunnel, PPP, cellular - no gateway MAC to see: the address range, gateway IP and interface together;
      - no gateway at all (Hyper-V, WSL, a docker bridge): the address range and interface together;
+     - host-internal, as the OS reports the interface (a docker bridge, a VM's host-only network): the interface alone,
+       and of 1 only the link type applies - all seen through one is one network, whatever its addresses (WTF's rule
+       before this design, kept);
    - a device: a MAC; for a device with only randomized MACs, stable attributes instead - host name with type, OS and
      open ports, SSDP UDN (open).
    - a network interface (decided 2026-12-02): the ID its operating system gives it - on Windows the adapter's GUID, on
