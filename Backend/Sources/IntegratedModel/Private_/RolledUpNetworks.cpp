@@ -338,9 +338,6 @@ RolledUpNetworks RolledUpNetworks::GetCached (DBAccess::Mgr* dbAccessMgr, Time::
             if (lk.cref () == nullopt) {
                 // first time through, so load from database lazily
                 dbAccessMgr->CheckDatabaseLoadCompleted ();
-                // @todo add more stuff here - empty preset rules from DB
-                // merge two tables - ID to fingerprint and user settings tables and store those in this rollup early
-                // maybe make CTOR for rolledupnetworks take in ital DB netwworks and rules, and have copyis CTOR taking orig networks and new rules?
                 RolledUpNetworks initialDBNetworks{dbAccessMgr, dbAccessMgr->GetRawNetworks (), dbAccessMgr->GetNetworkAnchors (),
                                                    dbAccessMgr->GetNetworkUserSettings (), rolledUpNetworkInterfacess};
                 initialDBNetworks.fUserSettingsGeneration_ = userSettingsGeneration;
@@ -470,12 +467,11 @@ auto RolledUpNetworks::FindRollup_ (const Network& net2MergeIn, const NetworkIde
     return result;
 }
 
-bool RolledUpNetworks::SeenOnlyThrough_ (const Network& net2MergeIn, const Network::UserOverridesType::NetworkInterfaceAggregateRule& interfaceRule) const
+bool RolledUpNetworks::SeenOnlyThrough_ (const Network& net2MergeIn, const Set<GUID>& interfaceRollupIDs) const
 {
     // net2MergeIn is unaggregated, and so are its fAttachedInterfaces
-    return fUseNetworkInterfaceRollups.GetRawNetworkInterfaces (net2MergeIn.fAttachedInterfaces).All ([&] (const NetworkInterface& i) {
-        return i.fType == interfaceRule.fInterfaceType and i.GenerateFingerprintFromProperties () == interfaceRule.fFingerprint;
-    });
+    Set<GUID> seenThrough = fUseNetworkInterfaceRollups.MapAggregatedID2ItsRollupID (net2MergeIn.fAttachedInterfaces);
+    return not seenThrough.empty () and interfaceRollupIDs.ContainsAll (seenThrough);
 }
 
 bool RolledUpNetworks::UserSettingsClaim_ (const Network& targetRollup, const Network& net2MergeIn) const
@@ -485,12 +481,8 @@ bool RolledUpNetworks::UserSettingsClaim_ (const Network& targetRollup, const Ne
         if (riu->fAggregateGatewayHardwareAddresses and riu->fAggregateGatewayHardwareAddresses->Intersects (net2MergeIn.fGatewayHardwareAddresses)) {
             return true;
         }
-        if (riu->fAggregateNetworkInterfacesMatching) {
-            for (const auto& rule : *riu->fAggregateNetworkInterfacesMatching) {
-                if (SeenOnlyThrough_ (net2MergeIn, rule)) {
-                    return true;
-                }
-            }
+        if (riu->fAggregateNetworkInterfaces and SeenOnlyThrough_ (net2MergeIn, *riu->fAggregateNetworkInterfaces)) {
+            return true;
         }
     }
     return false;

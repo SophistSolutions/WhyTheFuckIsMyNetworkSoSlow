@@ -130,8 +130,8 @@ namespace {
     };
     KeepCachedMonitorsUpToDate_ sKeepCachedMonitorsUpToDate_;
     /*
-     *  A gateway's hardware address is part of its network's fingerprint - its identity - so a gateway missing from the cached
-     *  neighbors would make its network look new. So for an IPv4 address not there, read the neighbors again, and if it is still
+     *  A gateway's hardware address is what identifies its network (Documentation/Design.md, "Matching"), so a gateway missing
+     *  from the cached neighbors leaves its network identified less surely. So for an IPv4 address not there, read the neighbors again, and if it is still
      *  missing, ping it - sending it anything makes the OS ARP for it - and read them once more. At most once a minute per
      *  address (as often as the timer reads the neighbors anyway), so one that never answers costs no more than that. The
      *  neighbors are ARP's, so IPv4 only: an IPv6 address is just looked up.

@@ -45,10 +45,6 @@ namespace {
 }
 
 namespace {
-    constexpr bool kIncludeFingerprintsInOutputTMP2Test_ = false; // to debug fingerprint code - dont really emit this
-}
-
-namespace {
     void MergeSeen_ (Range<DateTime>* target2Update, const Range<DateTime>& timeToInclude)
     {
         RequireNotNull (target2Update);
@@ -213,27 +209,6 @@ String NetworkInterface::ToString () const
     return sb;
 }
 
-auto NetworkInterface::GenerateFingerprintFromProperties () const -> FingerprintType
-{
-    StringBuilder sb;
-    sb << fInternalInterfaceID;
-    sb << "/"sv;
-    sb << fFriendlyName;
-    sb << "/"sv;
-    if (fDescription) {
-        sb << *fDescription;
-    }
-    sb << "/"sv;
-    if (fType) {
-        sb << DefaultNames<NetworkInterface::Type>::k.GetName (*fType);
-    }
-    sb << "/"sv;
-    if (fHardwareAddress) {
-        sb << *fHardwareAddress;
-    }
-    return Cryptography::Digest::ComputeDigest<Cryptography::Digest::Algorithm::MD5> (sb.str ());
-}
-
 const ObjectVariantMapper NetworkInterface::kMapper = [] () {
     ObjectVariantMapper mapper;
 
@@ -329,14 +304,6 @@ const ObjectVariantMapper NetworkInterface::kMapper = [] () {
                  intoObj->fBindings.fAddresses = mapper.ToObject<Collection<InternetAddress>> (*o);
              }
          }});
-    if constexpr (kIncludeFingerprintsInOutputTMP2Test_) {
-        mapper.AddSubClass<NetworkInterface, NetworkInterface> (
-            {}, {.fAfterFrom = [] (const ObjectVariantMapper&, const NetworkInterface* objOfType, VariantValue* updateResult) -> void {
-                Mapping<String, VariantValue> m = updateResult->As<Mapping<String, VariantValue>> ();
-                m.Add ("fingerprint"sv, VariantValue{objOfType->GenerateFingerprintFromProperties ().As<String> ()});
-                *updateResult = VariantValue{m};
-            }});
-    }
 
     mapper.AddCommonType<Collection<NetworkInterface>> ();
     return mapper;
@@ -344,43 +311,21 @@ const ObjectVariantMapper NetworkInterface::kMapper = [] () {
 
 NetworkInterface NetworkInterface::Rollup (const optional<NetworkInterface>& previousRollupNetworkInterface, const NetworkInterface& instanceNetwork2Add)
 {
-    if (previousRollupNetworkInterface) {
-        NetworkInterface r = *previousRollupNetworkInterface;
-        Assert (r.fID == instanceNetwork2Add.GenerateFingerprintFromProperties ());
-        Assert (r.GenerateFingerprintFromProperties () == instanceNetwork2Add.GenerateFingerprintFromProperties ());
-        Assert (r.fAggregatesReversibly); // because already its a rollup of something
+    NetworkInterface r     = previousRollupNetworkInterface.value_or (NetworkInterface{});
+    r.fInternalInterfaceID = instanceNetwork2Add.fInternalInterfaceID;
+    if (not instanceNetwork2Add.fFriendlyName.empty ()) {
+        r.fFriendlyName = instanceNetwork2Add.fFriendlyName;
+    }
+    Memory::CopyToIf (&r.fDescription, instanceNetwork2Add.fDescription);
+    Memory::CopyToIf (&r.fType, instanceNetwork2Add.fType);
+    Memory::CopyToIf (&r.fHardwareAddress, instanceNetwork2Add.fHardwareAddress);
+    if (r.fAggregatesReversibly) {
         r.fAggregatesReversibly->Add (instanceNetwork2Add.fID);
-        Ensure (r.GenerateFingerprintFromProperties () == instanceNetwork2Add.GenerateFingerprintFromProperties ());
-        return r;
     }
     else {
-        NetworkInterface r;
-        r.fID                   = instanceNetwork2Add.GenerateFingerprintFromProperties ();
-        r.fFriendlyName         = instanceNetwork2Add.fFriendlyName;
-        r.fDescription          = instanceNetwork2Add.fDescription;
-        r.fType                 = instanceNetwork2Add.fType;
-        r.fHardwareAddress      = instanceNetwork2Add.fHardwareAddress;
-        r.fInternalInterfaceID  = instanceNetwork2Add.fInternalInterfaceID;
         r.fAggregatesReversibly = Set<GUID>{instanceNetwork2Add.fID};
-        Assert (r.GenerateFingerprintFromProperties () == r.fID); // captured all that matters/part of fingerprint    return rollupNetwork;
-        Ensure (r.GenerateFingerprintFromProperties () == instanceNetwork2Add.GenerateFingerprintFromProperties ());
-        return r;
     }
-}
-
-/*
- ********************************************************************************
- ****** Model::Network::UserOverridesType::NetworkInterfaceAggregateRule ********
- ********************************************************************************
- */
-String Model::Network::UserOverridesType::NetworkInterfaceAggregateRule::ToString () const
-{
-    StringBuilder sb;
-    sb << "{"sv;
-    sb << "interfaceType: "sv << fInterfaceType << ", "sv;
-    sb << "fingerprint: "sv << fFingerprint;
-    sb << "}"sv;
-    return sb;
+    return r;
 }
 
 /*
@@ -390,7 +335,7 @@ String Model::Network::UserOverridesType::NetworkInterfaceAggregateRule::ToStrin
  */
 bool Model::Network::UserOverridesType::IsNonTrivial () const
 {
-    return fName or fTags or fNotes or fAggregateNetworks or fAggregateGatewayHardwareAddresses or fAggregateNetworkInterfacesMatching;
+    return fName or fTags or fNotes or fAggregateNetworks or fAggregateGatewayHardwareAddresses or fAggregateNetworkInterfaces;
 }
 
 String Model::Network::UserOverridesType::ToString () const
@@ -412,8 +357,8 @@ String Model::Network::UserOverridesType::ToString () const
     if (fAggregateGatewayHardwareAddresses) {
         sb << "AggregateGatewayHardwareAddresses: "sv << fAggregateGatewayHardwareAddresses << ", "sv;
     }
-    if (fAggregateNetworkInterfacesMatching) {
-        sb << "AggregateNetworkInterfacesMatching: "sv << fAggregateNetworkInterfacesMatching;
+    if (fAggregateNetworkInterfaces) {
+        sb << "AggregateNetworkInterfaces: "sv << fAggregateNetworkInterfaces;
     }
     sb << "}"sv;
     return sb;
@@ -426,20 +371,13 @@ const DataExchange::ObjectVariantMapper Model::Network::UserOverridesType::kMapp
     mapper.AddCommonType<optional<Set<String>>> ();
     mapper.AddCommonType<Set<GUID>> ();
     mapper.AddCommonType<optional<Set<GUID>>> ();
-    mapper.AddCommonType<Stroika::Foundation::IO::Network::Interface::Type> ();
-    mapper.AddClass<UserOverridesType::NetworkInterfaceAggregateRule> ({
-        {"interfaceType"sv, &UserOverridesType::NetworkInterfaceAggregateRule::fInterfaceType},
-        {"fingerprint"sv, &UserOverridesType::NetworkInterfaceAggregateRule::fFingerprint},
-    });
-    mapper.AddCommonType<Sequence<UserOverridesType::NetworkInterfaceAggregateRule>> ();
-    mapper.AddCommonType<optional<Sequence<UserOverridesType::NetworkInterfaceAggregateRule>>> ();
     mapper.AddClass<UserOverridesType> ({
         {"name"sv, &UserOverridesType::fName},
         {"tags"sv, &UserOverridesType::fTags},
         {"notes"sv, &UserOverridesType::fNotes},
         {"aggregateNetworks"sv, &UserOverridesType::fAggregateNetworks},
         {"aggregateGatewayHardwareAddresses"sv, &UserOverridesType::fAggregateGatewayHardwareAddresses},
-        {"aggregateNetworkInterfacesMatching"sv, &UserOverridesType::fAggregateNetworkInterfacesMatching},
+        {"aggregateNetworkInterfaces"sv, &UserOverridesType::fAggregateNetworkInterfaces},
     });
     return mapper;
 }();

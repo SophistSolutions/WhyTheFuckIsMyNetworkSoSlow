@@ -620,13 +620,13 @@ const WebServiceMethodDescription WebServer::Rep_::kNetworks_{
         "'[{\"op\":\"remove\",\"path\":\"/userOverrides/aggregateGatewayHardwareAddresses\"}]' "
         "http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d",
         "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d "
-        "'[{\"op\":\"add\",\"path\":\"/userOverrides/aggregateNetworkInterfacesMatching\",\"value\":[{\"fingerprint\": "
-        "\"9da26b0d-0ff5-8e69-5610-c4fe39f84794\", \"interfaceType\": \"Device-Virtual-Internal-Network\" } ]}]' "
+        "'[{\"op\":\"add\",\"path\":\"/userOverrides/aggregateNetworkInterfaces\",\"value\":[\"9da26b0d-0ff5-8e69-5610-c4fe39f84794\"]}]' "
         "http://localhost/api/v1/networks/a4fbd565-cea8-3885-8393-2d7ac6954457"},
     Sequence<String>{"Fetch the list of known Networks."sv, "query-string: ids=[a,b,c] - optional - if omitted returns all)"sv,
                      "@todo - in the future - add support for parameters to this fetch - which can be used to filter/subset etc"sv,
                      "For PATCH API, only supported operations are 'add /userSettings/name' and 'delete /userSettings/name' (and /userSettings/tags, /userSettings/notes)"sv,
-                     "PATCH /userOverrides/aggregateNetworks merges the networks with those IDs into this one: their IDs then name it"sv},
+                     "PATCH /userOverrides/aggregateNetworks merges the networks with those IDs into this one: their IDs then name it"sv,
+                     "PATCH /userOverrides/aggregateNetworkInterfaces (network interface IDs) merges into this one each network seen only through those interfaces"sv},
 };
 const WebServiceMethodDescription WebServer::Rep_::kNetworkInterfaces_{
     "api/v1/network-interfaces"sv,

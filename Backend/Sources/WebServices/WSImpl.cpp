@@ -582,11 +582,12 @@ void WSImpl::PatchNetwork (const String& id, const DataExchange::JSON::Patch::Op
                     updateVal.fAggregateGatewayHardwareAddresses =
                         op.value->As<Sequence<VariantValue>> ().Map<Set<String>> ([] (const VariantValue& vv) { return vv.As<String> (); });
                 }
-                else if (op.path == "/userOverrides/aggregateNetworkInterfacesMatching"sv) {
+                else if (op.path == "/userOverrides/aggregateNetworkInterfaces"sv) {
                     // for now only support replacing the whole array at a time
-                    updateVal.fAggregateNetworkInterfacesMatching =
-                        Model::Network::UserOverridesType::kMapper.ToObject<Sequence<Model::Network::UserOverridesType::NetworkInterfaceAggregateRule>> (
-                            *op.value);
+                    updateVal.fAggregateNetworkInterfaces = ClientErrorException::TreatExceptionsAsClientError ([&] () {
+                        return op.value->As<Sequence<VariantValue>> ().Map<Set<GUID>> (
+                            [] (const VariantValue& vv) { return GUID{vv.As<String> ()}; });
+                    });
                 }
                 else {
                     Throw (ClientErrorException{"JSON-Patch add of unsupported op.path"_k});
@@ -617,8 +618,8 @@ void WSImpl::PatchNetwork (const String& id, const DataExchange::JSON::Patch::Op
                 else if (op.path == "/userOverrides/aggregateGatewayHardwareAddresses"sv) {
                     updateVal.fAggregateGatewayHardwareAddresses = nullopt;
                 }
-                else if (op.path == "/userOverrides/aggregateNetworkInterfacesMatching"sv) {
-                    updateVal.fAggregateNetworkInterfacesMatching = nullopt;
+                else if (op.path == "/userOverrides/aggregateNetworkInterfaces"sv) {
+                    updateVal.fAggregateNetworkInterfaces = nullopt;
                 }
                 else {
                     Throw (ClientErrorException{"JSON-Patch remove of unsupported op.path"_k});

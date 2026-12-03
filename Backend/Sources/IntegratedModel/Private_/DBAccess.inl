@@ -26,6 +26,10 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
     {
         return fCachedNetworkAnchors_.load ();
     }
+    inline Mapping<GUID, NetworkInterfaceAnchor> Mgr::GetNetworkInterfaceAnchors () const
+    {
+        return fCachedNetworkInterfaceAnchors_.load ();
+    }
     inline Mapping<GUID, Device::UserOverridesType> Mgr::GetDeviceUserSettings () const
     {
         Debug::TimingTrace ttrc{L"IntegratedModel...GetDeviceUserSettings ()", 1ms};

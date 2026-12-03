@@ -250,21 +250,6 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
          */
         optional<bool> fIDPersistent;
 
-        using FingerprintType = GUID;
-
-        /**
-         *  This returns a property that can be used for object identity - if two networkinterfaces have the same fingerprint
-         *  they can usefully be throught of as the same (MAYBE need to augment this with ID of device they come from?).
-         * 
-         *  Features that get copied up/preserved in rollup:
-         *      o   fDescription
-         *      o   fFriendlyName
-         *      o   fHardwareAddress
-         *      o   fInternalInterfaceID
-         *      o   fType
-         */
-        nonvirtual FingerprintType GenerateFingerprintFromProperties () const;
-
 #if qStroika_Foundation_Debug_AssertionsChecked
         optional<Mapping<String, DataExchange::VariantValue>> fDebugProps;
 #endif
@@ -277,15 +262,15 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
         static const DataExchange::ObjectVariantMapper kMapper;
 
         /**
-         *  This code ensures that the resulting rollup has same GenerateFingerprintFromProperties () as instanceNetwork2Add.GenerateFingerprintFromProperties ()
-         * 
-         *  Features that get copied up/preserved in rollup:
+         *  previousRollupNetworkInterface (if any) with instanceNetwork2Add added to its fAggregatesReversibly. The rollup shows
+         *  what the interface merged in last says, where it says anything:
          *      o   fDescription
          *      o   fFriendlyName
          *      o   fHardwareAddress
          *      o   fInternalInterfaceID
          *      o   fType
-         *      Ensure (r.GenerateFingerprintFromProperties () == instanceNetwork2Add.GenerateFingerprintFromProperties ());
+         *
+         *  The ID is previousRollupNetworkInterface's: a new rollup's is the caller's to set.
          */
         static NetworkInterface Rollup (const optional<NetworkInterface>& previousRollupNetworkInterface, const NetworkInterface& instanceNetwork2Add);
     };
@@ -351,8 +336,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
         Set<InternetAddress> fGateways;
 
         /**
-         *  hardware addresses of all gateways on this network. This together with the gateway addresses, can be used
-         *  to fingerprint a network.
+         *  hardware addresses of all gateways on this network: what identifies an Ethernet or Wi-Fi network
+         *  (Documentation/Design.md, "Matching").
          */
         Set<String> fGatewayHardwareAddresses;
 
@@ -450,18 +435,10 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
             optional<Set<GUID>>   fAggregateNetworks;
             optional<Set<String>> fAggregateGatewayHardwareAddresses;
 
-            struct NetworkInterfaceAggregateRule {
-                IO::Network::Interface::Type      fInterfaceType;
-                NetworkInterface::FingerprintType fFingerprint;
-
-                /**
-                 *  @see Characters::ToString ();
-                 */
-                nonvirtual String ToString () const;
-
-                auto operator<=> (const NetworkInterfaceAggregateRule&) const = default;
-            };
-            optional<Sequence<NetworkInterfaceAggregateRule>> fAggregateNetworkInterfacesMatching;
+            /**
+             *  The IDs of rolled up network interfaces: a network seen only through them is merged into this one.
+             */
+            optional<Set<GUID>> fAggregateNetworkInterfaces;
 
             bool operator== (const UserOverridesType&) const = default;
 

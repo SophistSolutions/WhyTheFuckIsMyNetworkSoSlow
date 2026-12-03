@@ -2,18 +2,13 @@ import { IGeographicLocation } from '../network/IGeographicLocation';
 import { IInternetServiceProvider } from '../network/IInternetServiceProvider';
 import { IDateTimeRange } from '../common/IDateTimeRange';
 
-export interface INetwork_UserOverridesType_NetworkInterfaceAggregateRule {
-  interfaceType: string;
-  fingerprint: string;
-}
-
 export interface INetwork_UserOverridesType {
   name?: string;
   tags?: string[];
   notes?: string;
   aggregateNetworks?: string[]; // the IDs of networks merged into this one
   aggregateGatewayHardwareAddresses?: string[];
-  aggregateNetworkInterfacesMatching?: INetwork_UserOverridesType_NetworkInterfaceAggregateRule[];
+  aggregateNetworkInterfaces?: string[]; // network interface IDs: a network seen only through them is merged into this one
 }
 
 export interface INetwork {

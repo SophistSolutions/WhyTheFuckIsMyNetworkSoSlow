@@ -4,6 +4,7 @@
 #include "Stroika/Frameworks/StroikaPreComp.h"
 
 #include "Stroika/Foundation/Cache/TimedCache.h"
+#include "Stroika/Foundation/Characters/String2Int.h"
 #include "Stroika/Foundation/Common/GUID.h"
 #include "Stroika/Foundation/Common/KeyValuePair.h"
 #include "Stroika/Foundation/Containers/KeyedCollection.h"
@@ -41,6 +42,7 @@ using namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp;
 using namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices;
 
 using Stroika::Foundation::Common::GUID;
+using Stroika::Foundation::Time::DateTime;
 
 using WebServices::Model::Device;
 using WebServices::Model::DeviceCollection;
@@ -51,14 +53,72 @@ using WebServices::Model::NetworkInterface;
 using WebServices::Model::NetworkInterfaceCollection;
 
 using IntegratedModel::Private_::RolledUpNetworkInterfaces;
+using IntegratedModel::Private_::DBAccess::NetworkInterfaceAnchor;
+using IntegratedModel::Private_::DBAccess::NetworkInterfaceIdentity;
+
+namespace {
+    Mapping<GUID, NetworkInterfaceIdentity> GetAnchorIdentities_ (const Mapping<GUID, NetworkInterfaceAnchor>& anchors)
+    {
+        return anchors.Map<Mapping<GUID, NetworkInterfaceIdentity>> ([] (const KeyValuePair<GUID, NetworkInterfaceAnchor>& i) {
+            return KeyValuePair<GUID, NetworkInterfaceIdentity>{i.fKey, i.fValue.fIdentity};
+        });
+    }
+
+    // hardwareAddress, if its manufacturer assigned it: not all zeros, and the "locally administered" bit (0x02 of the first
+    // byte) clear - software sets that bit on an address it chooses (docker, a VM, Wi-Fi's random addresses), and may
+    // choose another next time
+    optional<String> GetBurnedInHardwareAddress_ (const optional<String>& hardwareAddress)
+    {
+        if (not hardwareAddress or hardwareAddress->size () < 2 or
+            hardwareAddress->All ([] (Character c) { return c == '0' or c == ':' or c == '-'; })) {
+            return nullopt;
+        }
+        if (HexString2Int (hardwareAddress->SubString (0, 2)) & 0x02) {
+            return nullopt;
+        }
+        return hardwareAddress;
+    }
+
+    NetworkInterfaceIdentity GetIdentity_ (const NetworkInterface& n)
+    {
+        return NetworkInterfaceIdentity{.fPlatformInterfaceID     = n.fInternalInterfaceID,
+                                        .fType                    = n.fType,
+                                        .fBurnedInHardwareAddress = GetBurnedInHardwareAddress_ (n.fHardwareAddress)};
+    }
+
+    /*
+     *  Documentation/Design.md's Matching rules for a network interface: nullopt if one seen with identity sighting is not
+     *  the rollup with identity rollup - another ID from its operating system, or a type or burned-in hardware address known
+     *  on both sides that differs; else how many attributes they share - of the rollups it matches, it goes in the one
+     *  sharing most.
+     */
+    optional<unsigned int> Match_ (const NetworkInterfaceIdentity& rollup, const NetworkInterfaceIdentity& sighting)
+    {
+        if (rollup.fPlatformInterfaceID != sighting.fPlatformInterfaceID or (rollup.fType and sighting.fType and *rollup.fType != *sighting.fType) or
+            (rollup.fBurnedInHardwareAddress and sighting.fBurnedInHardwareAddress and *rollup.fBurnedInHardwareAddress != *sighting.fBurnedInHardwareAddress)) {
+            return nullopt;
+        }
+        return 1u + static_cast<unsigned int> (rollup.fType and rollup.fType == sighting.fType) +
+               static_cast<unsigned int> (rollup.fBurnedInHardwareAddress and rollup.fBurnedInHardwareAddress == sighting.fBurnedInHardwareAddress);
+    }
+}
 
 /*
  ********************************************************************************
  ************** IntegratedModel::Private_::RolledUpNetworkInterfaces ************
  ********************************************************************************
  */
-RolledUpNetworkInterfaces::RolledUpNetworkInterfaces (const Iterable<Device>& devices, const Iterable<NetworkInterface>& nets2MergeIn)
+RolledUpNetworkInterfaces::RolledUpNetworkInterfaces (DBAccess::Mgr* dbAccessMgr, const Iterable<Device>& devices,
+                                                      const Iterable<NetworkInterface>&            nets2MergeIn,
+                                                      const Mapping<GUID, NetworkInterfaceAnchor>& anchors)
+    : fAnchors_{anchors}
+    , fIdentities_{GetAnchorIdentities_ (anchors)}
 {
+    // each interface's record is merged in whole, once or for each device naming it, so none can move out of its rollup
+    auto mergeIn = [&] (const optional<GUID>& forDeviceID, const NetworkInterface& ni) {
+        [[maybe_unused]] PassFailType_ r = MergeIn_ (dbAccessMgr, forDeviceID, ni);
+        Assert (r == PassFailType_::ePass);
+    };
     Set<GUID>                  netIDs2Add = nets2MergeIn.Map<Set<GUID>> ([] (const auto& i) { return i.fID; });
     Set<GUID>                  netsAdded;
     NetworkInterfaceCollection nets2MergeInCollected{nets2MergeIn};
@@ -68,7 +128,7 @@ RolledUpNetworkInterfaces::RolledUpNetworkInterfaces (const Iterable<Device>& de
                 // the database stores devices and interfaces separately, so a stored device can name an interface it has no record of
                 if (optional<NetworkInterface> ni = nets2MergeInCollected.Lookup (netInterfaceID)) {
                     netsAdded.Add (netInterfaceID);
-                    MergeIn_ (d.fID, *ni);
+                    mergeIn (d.fID, *ni);
                 }
                 else {
                     Logger::sThe.Log (Logger::eWarning, "Device {} names network interface {}, which the database has no record of: ignored"_f,
@@ -81,14 +141,9 @@ RolledUpNetworkInterfaces::RolledUpNetworkInterfaces (const Iterable<Device>& de
     DbgTrace ("orphaned interface cnt {}"_f, (netIDs2Add - netsAdded).size ()); // We (temporarily) store network interfaces not associated with any device - if they are not interesting.
                                                                                 // OR, could come from just bad data in database
     // Either way, just track them, and don't worry for now --LGP 2022-12-03
-    for (const auto& netInterfaceWithoutDevice : (netIDs2Add - netsAdded)) {
-        MergeIn_ (nullopt, Memory::ValueOf (nets2MergeInCollected.Lookup (netInterfaceWithoutDevice)));
+    for (const GUID& netInterfaceWithoutDevice : (netIDs2Add - netsAdded)) {
+        mergeIn (nullopt, Memory::ValueOf (nets2MergeInCollected.Lookup (netInterfaceWithoutDevice)));
     }
-}
-
-void RolledUpNetworkInterfaces::MergeIn_ (const optional<GUID>& forDeviceID, const Iterable<NetworkInterface>& netInterfaces2MergeIn)
-{
-    netInterfaces2MergeIn.Apply ([this, forDeviceID] (const NetworkInterface& n) { MergeIn_ (forDeviceID, n); });
 }
 
 nonvirtual Set<GUID> RolledUpNetworkInterfaces::GetConcreteIDsForRollup (const GUID& rollupID) const
@@ -139,7 +194,7 @@ RolledUpNetworkInterfaces RolledUpNetworkInterfaces::GetCached (DBAccess::Mgr* d
          *  DEADLOCK NOTE
          *      Since this can be called while rolling up DEVICES, its important that this code not call anything involving device rollup since
          *      that could trigger a deadlock.
-         * 
+         *
          *      Just calls discovery layer code, and database.
          */
         Debug::TraceContextBumper ctx{
@@ -153,10 +208,9 @@ RolledUpNetworkInterfaces RolledUpNetworkInterfaces::GetCached (DBAccess::Mgr* d
             if (lk.cref () == nullopt) {
                 // INITIALIZE first time from DB
                 dbAccessMgr->CheckDatabaseLoadCompleted ();
-                // @todo add more stuff here - empty preset rules from DB
-                // merge two tables - ID to fingerprint and user settings tables and store those in this rollup early
-                // maybe make CTOR for rolledupnetworks take in ital DB netwworks and rules, and have copyis CTOR taking orig networks and new rules?
-                RolledUpNetworkInterfaces rollup = RolledUpNetworkInterfaces{dbAccessMgr->GetRawDevices (), dbAccessMgr->GetRawNetworkInterfaces ()};
+                RolledUpNetworkInterfaces rollup =
+                    RolledUpNetworkInterfaces{dbAccessMgr, dbAccessMgr->GetRawDevices (), dbAccessMgr->GetRawNetworkInterfaces (),
+                                              dbAccessMgr->GetNetworkInterfaceAnchors ()};
                 // handle orphaned network interfaces
                 {
                     auto orphanedRawInterfaces =
@@ -179,24 +233,100 @@ RolledUpNetworkInterfaces RolledUpNetworkInterfaces::GetCached (DBAccess::Mgr* d
                 return *lk.cref ();
             }
         }();
-        // not sure we want to allow this? @todo consider throwing here or asserting out cuz nets rollup IDs would change after this
-        result.MergeIn_ (FromDiscovery::GetMyDeviceID (), FromDiscovery::GetNetworkInterfaces ());
+        result.MergeIn_ (dbAccessMgr, FromDiscovery::GetMyDeviceID (), FromDiscovery::GetNetworkInterfaces ());
         sRolledUpNetworksInterfaces_.store (result); // save here so we can update rollup networks instead of creating anew each time
         return result;
     });
 }
 
-void RolledUpNetworkInterfaces::MergeIn_ (const optional<GUID>& forDeviceID, const NetworkInterface& net2MergeIn)
+void RolledUpNetworkInterfaces::MergeIn_ (DBAccess::Mgr* dbAccessMgr, const optional<GUID>& forDeviceID, const Iterable<NetworkInterface>& netInterfaces2MergeIn)
 {
-    fRawNetworkInterfaces_ += net2MergeIn;
-    // @todo same FAIL logic we have in Network objects needed here
-    // friendly name - for example - of network interface can change while running, so must be able to invalidate and recompute this list
+    bool anyFailed = false;
+    for (const NetworkInterface& n : netInterfaces2MergeIn) {
+        if (MergeIn_ (dbAccessMgr, forDeviceID, n) == PassFailType_::eFail) {
+            anyFailed = true;
+        }
+    }
+    if (anyFailed) {
+        RecomputeAll_ (dbAccessMgr);
+    }
+}
 
-    NetworkInterface::FingerprintType netInterface2MergeInFingerprint = net2MergeIn.GenerateFingerprintFromProperties ();
-    auto rolledUpNetworkInterace = NetworkInterface::Rollup (fRolledUpNetworkInterfaces_.Lookup (netInterface2MergeInFingerprint), net2MergeIn);
-    fRolledUpNetworkInterfaces_.Add (rolledUpNetworkInterace);
-    fMapAggregatedNetInterfaceID2RollupID_.Add (net2MergeIn.fID, rolledUpNetworkInterace.fID);
-    if (forDeviceID) {
+auto RolledUpNetworkInterfaces::MergeIn_ (DBAccess::Mgr* dbAccessMgr, const optional<GUID>& forDeviceID, const NetworkInterface& net2MergeIn) -> PassFailType_
+{
+    // Discovery gives an interface one ID for the life of its process, and its record is replaced as its attributes change
+    fRawNetworkInterfaces_ += net2MergeIn;
+    // each fill merges this device's interfaces in again: an Association keeps each pair added
+    if (forDeviceID and not fAssociateAggregatedNetInterface2OwningDeviceID_.Lookup (net2MergeIn.fID).Contains (*forDeviceID)) {
         fAssociateAggregatedNetInterface2OwningDeviceID_.Add (net2MergeIn.fID, *forDeviceID);
     }
+    return RollIn_ (dbAccessMgr, net2MergeIn);
+}
+
+auto RolledUpNetworkInterfaces::RollIn_ (DBAccess::Mgr* dbAccessMgr, const NetworkInterface& net2MergeIn) -> PassFailType_
+{
+    RequireNotNull (dbAccessMgr);
+    NetworkInterfaceIdentity sighting = GetIdentity_ (net2MergeIn);
+    if (optional<GUID> formerRollupID = fMapAggregatedNetInterfaceID2RollupID_.Lookup (net2MergeIn.fID)) {
+        // still in the rollup it was in before - the common case - or a change of its attributes moved it: recompute all
+        if (not Match_ (fIdentities_.LookupValue (*formerRollupID), sighting)) {
+            return PassFailType_::eFail;
+        }
+        AddIn_ (*formerRollupID, net2MergeIn, sighting);
+        return PassFailType_::ePass;
+    }
+    optional<GUID> rollupID = FindRollup_ (sighting);
+    if (not rollupID) {
+        NetworkInterfaceAnchor anchor = dbAccessMgr->FindOrCreateNetworkInterfaceAnchor (sighting);
+        if (not fAnchors_.ContainsKey (anchor.fID)) {
+            fAnchors_.Add (anchor.fID, anchor);
+            fIdentities_.Add (anchor.fID, anchor.fIdentity);
+        }
+        rollupID = anchor.fID;
+    }
+    AddIn_ (*rollupID, net2MergeIn, sighting);
+    return PassFailType_::ePass;
+}
+
+optional<GUID> RolledUpNetworkInterfaces::FindRollup_ (const NetworkInterfaceIdentity& sighting) const
+{
+    optional<GUID> result;
+    unsigned int   bestScore{};
+    auto           createdAt = [this] (const GUID& rollupID) {
+        optional<NetworkInterfaceAnchor> a = fAnchors_.Lookup (rollupID);
+        return a ? a->fCreatedAt : DateTime::kMax;
+    };
+    for (const KeyValuePair<GUID, NetworkInterfaceIdentity>& i : fIdentities_) {
+        if (optional<unsigned int> score = Match_ (i.fValue, sighting)) {
+            if (not result or *score > bestScore or (*score == bestScore and createdAt (i.fKey) < createdAt (*result))) {
+                result    = i.fKey;
+                bestScore = *score;
+            }
+        }
+    }
+    return result;
+}
+
+void RolledUpNetworkInterfaces::AddIn_ (const GUID& rollupID, const NetworkInterface& net2MergeIn, const NetworkInterfaceIdentity& sighting)
+{
+    NetworkInterface rolledUpNetworkInterface = NetworkInterface::Rollup (fRolledUpNetworkInterfaces_.Lookup (rollupID), net2MergeIn);
+    rolledUpNetworkInterface.fID              = rollupID;
+    fRolledUpNetworkInterfaces_.Add (rolledUpNetworkInterface);
+    fMapAggregatedNetInterfaceID2RollupID_.Add (net2MergeIn.fID, rollupID);
+    NetworkInterfaceIdentity identity = fIdentities_.LookupValue (rollupID);
+    identity += sighting; // so a value one interface lacks is filled in from another
+    fIdentities_.Add (rollupID, identity);
+}
+
+void RolledUpNetworkInterfaces::RecomputeAll_ (DBAccess::Mgr* dbAccessMgr)
+{
+    Debug::TraceContextBumper ctx{"{}...RolledUpNetworkInterfaces::RecomputeAll_"};
+    RequireNotNull (dbAccessMgr);
+    fRolledUpNetworkInterfaces_.clear ();
+    fMapAggregatedNetInterfaceID2RollupID_.clear ();
+    fIdentities_ = GetAnchorIdentities_ (fAnchors_);
+    fRawNetworkInterfaces_.Apply ([this, dbAccessMgr] ([[maybe_unused]] const NetworkInterface& n) {
+        [[maybe_unused]] PassFailType_ r = RollIn_ (dbAccessMgr, n);
+        Assert (r == PassFailType_::ePass); // none is in a rollup yet, so none can have moved out of one
+    });
 }

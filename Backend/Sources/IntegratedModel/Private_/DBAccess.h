@@ -98,6 +98,33 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
     };
 
     /**
+     *  What identifies a network interface (Documentation/Design.md, "Matching"): the ID its operating system gives it, its
+     *  type, and its burned-in hardware address - not one software chose (docker's, a VM's, Wi-Fi's random one), which may
+     *  change. nullopt is unknown. An interface rollup's identity gathers those of the interfaces rolled into it.
+     */
+    struct NetworkInterfaceIdentity {
+        IO::Network::Interface::SystemIDType   fPlatformInterfaceID;
+        optional<IO::Network::Interface::Type> fType;
+        optional<String>                       fBurnedInHardwareAddress;
+
+        bool operator== (const NetworkInterfaceIdentity&) const = default;
+
+        /**
+         *  Adds what rhs knows and this does not
+         */
+        nonvirtual NetworkInterfaceIdentity& operator+= (const NetworkInterfaceIdentity& rhs);
+    };
+
+    /**
+     *  As NetworkAnchor, for a network interface rollup
+     */
+    struct NetworkInterfaceAnchor {
+        GUID                     fID;
+        NetworkInterfaceIdentity fIdentity;
+        DateTime                 fCreatedAt{DateTime::kMin};
+    };
+
+    /**
      *  Wrapper on Database access all goes in this DBAccess::Mgr_ module; All ORM/data mapping etc
      *  goes on inside this module. All data upgrade etc processes in this module. All DB IO in this module.
      *  WebServices::Model objects  (Devices etc) go in and out.
@@ -136,10 +163,19 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         nonvirtual NetworkAnchor FindOrCreateNetworkAnchor (const NetworkIdentity& identity);
 
     public:
+        /**
+         *  As FindOrCreateNetworkAnchor, for a network interface
+         */
+        nonvirtual NetworkInterfaceAnchor FindOrCreateNetworkInterfaceAnchor (const NetworkInterfaceIdentity& identity);
+
+    public:
         nonvirtual Mapping<GUID, DeviceAnchor> GetDeviceAnchors () const;
 
     public:
         nonvirtual Mapping<GUID, NetworkAnchor> GetNetworkAnchors () const;
+
+    public:
+        nonvirtual Mapping<GUID, NetworkInterfaceAnchor> GetNetworkInterfaceAnchors () const;
 
     public:
         nonvirtual Mapping<GUID, Device::UserOverridesType> GetDeviceUserSettings () const;
@@ -204,10 +240,12 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         Execution::Thread::Ptr                                                         fDatabaseSyncThread_{};
         Synchronized<Mapping<GUID, DeviceAnchor>>                                      fCachedDeviceAnchors_;
         Synchronized<Mapping<GUID, NetworkAnchor>>                                     fCachedNetworkAnchors_;
+        Synchronized<Mapping<GUID, NetworkInterfaceAnchor>>                            fCachedNetworkInterfaceAnchors_;
         Synchronized<Mapping<GUID, Device::UserOverridesType>>                         fCachedDeviceUserSettings_;
         Synchronized<Mapping<GUID, Network::UserOverridesType>>                        fCachedNetworkUserSettings_;
         Synchronized<Document::ObjectCollection::Ptr<DeviceAnchor>>                    fDeviceAnchorsTableConnection_;
         Synchronized<Document::ObjectCollection::Ptr<NetworkAnchor>>                   fNetworkAnchorsTableConnection_;
+        Synchronized<Document::ObjectCollection::Ptr<NetworkInterfaceAnchor>>          fNetworkInterfaceAnchorsTableConnection_;
         Synchronized<Document::ObjectCollection::Ptr<ExternalDeviceUserSettingsElt_>>  fDeviceUserSettingsTableConnection_;
         Synchronized<Document::ObjectCollection::Ptr<ExternalNetworkUserSettingsElt_>> fNetworkUserSettingsTableConnection_;
         Document::ObjectCollection::Ptr<Device>           fDeviceTableConnection_;  // only accessed from a background database thread

@@ -53,7 +53,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
 
     public:
         /**
-         * INVALIDATE IF 'UserSettings' change, which might cause different rollups (this includes fingerprint to guid map)
+         * INVALIDATE IF 'UserSettings' change, which might cause different rollups
          *
          *  \note   \em Thread-Safety   <a href="Thread-Safety.md#Internally-Synchronized-Thread-Safety">Internally-Synchronized-Thread-Safety</a>
          */
@@ -119,8 +119,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
         Network GetMergeTarget_ (const Network& rollup) const;
         Network GetRollupOrStarter_ (const GUID& mergeTargetID) const;
         bool    UserSettingsClaim_ (const Network& targetRollup, const Network& net2MergeIn) const;
-        // Is net2MergeIn seen through only the interface interfaceRule names?
-        bool SeenOnlyThrough_ (const Network& net2MergeIn, const Network::UserOverridesType::NetworkInterfaceAggregateRule& interfaceRule) const;
+        // Is net2MergeIn seen through some of these rolled up interfaces, and no others?
+        bool SeenOnlyThrough_ (const Network& net2MergeIn, const Set<GUID>& interfaceRollupIDs) const;
         void AddUpdateIn_ (const Network& addNet2MergeFromThisRollup, const Network& net2MergeIn, const DBAccess::NetworkIdentity& sighting);
         void AddNewIn_ (DBAccess::Mgr* dbAccessMgr, const Network& net2MergeIn, const DBAccess::NetworkIdentity& sighting);
         void RecomputeAll_ (DBAccess::Mgr* dbAccessMgr);

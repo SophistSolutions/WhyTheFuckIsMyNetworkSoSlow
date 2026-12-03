@@ -114,6 +114,11 @@ A snapshot belongs to an existing object when:
      - no gateway at all (Hyper-V, WSL, a docker bridge): the address range and interface together;
    - a device: a MAC; for a device with only randomized MACs, stable attributes instead - host name with type, OS and
      open ports, SSDP UDN (open).
+   - a network interface (decided 2026-12-02): the ID its operating system gives it - on Windows the adapter's GUID, on
+     Linux and macOS its name. By 1, a different type or a different burned-in MAC makes another interface; a MAC
+     software chose (docker's, a VM tap's, Wi-Fi's random one) and the interface's names may change. A MAC alone cannot
+     identify one: two interfaces can share it (a Hyper-V external switch takes its NIC's; VM taps swap theirs by start
+     order).
 3. **several objects qualify:** the one agreeing on the most attributes; on a tie, the oldest anchor (decided
    2026-12-01) - so a snapshot matching several equally (a hotspot seen with several carrier addresses, then with none)
    never makes a new object.
@@ -218,9 +223,9 @@ Two kinds of data, handled differently:
 | Snapshots carry no identity | Discovery gives each object a per-run ID before storing: devices sharing a MAC *or an IP* are one (`FindMatchingDevice_`), networks with the same gateway IPs and address ranges are one (`genProperNetworkIDAndSeen`) |
 | Stored by key, never overwritten | One stored record per Discovery ID, written every 30 s: networks and interfaces replaced (`AddOrUpdate`), devices merged (`Device::Merge`) |
 | Rollup recomputed from snapshots | Yes - `RolledUpDevices`, `RolledUpNetworks`, `RolledUpNetworkInterfaces` are rebuilt at each start from the stored records plus Discovery's current ones |
-| Identity is the attributes | Networks: yes, by the Matching rules (`Match_` in RolledUpNetworks.cpp), with Stroika 3.0d25's interface types; a network whose gateway MAC is not known yet waits up to 3 minutes for it. The API's `identifiedBy` names a network's strong attribute, and the UI marks one identified without its gateway MAC. Interfaces: a hash (`GenerateFingerprintFromProperties`) - an interface's ID is its hash |
-| IDs are anchors | Automatic anchors, in their own tables, apart from user settings: a device anchor holds the first device's MAC set, a network anchor the identity it was first seen with. Each starts an empty rollup, listed once something rolls into it. No aliases: two anchors' groups never become one |
-| User overrides | User settings - names, notes, tags, merges. A network merge names the merged networks' IDs (`aggregateNetworks`; each then names the network it was merged into), or attributes: gateway MACs, interfaces. No splits |
+| Identity is the attributes | Networks: yes, by the Matching rules (`Match_` in RolledUpNetworks.cpp), with Stroika 3.0d25's interface types; a network whose gateway MAC is not known yet waits up to 3 minutes for it. The API's `identifiedBy` names a network's strong attribute, and the UI marks one identified without its gateway MAC. Interfaces: yes, by the Matching rules (`Match_` in RolledUpNetworkInterfaces.cpp) |
+| IDs are anchors | Automatic anchors, in their own tables, apart from user settings: a device anchor holds the first device's MAC set, a network or interface anchor the identity it was first seen with. Each starts an empty rollup, listed once something rolls into it. No aliases: two anchors' groups never become one |
+| User overrides | User settings - names, notes, tags, merges. A network merge names the merged networks' IDs (`aggregateNetworks`; each then names the network it was merged into), gateway MACs, or the IDs of the interfaces it is seen through (`aggregateNetworkInterfaces`). No splits |
 | Aging | None: every run's records, and every anchor, are kept |
 | Measurements | Interface link speeds and "seen" ranges (one per way of seeing); no latency or DNS data |
 | Peers | None. Discovery searches for and listens to SSDP; WTF does not advertise itself |
@@ -276,7 +281,8 @@ included, waits for review not). Review rounds set the calendar more than the wo
 - Some automatic merges that are right today: a phone that changes its random MAC but keeps its IP during one run is one
   device today, because Discovery merges on the IP. It becomes two until the stable-attribute rule exists (Matching).
 - Merging networks by fingerprint through the API (`PATCH` of `/userOverrides/aggregateFingerprints`, in the API help's
-  curl examples): scripts using it break.
+  curl examples), or by an interface's fingerprint (`aggregateNetworkInterfacesMatching`, now `aggregateNetworkInterfaces`,
+  naming interface IDs): scripts using them break.
 
 **Kept:** every list, page, filter and sort; editing names, notes and tags; the device, network and interface details;
 "seen" per way of seeing; ports, OS, icons and SSDP data; the API's shapes, but for `idIsPersistent`.
