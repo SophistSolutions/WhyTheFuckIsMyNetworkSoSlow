@@ -229,8 +229,8 @@ Two kinds of data, handled differently:
 | Design | Today |
 |---|---|
 | Snapshots carry no identity | Discovery gives each object a per-run ID before storing: devices sharing a MAC are one, or an IP when one of them has no MAC (`FindMatchingDevice_`); networks with the same gateway IPs and address ranges are one (`genProperNetworkIDAndSeen`) |
-| Stored by key, never overwritten | One stored record per Discovery ID, written every 30 s: networks and interfaces replaced (`AddOrUpdate`), devices merged (`Device::Merge`). Beside them, snapshots as planned ("Step 2 in detail": `DeviceSnapshots`, `NetworkSnapshots`, `NetworkInterfaceSnapshots`, with the observer from `Instance`), not read yet |
-| Rollup recomputed from snapshots | Yes - `RolledUpDevices`, `RolledUpNetworks`, `RolledUpNetworkInterfaces` are rebuilt at each start from the stored records plus Discovery's current ones |
+| Stored by key, never overwritten | Snapshots as planned ("Step 2 in detail": `DeviceSnapshots`, `NetworkSnapshots`, `NetworkInterfaceSnapshots`, with the observer from `Instance`), written every 30 s. Also still one record per Discovery ID, read by nothing (commit 4 drops them) |
+| Rollup recomputed from snapshots | Yes - `RolledUpDevices`, `RolledUpNetworks`, `RolledUpNetworkInterfaces` are rebuilt at each start from the stored snapshots, and take in Discovery's objects as their current snapshots (`GetCurrentDeviceSnapshots`, ...) at each fill |
 | Identity is the attributes | Networks: yes, by the Matching rules (`Match_` in RolledUpNetworks.cpp), with Stroika 3.0d25's interface types; a network whose gateway MAC is not known yet waits up to 3 minutes for it. The API's `identifiedBy` names a network's strong attribute, and the UI marks one identified without its gateway MAC. Interfaces: yes, by the Matching rules (`Match_` in RolledUpNetworkInterfaces.cpp) |
 | IDs are anchors | Automatic anchors, in their own tables, apart from user settings: a device anchor holds the first device's MAC set, a network or interface anchor the identity it was first seen with. Each starts an empty rollup, listed once something rolls into it. No aliases: two anchors' groups never become one |
 | User overrides | User settings - names, notes, tags, merges. A network merge names the merged networks' IDs (`aggregateNetworks`; each then names the network it was merged into), gateway MACs, or the IDs of the interfaces it is seen through (`aggregateNetworkInterfaces`). No splits |
@@ -295,13 +295,15 @@ included, waits for review not). Review rounds set the calendar more than the wo
 **Kept:** every list, page, filter and sort; editing names, notes and tags; the device, network and interface details;
 "seen" per way of seeing; ports, OS, icons and SSDP data; the API's shapes, but for `idIsPersistent`.
 
-### Step 2 in detail (PROPOSED 2026-12-03)
+### Step 2 in detail (2026-12-03)
 
 **One row per Discovery object per run, updated in place; a new row only when what identifies the object changes**
 (decided 2026-12-03). Discovery assembles its objects as today - a device from what each discoverer finds, a network
 from its interfaces' bindings - so no discoverer changes. Every 30 s the database thread updates each object's row, as
 it updates today's record: its seen ranges, and its latest values. Only a change in its key - a new MAC, a new external
-address - starts a new row, and the old one ends there. How often an object was seen is not kept. (A row per
+address - starts a new row, and the old one ends there; not a key that only adds or loses what is not known (a gateway
+MAC that ARP gives a moment later, an external address a lookup failed to get, a MAC for a device found first by its IP).
+How often an object was seen is not kept. (A row per
 discoverer sighting is the design taken literally, but means rewriting every discoverer: not now.)
 
 **Keys** are what identifies an object; everything else is carried, taking the latest value - state, not identity
@@ -324,9 +326,10 @@ different MACs on one IP stay two (Lost, above: the phone with a new random MAC)
 as Discovery makes them today: so the network a device was on is never ambiguous.
 
 **A row's ID is a GUID made with it**, so to the rollup rows look like today's records, and its code stays; the UI's
-Aggregates links open a row until step 3 replaces them. A device row names the rows of the networks and interfaces
-current when it was written. A row is stored as today's record - a `Model.h` object - wrapped with its observer and run,
-so the API's types do not change.
+Aggregates links open a row until step 3 replaces them. The rollup takes in Discovery's objects as their current rows -
+with the rows' IDs, before the database thread stores them - so it is as current as today. A device row names the rows
+of the networks and interfaces current when it was written. A row is stored as today's record - a `Model.h` object -
+wrapped with its observer and run, so the API's types do not change.
 
 **Commits**, each working alone:
 1. Discovery: no device merge on a shared IP alone. Compare device counts before and after, on protagoras and medusa.

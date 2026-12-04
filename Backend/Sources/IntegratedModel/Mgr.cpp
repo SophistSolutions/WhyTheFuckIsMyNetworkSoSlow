@@ -85,8 +85,7 @@ namespace {
             Debug::TraceContextBumper ctx{"MyDBAccessRep_::_OneTimeStartupLoadDB"};
             Logger::sThe.Log (Logger::eInfo, "Opening database: '{}'"_f, BackendApp::Common::DB::pFileName ());
             inherited::_OneTimeStartupLoadDB ();
-            Logger::sThe.Log (Logger::eInfo, "Loaded {} network interface, {} network and {} device records, and {}, {} and {} snapshots, from database; this instance {}, this run {}"_f,
-                              GetRawNetworkInterfaces ().size (), GetRawNetworks ().size (), GetRawDevices ().size (),
+            Logger::sThe.Log (Logger::eInfo, "Loaded {} network interface, {} network and {} device snapshots from database; this instance {}, this run {}"_f,
                               GetNetworkInterfaceSnapshots ().size (), GetNetworkSnapshots ().size (), GetDeviceSnapshots ().size (),
                               GetInstanceID (), GetRunID ());
             fFinishedInitialDBLoad_ = true;
@@ -195,7 +194,8 @@ optional<IntegratedModel::Device> IntegratedModel::Mgr::GetDevice (const GUID& i
         }
     }
     else {
-        if ((result = sDBAccessMgr_->GetRawDevices ().Lookup (id)) != nullopt) {
+        if (optional<IntegratedModel::Private_::DBAccess::DeviceSnapshot> s = sDBAccessMgr_->GetDeviceSnapshots ().Lookup (id)) {
+            result                = *s;
             result->fIDPersistent = true;
             result->fAggregatedBy = devicesRollupCache.MapAggregatedID2ItsRollupID (id);
             if (ttl != nullptr) {
@@ -236,10 +236,11 @@ std::optional<GUID> IntegratedModel::Mgr::GetCorrespondingDynamicDeviceID (const
     }
     auto thisRolledUpDevice = RollupSummary_::RolledUpDevices::GetCached (sDBAccessMgr_.get ()).GetDevices ().Lookup (id);
     if (thisRolledUpDevice and thisRolledUpDevice->fAggregatesReversibly) {
-        // then find the dynamic device corresponding to this rollup, which will be (as of 2022-06-22) in the aggregates reversibly list
-        if (auto ff = thisRolledUpDevice->fAggregatesReversibly->First ([&] (const GUID& d) -> bool { return dynamicDevices.Contains (d); })) {
-            Assert (dynamicDevices.Contains (*ff));
-            return *ff;
+        // then the dynamic device whose current snapshot this rollup aggregates
+        for (const GUID& snapshotID : *thisRolledUpDevice->fAggregatesReversibly) {
+            if (optional<GUID> d = sDBAccessMgr_->GetDiscoveryDeviceID (snapshotID); d and dynamicDevices.Contains (*d)) {
+                return *d;
+            }
         }
         DbgTrace ("Info: GetCorrespondingDynamicDeviceID found rollup device with no corresponding dynamic device (can happen if its a "
                   "historical device not on network right now)"_f);
@@ -268,8 +269,8 @@ optional<IntegratedModel::Network> IntegratedModel::Mgr::GetNetwork (const GUID&
         }
     }
     else {
-        result = sDBAccessMgr_->GetRawNetworks ().Lookup (id);
-        if (result) {
+        if (optional<IntegratedModel::Private_::DBAccess::NetworkSnapshot> s = sDBAccessMgr_->GetNetworkSnapshots ().Lookup (id)) {
+            result                = *s;
             result->fIDPersistent = true;
             result->fAggregatedBy = networkRollupsCache.MapAggregatedID2ItsRollupID (id);
             if (ttl != nullptr) {
@@ -329,8 +330,8 @@ optional<IntegratedModel::NetworkInterface> IntegratedModel::Mgr::GetNetworkInte
         }
     }
     else {
-        result = sDBAccessMgr_->GetRawNetworkInterfaces ().Lookup (id);
-        if (result) {
+        if (optional<IntegratedModel::Private_::DBAccess::NetworkInterfaceSnapshot> s = sDBAccessMgr_->GetNetworkInterfaceSnapshots ().Lookup (id)) {
+            result                     = *s;
             result->fIDPersistent      = true;
             result->fAggregatedBy      = networkInterfacesCache.MapAggregatedID2ItsRollupID (id);
             result->fAttachedToDevices = networkInterfacesCache.GetAttachedToDeviceIDs (id);

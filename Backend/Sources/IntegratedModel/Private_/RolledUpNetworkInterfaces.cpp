@@ -138,13 +138,13 @@ RolledUpNetworkInterfaces::RolledUpNetworkInterfaces (DBAccess::Mgr* dbAccessMgr
     for (const Device& d : devices) {
         if (d.fAttachedNetworkInterfaces) {
             d.fAttachedNetworkInterfaces->Apply ([&] (const GUID& netInterfaceID) {
-                // the database stores devices and interfaces separately, so a stored device can name an interface it has no record of
+                // the database stores devices and interfaces separately, so a stored device can name an interface it has no snapshot of
                 if (optional<NetworkInterface> ni = nets2MergeInCollected.Lookup (netInterfaceID)) {
                     netsAdded.Add (netInterfaceID);
                     mergeIn (d.fID, *ni);
                 }
                 else {
-                    Logger::sThe.Log (Logger::eWarning, "Device {} names network interface {}, which the database has no record of: ignored"_f,
+                    Logger::sThe.Log (Logger::eWarning, "Device {} names network interface {}, which the database has no snapshot of: ignored"_f,
                                       d.fID, netInterfaceID);
                 }
             });
@@ -221,9 +221,9 @@ RolledUpNetworkInterfaces RolledUpNetworkInterfaces::GetCached (DBAccess::Mgr* d
             if (lk.cref () == nullopt) {
                 // INITIALIZE first time from DB
                 dbAccessMgr->CheckDatabaseLoadCompleted ();
-                RolledUpNetworkInterfaces rollup =
-                    RolledUpNetworkInterfaces{dbAccessMgr, dbAccessMgr->GetRawDevices (), dbAccessMgr->GetRawNetworkInterfaces (),
-                                              dbAccessMgr->GetNetworkInterfaceAnchors ()};
+                RolledUpNetworkInterfaces rollup = RolledUpNetworkInterfaces{
+                    dbAccessMgr, DBAccess::GetSnapshotObjects (dbAccessMgr->GetDeviceSnapshots ()),
+                    DBAccess::GetSnapshotObjects (dbAccessMgr->GetNetworkInterfaceSnapshots ()), dbAccessMgr->GetNetworkInterfaceAnchors ()};
                 // handle orphaned network interfaces
                 {
                     auto orphanedRawInterfaces =
@@ -246,7 +246,9 @@ RolledUpNetworkInterfaces RolledUpNetworkInterfaces::GetCached (DBAccess::Mgr* d
                 return *lk.cref ();
             }
         }();
-        result.MergeIn_ (dbAccessMgr, FromDiscovery::GetMyDeviceID (), FromDiscovery::GetNetworkInterfaces ());
+        optional<GUID> myDeviceID = FromDiscovery::GetMyDeviceID ();
+        result.MergeIn_ (dbAccessMgr, myDeviceID ? dbAccessMgr->GetCurrentDeviceSnapshotID (*myDeviceID) : nullopt,
+                         dbAccessMgr->GetCurrentNetworkInterfaceSnapshots ());
         sRolledUpNetworksInterfaces_.store (result); // save here so we can update rollup networks instead of creating anew each time
         return result;
     });
@@ -267,7 +269,7 @@ void RolledUpNetworkInterfaces::MergeIn_ (DBAccess::Mgr* dbAccessMgr, const opti
 
 auto RolledUpNetworkInterfaces::MergeIn_ (DBAccess::Mgr* dbAccessMgr, const optional<GUID>& forDeviceID, const NetworkInterface& net2MergeIn) -> PassFailType_
 {
-    // Discovery gives an interface one ID for the life of its process, and its record is replaced as its attributes change
+    // a snapshot keeps its ID while its key stays the same, and is replaced as its other values change
     fRawNetworkInterfaces_ += net2MergeIn;
     // each fill merges this device's interfaces in again: an Association keeps each pair added
     if (forDeviceID and not fAssociateAggregatedNetInterface2OwningDeviceID_.Lookup (net2MergeIn.fID).Contains (*forDeviceID)) {

@@ -143,6 +143,12 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
     using NetworkInterfaceSnapshot = Snapshot<NetworkInterface>;
 
     /**
+     *  The objects these snapshots hold, without their observer and run - as the rollups read them
+     */
+    template <typename OBJECT>
+    Sequence<OBJECT> GetSnapshotObjects (const Mapping<GUID, Snapshot<OBJECT>>& snapshots);
+
+    /**
      *  Wrapper on Database access all goes in this DBAccess::Mgr_ module; All ORM/data mapping etc
      *  goes on inside this module. All data upgrade etc processes in this module. All DB IO in this module.
      *  WebServices::Model objects  (Devices etc) go in and out.
@@ -215,15 +221,6 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         nonvirtual bool SetNetworkUserSettings (const GUID& id, const std::optional<Network::UserOverridesType>& settings);
 
     public:
-        nonvirtual NetworkInterfaceCollection GetRawNetworkInterfaces () const;
-
-    public:
-        nonvirtual NetworkCollection GetRawNetworks () const;
-
-    public:
-        nonvirtual DeviceCollection GetRawDevices () const;
-
-    public:
         /**
          *  This WTF instance's ID - the observer in its snapshots: made with its database, and kept in it
          */
@@ -255,6 +252,38 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
 
     public:
         /**
+         *  Discovery's network interfaces now, each as its current snapshot - with that snapshot's ID, and Discovery's latest
+         *  values. A change of key starts a new snapshot here, so the database thread, which stores the current snapshots
+         *  every 30 s, may not have stored one yet.
+         */
+        nonvirtual Sequence<NetworkInterface> GetCurrentNetworkInterfaceSnapshots ();
+
+    public:
+        /**
+         *  As GetCurrentNetworkInterfaceSnapshots, for networks: each names the current snapshots of its interfaces
+         */
+        nonvirtual Sequence<Network> GetCurrentNetworkSnapshots ();
+
+    public:
+        /**
+         *  As GetCurrentNetworkInterfaceSnapshots, for devices: each names the current snapshots of its networks and interfaces
+         */
+        nonvirtual Sequence<Device> GetCurrentDeviceSnapshots ();
+
+    public:
+        /**
+         *  The ID of the current snapshot of the device Discovery has with this ID - nullopt if it has none yet
+         */
+        nonvirtual optional<GUID> GetCurrentDeviceSnapshotID (const GUID& discoveryDeviceID) const;
+
+    public:
+        /**
+         *  The ID Discovery has for the device whose current snapshot this is - nullopt for any other snapshot
+         */
+        nonvirtual optional<GUID> GetDiscoveryDeviceID (const GUID& deviceSnapshotID) const;
+
+    public:
+        /**
          *  Throw if dbload/setup not yet completed.
          */
         virtual void CheckDatabaseLoadCompleted () = 0;
@@ -282,6 +311,83 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
             GUID     fID;
             DateTime fCreatedAt{DateTime::kMin};
         };
+
+    private:
+        /*
+         *  What identifies each kind of object - its key (Documentation/Design.md, "Step 2 in detail"): a change of key starts a
+         *  new snapshot, but for one that only adds or loses what is not known (CombinedWith) - a gateway's hardware address
+         *  ARP gives a moment later, an external address a lookup failed to get. The rest of an object is carried in its
+         *  snapshot, taking the latest value.
+         */
+        struct NetworkInterfaceKey_ {
+            IO::Network::Interface::SystemIDType fPlatformInterfaceID;
+            optional<NetworkInterface::Type>     fType;
+            optional<String>                     fHardwareAddress;
+            String                               fFriendlyName;
+            optional<String>                     fDescription;
+
+            explicit NetworkInterfaceKey_ (const NetworkInterface& n);
+
+            bool                           operator== (const NetworkInterfaceKey_&) const = default;
+            optional<NetworkInterfaceKey_> CombinedWith (const NetworkInterfaceKey_& later) const; ///< as NetworkKey_'s
+        };
+        struct NetworkKey_ {
+            Set<CIDR>                      fAddressRanges;
+            Set<InternetAddress>           fGateways;
+            Set<String>                    fGatewayHardwareAddresses;
+            optional<Set<InternetAddress>> fExternalAddresses;
+            Set<GUID>                      fInterfaces; ///< by Discovery's IDs, which last as long as the run
+
+            explicit NetworkKey_ (const Network& n);
+
+            bool operator== (const NetworkKey_&) const = default;
+            /**
+             *  The key of one snapshot seen with this key, then later: what either knows - nullopt unless each field is the
+             *  same in both, or not known in one
+             */
+            optional<NetworkKey_> CombinedWith (const NetworkKey_& later) const;
+        };
+        struct DeviceKey_ {
+            Set<String>          fHardwareAddresses;
+            Set<InternetAddress> fInternetAddresses; ///< for a device with no hardware address; else empty
+
+            explicit DeviceKey_ (const Device& d);
+
+            bool                 operator== (const DeviceKey_&) const = default;
+            optional<DeviceKey_> CombinedWith (const DeviceKey_& later) const; ///< the same, or one with no hardware address learning some
+        };
+
+    private:
+        // the snapshot one of Discovery's objects is in now
+        template <typename KEY>
+        struct CurrentSnapshot_ {
+            KEY      fKey;
+            GUID     fID;
+            DateTime fStartedAt; ///< DateTime::kMin for the object's first snapshot in the run: its seen ranges are not cut
+        };
+
+    private:
+        // by Discovery's ID, the snapshot each of its objects is in now
+        struct CurrentSnapshots_ {
+            Mapping<GUID, CurrentSnapshot_<NetworkInterfaceKey_>> fNetworkInterfaces;
+            Mapping<GUID, CurrentSnapshot_<NetworkKey_>>          fNetworks;
+            Mapping<GUID, CurrentSnapshot_<DeviceKey_>>           fDevices;
+        };
+
+    private:
+        // Discovery's objects now, as their current snapshots: networks name interfaces, and devices both, so asking for one
+        // kind makes those before it current too, under the same lock
+        enum class SnapshotKind_ {
+            eNetworkInterfaces,
+            eNetworks,
+            eDevices
+        };
+        struct CurrentSnapshotObjects_ {
+            Sequence<NetworkInterface> fNetworkInterfaces;
+            Sequence<Network>          fNetworks;
+            Sequence<Device>           fDevices;
+        };
+        nonvirtual CurrentSnapshotObjects_ GetCurrentSnapshots_ (SnapshotKind_ upTo);
 
     private:
         /*
@@ -317,6 +423,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         Synchronized<Mapping<GUID, DeviceSnapshot>>               fDBDeviceSnapshots_;           // mirror database contents in RAM
         Synchronized<Mapping<GUID, NetworkSnapshot>>              fDBNetworkSnapshots_;          // ''
         Synchronized<Mapping<GUID, NetworkInterfaceSnapshot>>     fDBNetworkInterfaceSnapshots_; // ''
+        Synchronized<CurrentSnapshots_>                           fCurrentSnapshots_;
 
     protected:
         void _StartBackgroundThread ();

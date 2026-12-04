@@ -22,8 +22,6 @@
 #include "../../Discovery/NetworkInterfaces.h"
 #include "../../Discovery/Networks.h"
 
-#include "FromDiscovery.h"
-
 #include "RolledUpDevices.h"
 
 using namespace std;
@@ -159,7 +157,7 @@ RolledUpDevices RolledUpDevices::GetCached (DBAccess::Mgr* dbAccessMgr, Time::Du
                 // merge two tables - ID to fingerprint and user settings tables and store those in this rollup early
                 // maybe make CTOR for rolledupnetworks take in ital DB netwworks and rules, and have copyis CTOR taking orig networks and new rules?
                 RolledUpDevices initialDBDevices{dbAccessMgr,
-                                                 dbAccessMgr->GetRawDevices (),
+                                                 DBAccess::GetSnapshotObjects (dbAccessMgr->GetDeviceSnapshots ()),
                                                  dbAccessMgr->GetDeviceAnchors (),
                                                  dbAccessMgr->GetDeviceUserSettings (),
                                                  rolledUpNetworks,
@@ -181,7 +179,7 @@ RolledUpDevices RolledUpDevices::GetCached (DBAccess::Mgr* dbAccessMgr, Time::Du
             result.fUserSettingsGeneration_ = userSettingsGeneration;
         }
         // not sure we want to allow this? @todo consider throwing here or asserting out cuz nets rollup IDs would change after this
-        result.MergeIn (dbAccessMgr, IntegratedModel::Private_::FromDiscovery::GetDevices ());
+        result.MergeIn (dbAccessMgr, dbAccessMgr->GetCurrentDeviceSnapshots ());
         // save here so we can update rollup networks instead of creating anew each time; after an InvalidateCache while this ran,
         // its fUserSettingsGeneration_ is behind, so the next fill applies the new user settings
         sRolledUpDevicesSoFar_.store (result);

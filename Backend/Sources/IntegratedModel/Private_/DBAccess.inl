@@ -13,6 +13,12 @@
 
 namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DBAccess {
 
+    template <typename OBJECT>
+    Sequence<OBJECT> GetSnapshotObjects (const Mapping<GUID, Snapshot<OBJECT>>& snapshots)
+    {
+        return snapshots.MappedValues ().template Map<Sequence<OBJECT>> ([] (const Snapshot<OBJECT>& s) -> OBJECT { return s; });
+    }
+
     /*
      ********************************************************************************
      ****************** IntegratedModel::Private_::DBAccess::Mgr ********************
@@ -50,18 +56,6 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         Debug::TimingTrace ttrc{L"IntegratedModel...LookupNetworkUserSettings ()", 1ms};
         return fCachedNetworkUserSettings_.cget ().cref ().Lookup (guid);
     }
-    inline NetworkInterfaceCollection Mgr::GetRawNetworkInterfaces () const
-    {
-        return fDBNetworkInterfaces_;
-    }
-    inline NetworkCollection Mgr::GetRawNetworks () const
-    {
-        return fDBNetworks_;
-    }
-    inline DeviceCollection Mgr::GetRawDevices () const
-    {
-        return fDBDevices_;
-    }
     inline GUID Mgr::GetInstanceID () const
     {
         return fInstance_.fID;
@@ -81,6 +75,18 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
     inline Mapping<GUID, DeviceSnapshot> Mgr::GetDeviceSnapshots () const
     {
         return fDBDeviceSnapshots_;
+    }
+    inline Sequence<NetworkInterface> Mgr::GetCurrentNetworkInterfaceSnapshots ()
+    {
+        return GetCurrentSnapshots_ (SnapshotKind_::eNetworkInterfaces).fNetworkInterfaces;
+    }
+    inline Sequence<Network> Mgr::GetCurrentNetworkSnapshots ()
+    {
+        return GetCurrentSnapshots_ (SnapshotKind_::eNetworks).fNetworks;
+    }
+    inline Sequence<Device> Mgr::GetCurrentDeviceSnapshots ()
+    {
+        return GetCurrentSnapshots_ (SnapshotKind_::eDevices).fDevices;
     }
 
 }

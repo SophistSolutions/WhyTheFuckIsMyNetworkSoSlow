@@ -359,76 +359,119 @@ bool Mgr::SetNetworkUserSettings (const GUID& id, const std::optional<Network::U
 }
 
 namespace {
-    /*
-     *  What identifies each kind of object - its key (Documentation/Design.md, "Step 2 in detail"): a change of key starts a
-     *  new snapshot. The rest of an object is carried in its snapshot, taking the latest value.
-     */
-    struct NetworkInterfaceKey_ {
-        IO::Network::Interface::SystemIDType fPlatformInterfaceID;
-        optional<NetworkInterface::Type>     fType;
-        optional<String>                     fHardwareAddress;
-        String                               fFriendlyName;
-        optional<String>                     fDescription;
-
-        bool operator== (const NetworkInterfaceKey_&) const = default;
-    };
-    NetworkInterfaceKey_ GetKey_ (const NetworkInterface& n)
+    // a key's field not known: an empty value
+    template <typename T>
+    bool Unknown_ (const T& v)
     {
-        return NetworkInterfaceKey_{n.fInternalInterfaceID, n.fType, n.fHardwareAddress, n.fFriendlyName, n.fDescription};
+        if constexpr (requires (const T& x) { x.has_value (); }) {
+            return not v.has_value () or Unknown_ (*v);
+        }
+        else if constexpr (requires (const T& x) { x.empty (); }) {
+            return v.empty ();
+        }
+        else {
+            return false;
+        }
     }
-    struct NetworkKey_ {
-        Set<CIDR>                      fAddressRanges;
-        Set<InternetAddress>           fGateways;
-        Set<String>                    fGatewayHardwareAddresses;
-        optional<Set<InternetAddress>> fExternalAddresses;
-        Set<GUID>                      fInterfaces; ///< by Discovery's IDs, which last as long as the run
-
-        bool operator== (const NetworkKey_&) const = default;
-    };
-    NetworkKey_ GetKey_ (const Network& n)
+    // a field of one snapshot's key, seen as *v, then as later: false if both are known and differ; else *v is what is known
+    template <typename T>
+    bool CombineInto_ (T* v, const T& later)
     {
-        return NetworkKey_{n.fNetworkAddresses, n.fGateways, n.fGatewayHardwareAddresses, n.fExternalAddresses, n.fAttachedInterfaces};
+        if (*v == later or Unknown_ (later)) {
+            return true;
+        }
+        if (Unknown_ (*v)) {
+            *v = later;
+            return true;
+        }
+        return false;
     }
-    struct DeviceKey_ {
-        Set<String>          fHardwareAddresses;
-        Set<InternetAddress> fInternetAddresses; ///< for a device with no hardware address; else empty
+}
 
-        bool operator== (const DeviceKey_&) const = default;
-    };
-    DeviceKey_ GetKey_ (const Device& d)
-    {
-        Set<String> hardwareAddresses = d.GetHardwareAddresses ();
-        return DeviceKey_{hardwareAddresses, hardwareAddresses.empty () ? d.GetInternetAddresses () : Set<InternetAddress>{}};
+Mgr::NetworkInterfaceKey_::NetworkInterfaceKey_ (const NetworkInterface& n)
+    : fPlatformInterfaceID{n.fInternalInterfaceID}
+    , fType{n.fType}
+    , fHardwareAddress{n.fHardwareAddress}
+    , fFriendlyName{n.fFriendlyName}
+    , fDescription{n.fDescription}
+{
+}
+
+auto Mgr::NetworkInterfaceKey_::CombinedWith (const NetworkInterfaceKey_& later) const -> optional<NetworkInterfaceKey_>
+{
+    NetworkInterfaceKey_ r = *this;
+    if (CombineInto_ (&r.fPlatformInterfaceID, later.fPlatformInterfaceID) and CombineInto_ (&r.fType, later.fType) and
+        CombineInto_ (&r.fHardwareAddress, later.fHardwareAddress) and CombineInto_ (&r.fFriendlyName, later.fFriendlyName) and
+        CombineInto_ (&r.fDescription, later.fDescription)) {
+        return r;
     }
+    return nullopt;
+}
 
-    // the snapshot one of Discovery's objects is in now
-    template <typename KEY>
-    struct CurrentSnapshot_ {
-        KEY      fKey;
-        GUID     fID;
-        DateTime fStartedAt; ///< DateTime::kMin for the object's first snapshot in the run: its seen ranges are not cut
-    };
+Mgr::NetworkKey_::NetworkKey_ (const Network& n)
+    : fAddressRanges{n.fNetworkAddresses}
+    , fGateways{n.fGateways}
+    , fGatewayHardwareAddresses{n.fGatewayHardwareAddresses}
+    , fExternalAddresses{n.fExternalAddresses}
+    , fInterfaces{n.fAttachedInterfaces}
+{
+}
 
-    // the snapshot of the object Discovery has with this ID, seen now with key: its current one while its key stays the same,
-    // else a new one, started now
-    template <typename KEY>
-    CurrentSnapshot_<KEY> UpdateCurrentSnapshot_ (Mapping<GUID, CurrentSnapshot_<KEY>>* current, const GUID& discoveryID, const KEY& key)
+auto Mgr::NetworkKey_::CombinedWith (const NetworkKey_& later) const -> optional<NetworkKey_>
+{
+    NetworkKey_ r = *this;
+    if (CombineInto_ (&r.fAddressRanges, later.fAddressRanges) and CombineInto_ (&r.fGateways, later.fGateways) and
+        CombineInto_ (&r.fGatewayHardwareAddresses, later.fGatewayHardwareAddresses) and
+        CombineInto_ (&r.fExternalAddresses, later.fExternalAddresses) and CombineInto_ (&r.fInterfaces, later.fInterfaces)) {
+        return r;
+    }
+    return nullopt;
+}
+
+Mgr::DeviceKey_::DeviceKey_ (const Device& d)
+    : fHardwareAddresses{d.GetHardwareAddresses ()}
+{
+    if (fHardwareAddresses.empty ()) {
+        fInternetAddresses = d.GetInternetAddresses ();
+    }
+}
+
+auto Mgr::DeviceKey_::CombinedWith (const DeviceKey_& later) const -> optional<DeviceKey_>
+{
+    // a device known only by its IPs that Discovery joined with one sharing an IP, which knew its hardware address
+    if (*this == later or (fHardwareAddresses.empty () and not later.fHardwareAddresses.empty ())) {
+        return later;
+    }
+    return nullopt;
+}
+
+namespace {
+    // the snapshot of the object Discovery has with this ID, seen now with key: its current one while the keys combine (the
+    // same, but for what one of them does not know), else a new one, started now
+    template <typename CURRENT_SNAPSHOT, typename KEY>
+    CURRENT_SNAPSHOT UpdateCurrentSnapshot_ (Mapping<GUID, CURRENT_SNAPSHOT>* current, const GUID& discoveryID, const KEY& key)
     {
-        optional<CurrentSnapshot_<KEY>> c = current->Lookup (discoveryID);
-        if (not c or c->fKey != key) {
-            c = CurrentSnapshot_<KEY>{.fKey = key, .fID = GUID::GenerateNew (), .fStartedAt = c ? DateTime::Now () : DateTime::kMin};
+        optional<CURRENT_SNAPSHOT> c = current->Lookup (discoveryID);
+        if (optional<KEY> combined = c ? c->fKey.CombinedWith (key) : nullopt) {
+            if (c->fKey != *combined) {
+                c->fKey = *combined;
+                current->Add (discoveryID, *c);
+            }
+        }
+        else {
+            c = CURRENT_SNAPSHOT{.fKey = key, .fID = GUID::GenerateNew (), .fStartedAt = c ? DateTime::Now () : DateTime::kMin};
             current->Add (discoveryID, *c);
         }
         return *c;
     }
 
     // the IDs of Discovery's objects, as the IDs of their current snapshots - one with none yet left out
-    template <typename KEY>
-    Set<GUID> MapToSnapshotIDs_ (const Set<GUID>& discoveryIDs, const Mapping<GUID, CurrentSnapshot_<KEY>>& current)
+    template <typename CURRENT_SNAPSHOT>
+    Set<GUID> MapToSnapshotIDs_ (const Set<GUID>& discoveryIDs, const Mapping<GUID, CURRENT_SNAPSHOT>& current)
     {
         Set<GUID> result;
         for (const GUID& i : discoveryIDs) {
-            if (optional<CurrentSnapshot_<KEY>> c = current.Lookup (i)) {
+            if (optional<CURRENT_SNAPSHOT> c = current.Lookup (i)) {
                 result += c->fID;
             }
         }
@@ -445,6 +488,71 @@ namespace {
     }
 }
 
+auto Mgr::GetCurrentSnapshots_ (SnapshotKind_ upTo) -> CurrentSnapshotObjects_
+{
+    CurrentSnapshotObjects_ result;
+    // Discovery is read under the lock, so callers' views of it are applied in the order they were taken: a key changing
+    // back and forth would start a snapshot each time
+    auto current = fCurrentSnapshots_.rwget ();
+    for (NetworkInterface ni : FromDiscovery::GetNetworkInterfaces ()) {
+        ni.fID = UpdateCurrentSnapshot_ (&current.rwref ().fNetworkInterfaces, ni.fID, NetworkInterfaceKey_{ni}).fID;
+        result.fNetworkInterfaces += ni;
+    }
+    if (upTo == SnapshotKind_::eNetworkInterfaces) {
+        return result;
+    }
+    for (Network n : FromDiscovery::GetNetworks ()) {
+        CurrentSnapshot_<NetworkKey_> c = UpdateCurrentSnapshot_ (&current.rwref ().fNetworks, n.fID, NetworkKey_{n});
+        n.fID                           = c.fID;
+        n.fAttachedInterfaces           = MapToSnapshotIDs_ (n.fAttachedInterfaces, current.cref ().fNetworkInterfaces);
+        if (optional<Range<DateTime>> seen = SeenSince_ (n.fSeen, c.fStartedAt)) {
+            n.fSeen = *seen;
+        }
+        result.fNetworks += n;
+    }
+    if (upTo == SnapshotKind_::eNetworks) {
+        return result;
+    }
+    for (Device d : FromDiscovery::GetDevices ()) {
+        CurrentSnapshot_<DeviceKey_>         c = UpdateCurrentSnapshot_ (&current.rwref ().fDevices, d.fID, DeviceKey_{d});
+        Mapping<GUID, NetworkAttachmentInfo> attachedNetworks;
+        for (const KeyValuePair<GUID, NetworkAttachmentInfo>& i : d.fAttachedNetworks) {
+            if (optional<CurrentSnapshot_<NetworkKey_>> network = current.cref ().fNetworks.Lookup (i.fKey)) {
+                attachedNetworks.Add (network->fID, i.fValue);
+            }
+        }
+        d.fID               = c.fID;
+        d.fAttachedNetworks = attachedNetworks;
+        if (d.fAttachedNetworkInterfaces) {
+            d.fAttachedNetworkInterfaces = MapToSnapshotIDs_ (*d.fAttachedNetworkInterfaces, current.cref ().fNetworkInterfaces);
+        }
+        d.fSeen.fARP       = SeenSince_ (d.fSeen.fARP, c.fStartedAt);
+        d.fSeen.fCollector = SeenSince_ (d.fSeen.fCollector, c.fStartedAt);
+        d.fSeen.fICMP      = SeenSince_ (d.fSeen.fICMP, c.fStartedAt);
+        d.fSeen.fTCP       = SeenSince_ (d.fSeen.fTCP, c.fStartedAt);
+        d.fSeen.fUDP       = SeenSince_ (d.fSeen.fUDP, c.fStartedAt);
+        result.fDevices += d;
+    }
+    return result;
+}
+
+optional<GUID> Mgr::GetCurrentDeviceSnapshotID (const GUID& discoveryDeviceID) const
+{
+    if (optional<CurrentSnapshot_<DeviceKey_>> c = fCurrentSnapshots_.cget ().cref ().fDevices.Lookup (discoveryDeviceID)) {
+        return c->fID;
+    }
+    return nullopt;
+}
+
+optional<GUID> Mgr::GetDiscoveryDeviceID (const GUID& deviceSnapshotID) const
+{
+    if (optional<KeyValuePair<GUID, CurrentSnapshot_<DeviceKey_>>> i = fCurrentSnapshots_.cget ().cref ().fDevices.First (
+            [&] (const KeyValuePair<GUID, CurrentSnapshot_<DeviceKey_>>& c) { return c.fValue.fID == deviceSnapshotID; })) {
+        return i->fKey;
+    }
+    return nullopt;
+}
+
 void Mgr::_StartBackgroundThread ()
 {
     Require (fDatabaseSyncThread_ == nullptr);
@@ -455,10 +563,6 @@ void Mgr::BackgroundDatabaseThread_ ()
 {
     Debug::TraceContextBumper ctx{"BackgroundDatabaseThread_ loop"};
     _OneTimeStartupLoadDB (); // if this fails we fail (has internal retry where appropriate)
-    // by Discovery's ID, the snapshot each of its objects is in now
-    Mapping<GUID, CurrentSnapshot_<NetworkInterfaceKey_>> currentNetworkInterfaceSnapshots;
-    Mapping<GUID, CurrentSnapshot_<NetworkKey_>>          currentNetworkSnapshots;
-    Mapping<GUID, CurrentSnapshot_<DeviceKey_>>           currentDeviceSnapshots;
     while (true) {
         try {
             // periodically write the latest discovered data to the database
@@ -505,43 +609,20 @@ void Mgr::BackgroundDatabaseThread_ ()
                 fDBDevices_.rwget ()->Add (rec2Update);
             });
 
-            // and each object into its current snapshot, beside the records above (Documentation/Design.md, "Step 2 in detail")
-            discoveredNetworkInterfaces.Apply ([&] (const Model::NetworkInterface& ni) {
-                CurrentSnapshot_<NetworkInterfaceKey_> current = UpdateCurrentSnapshot_ (&currentNetworkInterfaceSnapshots, ni.fID, GetKey_ (ni));
+            // and the current snapshots, beside the records above (Documentation/Design.md, "Step 2 in detail")
+            CurrentSnapshotObjects_ current = GetCurrentSnapshots_ (SnapshotKind_::eDevices);
+            current.fNetworkInterfaces.Apply ([&] (const Model::NetworkInterface& ni) {
                 NetworkInterfaceSnapshot s{ni, fInstance_.fID, fRunID_};
-                s.fID = current.fID;
                 fNetworkInterfaceSnapshotTableConnection_.AddOrUpdate (s);
                 fDBNetworkInterfaceSnapshots_.rwget ()->Add (s.fID, s);
             });
-            discoveredNetworks.Apply ([&] (const Model::Network& n) {
-                CurrentSnapshot_<NetworkKey_> current = UpdateCurrentSnapshot_ (&currentNetworkSnapshots, n.fID, GetKey_ (n));
-                NetworkSnapshot               s{n, fInstance_.fID, fRunID_};
-                s.fID                 = current.fID;
-                s.fAttachedInterfaces = MapToSnapshotIDs_ (n.fAttachedInterfaces, currentNetworkInterfaceSnapshots);
-                if (optional<Range<DateTime>> seen = SeenSince_ (n.fSeen, current.fStartedAt)) {
-                    s.fSeen = *seen;
-                }
+            current.fNetworks.Apply ([&] (const Model::Network& n) {
+                NetworkSnapshot s{n, fInstance_.fID, fRunID_};
                 fNetworkSnapshotTableConnection_.AddOrUpdate (s);
                 fDBNetworkSnapshots_.rwget ()->Add (s.fID, s);
             });
-            discoveredDevices.Apply ([&] (const Model::Device& d) {
-                CurrentSnapshot_<DeviceKey_> current = UpdateCurrentSnapshot_ (&currentDeviceSnapshots, d.fID, GetKey_ (d));
-                DeviceSnapshot               s{d, fInstance_.fID, fRunID_};
-                s.fID = current.fID;
-                s.fAttachedNetworks.clear ();
-                for (const KeyValuePair<GUID, NetworkAttachmentInfo>& i : d.fAttachedNetworks) {
-                    if (optional<CurrentSnapshot_<NetworkKey_>> network = currentNetworkSnapshots.Lookup (i.fKey)) {
-                        s.fAttachedNetworks.Add (network->fID, i.fValue);
-                    }
-                }
-                if (d.fAttachedNetworkInterfaces) {
-                    s.fAttachedNetworkInterfaces = MapToSnapshotIDs_ (*d.fAttachedNetworkInterfaces, currentNetworkInterfaceSnapshots);
-                }
-                s.fSeen.fARP       = SeenSince_ (d.fSeen.fARP, current.fStartedAt);
-                s.fSeen.fCollector = SeenSince_ (d.fSeen.fCollector, current.fStartedAt);
-                s.fSeen.fICMP      = SeenSince_ (d.fSeen.fICMP, current.fStartedAt);
-                s.fSeen.fTCP       = SeenSince_ (d.fSeen.fTCP, current.fStartedAt);
-                s.fSeen.fUDP       = SeenSince_ (d.fSeen.fUDP, current.fStartedAt);
+            current.fDevices.Apply ([&] (const Model::Device& d) {
+                DeviceSnapshot s{d, fInstance_.fID, fRunID_};
                 fDeviceSnapshotTableConnection_.AddOrUpdate (s);
                 fDBDeviceSnapshots_.rwget ()->Add (s.fID, s);
             });

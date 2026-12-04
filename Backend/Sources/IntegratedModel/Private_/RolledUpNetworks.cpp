@@ -22,8 +22,6 @@
 #include "../../Discovery/NetworkInterfaces.h"
 #include "../../Discovery/Networks.h"
 
-#include "FromDiscovery.h"
-
 #include "RolledUpNetworks.h"
 
 using namespace std;
@@ -340,8 +338,8 @@ RolledUpNetworks RolledUpNetworks::GetCached (DBAccess::Mgr* dbAccessMgr, Time::
             if (lk.cref () == nullopt) {
                 // first time through, so load from database lazily
                 dbAccessMgr->CheckDatabaseLoadCompleted ();
-                RolledUpNetworks initialDBNetworks{dbAccessMgr, dbAccessMgr->GetRawNetworks (), dbAccessMgr->GetNetworkAnchors (),
-                                                   dbAccessMgr->GetNetworkUserSettings (), rolledUpNetworkInterfacess};
+                RolledUpNetworks initialDBNetworks{dbAccessMgr, DBAccess::GetSnapshotObjects (dbAccessMgr->GetNetworkSnapshots ()),
+                                                   dbAccessMgr->GetNetworkAnchors (), dbAccessMgr->GetNetworkUserSettings (), rolledUpNetworkInterfacess};
                 initialDBNetworks.fUserSettingsGeneration_ = userSettingsGeneration;
                 return initialDBNetworks;
             }
@@ -357,7 +355,7 @@ RolledUpNetworks RolledUpNetworks::GetCached (DBAccess::Mgr* dbAccessMgr, Time::
             result.ResetAnchorsAndUserOverrides_ (dbAccessMgr, dbAccessMgr->GetNetworkAnchors (), dbAccessMgr->GetNetworkUserSettings ());
             result.fUserSettingsGeneration_ = userSettingsGeneration;
         }
-        result.MergeIn (dbAccessMgr, IntegratedModel::Private_::FromDiscovery::GetNetworks ());
+        result.MergeIn (dbAccessMgr, dbAccessMgr->GetCurrentNetworkSnapshots ());
         // save here so we can update rollup networks instead of creating anew each time; after an InvalidateCache while this ran,
         // its fUserSettingsGeneration_ is behind, so the next fill applies the new user settings
         sRolledUpNetworks_.store (result);
