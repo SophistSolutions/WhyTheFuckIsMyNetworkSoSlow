@@ -275,6 +275,22 @@ GUID RolledUpNetworks::ResolveMergedID (const GUID& rollupID) const
     return result;
 }
 
+optional<Sequence<Network>> RolledUpNetworks::GetAggregatedNetworks (const GUID& rollupID) const
+{
+    optional<Network> rollup = fRolledUpNetworks_.Lookup (ResolveMergedID (rollupID));
+    if (not rollup) {
+        return nullopt;
+    }
+    Sequence<Network> result;
+    for (const GUID& id : rollup->fAggregatesReversibly.value_or (Set<GUID>{})) {
+        if (optional<Network> n = fRawNetworks_.Lookup (id)) {
+            n->fAttachedInterfaces = fUseNetworkInterfaceRollups.MapAggregatedID2ItsRollupID (n->fAttachedInterfaces);
+            result += *n;
+        }
+    }
+    return result;
+}
+
 Network RolledUpNetworks::GetMergeTarget_ (const Network& rollup) const
 {
     GUID targetID = ResolveMergedID (rollup.fID);

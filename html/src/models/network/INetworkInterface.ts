@@ -1,3 +1,5 @@
+import { IHistoryRowFields } from '../common/IHistoryRow';
+
 export interface IWirelessInfo {
   SSID?: string;
   state?: string;
@@ -28,10 +30,12 @@ export interface INetworkInterface {
   gateways?: string[];
   DNSServers?: string[];
   status?: string[];
-  aggregatedBy?: string;
   attachedToDevices?: string[];
   aggregatesReversibly?: string[];
   aggregatesIrreversibly?: string[];
-  idIsPersistent?: boolean;
   debugProps?: object;
 }
+
+export interface INetworkInterfaceHistoryRow
+  extends INetworkInterface,
+    IHistoryRowFields {}

@@ -97,6 +97,30 @@ auto RolledUpDevices::MapAggregatedID2ItsRollupID (const GUID& aggregatedDeviceI
     return fRaw2RollupIDMap_.Lookup (aggregatedDeviceID);
 }
 
+optional<Device> RolledUpDevices::GetAggregatedDevice (const GUID& aggregatedDeviceID) const
+{
+    return fRawDevices_.Lookup (aggregatedDeviceID);
+}
+
+optional<Sequence<Device>> RolledUpDevices::GetAggregatedDevices (const GUID& rollupID) const
+{
+    optional<Device> rollup = fRolledUpDevices.Lookup (rollupID);
+    if (not rollup) {
+        return nullopt;
+    }
+    Sequence<Device> result;
+    for (const GUID& id : rollup->fAggregatesReversibly.value_or (Set<GUID>{})) {
+        if (optional<Device> d = fRawDevices_.Lookup (id)) {
+            d->fAttachedNetworks = MapAggregatedAttachments2Rollups_ (d->fAttachedNetworks);
+            if (d->fAttachedNetworkInterfaces) {
+                d->fAttachedNetworkInterfaces = fUseNetworkInterfaceRollups.MapAggregatedID2ItsRollupID (*d->fAttachedNetworkInterfaces);
+            }
+            result += *d;
+        }
+    }
+    return result;
+}
+
 void RolledUpDevices::ResetAnchorsAndUserOverrides_ (DBAccess::Mgr* dbAccessMgr, const Mapping<GUID, DBAccess::DeviceAnchor>& anchors,
                                                      const Mapping<GUID, Device::UserOverridesType>& userOverrides)
 {
@@ -289,7 +313,7 @@ void RolledUpDevices::RecomputeAll_ (DBAccess::Mgr* dbAccessMgr)
     }
 }
 
-auto RolledUpDevices::MapAggregatedAttachments2Rollups_ (const Mapping<GUID, NetworkAttachmentInfo>& nats) -> Mapping<GUID, NetworkAttachmentInfo>
+auto RolledUpDevices::MapAggregatedAttachments2Rollups_ (const Mapping<GUID, NetworkAttachmentInfo>& nats) const -> Mapping<GUID, NetworkAttachmentInfo>
 {
     Mapping<GUID, NetworkAttachmentInfo> result;
     for (const auto& ni : nats) {

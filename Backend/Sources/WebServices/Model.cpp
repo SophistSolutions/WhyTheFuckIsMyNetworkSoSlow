@@ -190,9 +190,6 @@ String NetworkInterface::ToString () const
     if (fStatus) {
         sb << "Status: "sv << *fStatus << ", "sv;
     }
-    if (fAggregatedBy) {
-        sb << "AggregatedBy: "sv << *fAggregatedBy << ", "sv;
-    }
     if (fAttachedToDevices) {
         sb << "AttachedToDevices: "sv << *fAttachedToDevices << ", "sv;
     }
@@ -200,10 +197,7 @@ String NetworkInterface::ToString () const
         sb << "AggregatesReversibly: "sv << fAggregatesReversibly << ", "sv;
     }
     if (fAggregatesIrreversibly) {
-        sb << "AggregatesIrreversibly: "sv << fAggregatesIrreversibly << ", "sv;
-    }
-    if (fIDPersistent) {
-        sb << "IDPersistent: "sv << fIDPersistent;
+        sb << "AggregatesIrreversibly: "sv << fAggregatesIrreversibly;
     }
     sb << "}"sv;
     return sb;
@@ -266,7 +260,6 @@ const ObjectVariantMapper NetworkInterface::kMapper = [] () {
         {
             {"platformInterfaceID"sv, &NetworkInterface::fInternalInterfaceID},
             {"id"sv, &NetworkInterface::fID},
-            {"aggregatedBy"sv, &NetworkInterface::fAggregatedBy},
             {"attachedToDevices"sv, &NetworkInterface::fAttachedToDevices},
             {"friendlyName"sv, &NetworkInterface::fFriendlyName},
             {"description"sv, &NetworkInterface::fDescription},
@@ -280,7 +273,6 @@ const ObjectVariantMapper NetworkInterface::kMapper = [] () {
             {"status"sv, &NetworkInterface::fStatus},
             {"aggregatesReversibly"sv, &NetworkInterface::fAggregatesReversibly},
             {"aggregatesIrreversibly"sv, &NetworkInterface::fAggregatesIrreversibly},
-            {"idIsPersistent"sv, &NetworkInterface::fIDPersistent},
 #if qStroika_Foundation_Debug_AssertionsChecked
             {"debugProps"sv, &NetworkInterface::fDebugProps},
 #endif
@@ -408,7 +400,6 @@ Network Network::Merge (const Network& baseNetwork, const Network& priorityNetwo
     MergeSeen_ (&merged.fSeen, priorityNetwork.fSeen);
     Memory::AccumulateIf (&merged.fAggregatesReversibly, priorityNetwork.fAggregatesReversibly); // @todo consider if this is right way to combine
     Memory::AccumulateIf (&merged.fAggregatesIrreversibly, priorityNetwork.fAggregatesIrreversibly);
-    Memory::CopyToIf (&merged.fIDPersistent, priorityNetwork.fIDPersistent);
     Memory::CopyToIf (&merged.fUserOverrides, priorityNetwork.fUserOverrides); // for now, no need to look inside and accumulate because only one place can generate user-overrides - some special TBD database record - LGP 2022-09-14
 #if qStroika_Foundation_Debug_AssertionsChecked
     if (priorityNetwork.fDebugProps) {
@@ -445,7 +436,6 @@ Network Network::Rollup (const Network& rollupNetwork, const Network& instanceNe
         merged.fAggregatesReversibly = Set<GUID>{instanceNetwork2Add.fID};
     }
     // merged.fAggregatesIrreversibly = nullopt;
-    merged.fIDPersistent = false;
     Memory::CopyToIf (&merged.fUserOverrides, instanceNetwork2Add.fUserOverrides); // for now, no need to look inside and accumulate because only one place can generate user-overrides - some special TBD database record - LGP 2022-09-14
     return merged;
 }
@@ -457,17 +447,13 @@ String Network::ToString () const
     sb << "ID: "sv << fID << ", "sv;
     sb << "Network-Addresses: "sv << fNetworkAddresses << ", "sv;
     sb << "Names: "sv << fNames << ", ";
-    if (fAggregatedBy) {
-        sb << "AggregatedBy: "sv << fAggregatedBy << ", "sv;
-    }
     sb << "Attached-Interfaces: "sv << fAttachedInterfaces << ", "sv;
     sb << "Gateways: " << fGateways << ", ";
     sb << "GatewayHardwareAddresses: "sv << fGatewayHardwareAddresses << ", "sv;
     sb << "DNS-Servers: "sv << fDNSServers << ", "sv;
     sb << "Seen: "sv << fSeen << ", "sv;
     sb << "Aggregates-Reversibly: "sv << fAggregatesReversibly << ", "sv;
-    sb << "Aggregates-Irreverisbly: "sv << fAggregatesIrreversibly << ", "sv;
-    sb << "IDPersistent: "sv << fIDPersistent;
+    sb << "Aggregates-Irreverisbly: "sv << fAggregatesIrreversibly;
     if (fIdentifiedBy) {
         sb << ", IdentifiedBy: "sv << DefaultNames<IdentifiedBy>::k.GetName (*fIdentifiedBy);
     }
@@ -552,11 +538,9 @@ const ObjectVariantMapper Network::kMapper = [] () {
         {"externalAddresses"sv, &Network::fExternalAddresses},
         {"geographicLocation"sv, &Network::fGEOLocInformation},
         {"internetServiceProvider"sv, &Network::fInternetServiceProvider},
-        {"aggregatedBy"sv, &Network::fAggregatedBy},
         {"seen"sv, &Network::fSeen, kDateRangeMapper_},
         {"aggregatesReversibly"sv, &Network::fAggregatesReversibly},
         {"aggregatesIrreversibly"sv, &Network::fAggregatesIrreversibly},
-        {"idIsPersistent"sv, &Network::fIDPersistent},
         {"identifiedBy"sv, &Network::fIdentifiedBy},
         {"userOverrides"sv, &Network::fUserOverrides},
     });
@@ -751,7 +735,6 @@ const ObjectVariantMapper Device::kMapper = [] () {
 
     mapper.AddClass<Device> ({
         {"id"sv, &Device::fID},
-        {"aggregatedBy"sv, &Device::fAggregatedBy},
         {"names"sv, &Device::fNames},
         {"type"sv, &Device::fTypes},
         {"seen"sv, &Device::fSeen},
@@ -764,7 +747,6 @@ const ObjectVariantMapper Device::kMapper = [] () {
         {"operatingSystem"sv, &Device::fOperatingSystem},
         {"aggregatesReversibly"sv, &Device::fAggregatesReversibly},
         {"aggregatesIrreversibly"sv, &Device::fAggregatesIrreversibly},
-        {"idIsPersistent"sv, &Device::fIDPersistent},
         {"userOverrides"sv, &Device::fUserOverrides},
 #if qStroika_Foundation_Debug_AssertionsChecked
         {"debugProps"sv, &Device::fDebugProps},
@@ -815,7 +797,6 @@ Device Device::Merge (const Device& baseDevice, const Device& priorityDevice)
     Memory::CopyToIf (&merged.fOperatingSystem, priorityDevice.fOperatingSystem);
     Memory::AccumulateIf (&merged.fAggregatesReversibly, priorityDevice.fAggregatesReversibly);
     Memory::AccumulateIf (&merged.fAggregatesIrreversibly, priorityDevice.fAggregatesIrreversibly);
-    Memory::CopyToIf (&merged.fIDPersistent, priorityDevice.fIDPersistent);
     Memory::CopyToIf (&merged.fUserOverrides, priorityDevice.fUserOverrides); // for now, no need to look inside and accumulate because only one place can generate user-overrides - some special TBD database record - LGP 2022-09-14
 #if qStroika_Foundation_Debug_AssertionsChecked
     if (priorityDevice.fDebugProps) {
@@ -846,9 +827,39 @@ Device Device::Rollup (const Device& rollupDevice, const Device& instanceDevice2
         d.fAggregatesReversibly = Set<GUID>{instanceDevice2Add.fID};
     }
     d.fAggregatesIrreversibly = nullopt;
-    d.fIDPersistent           = false;
     return d;
 }
+
+/*
+ ********************************************************************************
+ ******************************* Model::History *********************************
+ ********************************************************************************
+ */
+const ObjectVariantMapper History::kMapper = [] () {
+    ObjectVariantMapper mapper;
+    mapper += NetworkInterface::kMapper;
+    mapper += Network::kMapper;
+    mapper += Device::kMapper;
+    mapper.AddSubClass<DeviceRow, Device> ({
+        {"observer"sv, &DeviceRow::fObserver},
+        {"run"sv, &DeviceRow::fRun},
+        {"when"sv, &DeviceRow::fWhen, kOptionalDateRangeMapper_},
+    });
+    mapper.AddSubClass<NetworkRow, Network> ({
+        {"observer"sv, &NetworkRow::fObserver},
+        {"run"sv, &NetworkRow::fRun},
+        {"when"sv, &NetworkRow::fWhen, kOptionalDateRangeMapper_},
+    });
+    mapper.AddSubClass<NetworkInterfaceRow, NetworkInterface> ({
+        {"observer"sv, &NetworkInterfaceRow::fObserver},
+        {"run"sv, &NetworkInterfaceRow::fRun},
+        {"when"sv, &NetworkInterfaceRow::fWhen, kOptionalDateRangeMapper_},
+    });
+    mapper.AddCommonType<Sequence<DeviceRow>> ();
+    mapper.AddCommonType<Sequence<NetworkRow>> ();
+    mapper.AddCommonType<Sequence<NetworkInterfaceRow>> ();
+    return mapper;
+}();
 
 /*
  ********************************************************************************

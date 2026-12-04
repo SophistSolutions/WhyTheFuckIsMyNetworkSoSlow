@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, computed, ComputedRef, ref } from "vue";
+import { onMounted, onUnmounted, computed, ComputedRef, ref, watch } from "vue";
 import { Notify } from "quasar";
 import JsonViewer from "vue-json-viewer";
-import { DateTime } from "luxon";
 
 import { IDevice } from "src/models/device/IDevice";
-import { IDateTimeRange } from "src/models/common/IDateTimeRange";
-import { patchNetworkUserProps_name, patchNetworkUserProps_notes } from "src/proxy/API";
+import { IHistoryColumn } from "src/models/common/IHistoryRow";
+import {
+  fetchNetworkHistory,
+  patchNetworkUserProps_name,
+  patchNetworkUserProps_notes,
+} from "src/proxy/API";
 import {
   FormatLocation,
   GetDeviceIDsInNetwork,
@@ -20,10 +23,10 @@ import {
 import { PluralizeNoun } from "src/utils/Linguistics";
 
 import { useNetStateStore } from "src/stores/Net-State-store";
-import { INetwork } from "src/models/network/INetwork";
+import { INetwork, INetworkHistoryRow } from "src/models/network/INetwork";
 
 // Components
-import ReadOnlyTextWithHover from "../components/ReadOnlyTextWithHover.vue";
+import HistoryTable from "../components/HistoryTable.vue";
 import Link2DetailsPage from "../components/Link2DetailsPage.vue";
 import NetworkInterfacesDetails from "../components/NetworkInterfacesDetails.vue";
 import PopupEditTextField from "../components/PopupEditTextField.vue";
@@ -71,15 +74,64 @@ function doFetches() {
     store.fetchNetworks([props.networkId]);
   }
   store.fetchActiveDevices();
-  if (currentNetwork.value != null) {
-    if (currentNetwork.value.aggregatesIrreversibly != null) {
-      store.fetchNetworks(currentNetwork.value.aggregatesIrreversibly);
-    }
-    if (currentNetwork.value.aggregatesReversibly != null) {
-      store.fetchNetworks(currentNetwork.value.aggregatesReversibly);
-    }
+  if (currentNetwork.value != null && props.showExtraDetails) {
+    fetchHistory_(currentNetwork.value.id);
   }
 }
+
+// the network's history (shown with the extra details): the snapshots rolled into it
+const history = ref<INetworkHistoryRow[] | undefined>();
+
+async function fetchHistory_(id: string) {
+  try {
+    const rows = await fetchNetworkHistory(id);
+    if (id === currentNetwork.value?.id) {
+      history.value = rows;
+      store.fetchNetworkInterfaces([
+        ...new Set(rows.flatMap((r) => r.attachedInterfaces)),
+      ]);
+    }
+  } catch {
+    // fetchNetworkHistory has logged it
+  }
+}
+
+watch(
+  () => currentNetwork.value?.id,
+  (id) => {
+    history.value = undefined;
+    if (id && props.showExtraDetails) {
+      fetchHistory_(id);
+    }
+  },
+  { immediate: true }
+);
+
+function textItems_(a?: string[]) {
+  return (a ?? []).map((t) => ({ text: t }));
+}
+
+const historyColumns_: IHistoryColumn<INetworkHistoryRow>[] = [
+  {
+    label: "Name",
+    cell: (r) => (r.names.length > 0 ? [{ text: r.names[0].name }] : []),
+  },
+  { label: "Address Ranges", cell: (r) => textItems_(r.networkAddresses) },
+  { label: "Gateways", cell: (r) => textItems_(r.gateways) },
+  {
+    label: "Gateway Hardware Addresses",
+    cell: (r) => textItems_(r.gatewayHardwareAddresses),
+  },
+  { label: "External Addresses", cell: (r) => textItems_(r.externalAddresses) },
+  {
+    label: "Interfaces",
+    cell: (r) =>
+      r.attachedInterfaces.map((id) => ({
+        text: store.getNetworkInterface(id)?.friendlyName ?? id,
+        link: "/#/network-interface/" + id,
+      })),
+  },
+];
 
 const editNamePopup = ref(null);
 const editNotesPopup = ref(null);
@@ -140,28 +192,6 @@ function validateNetworkName_(v: any) {
   } else {
     return v === null; // allow null - meaning set to null, but undefined just means user made no changes
   }
-}
-
-function SortNetworkIDsByMostRecentFirst_(ids: Array<string>): Array<string> {
-  let r: Array<string> = ids.filter((x) => true);
-  r.sort((l, r) => {
-    let lSeen: IDateTimeRange | undefined = store.getNetwork(l)?.seen;
-    let rSeen: IDateTimeRange | undefined = store.getNetwork(r)?.seen;
-    if (lSeen?.upperBound == null) {
-      return 1;
-    }
-    if (rSeen?.upperBound == null) {
-      return -1;
-    }
-    return DateTime.fromJSDate(rSeen.upperBound).diff(
-      DateTime.fromJSDate(lSeen.upperBound)
-    ).shiftTo('seconds').seconds;
-  });
-  return r;
-}
-
-function GetSubNetworkDisplay_(id: string, summaryOnly: boolean): string {
-  return FormatIDateTimeRange(store.getNetwork(id)?.seen, summaryOnly) ?? id;
 }
 
 const aliases = computed<string[] | undefined>(() => {
@@ -246,7 +276,7 @@ const aliases = computed<string[] | undefined>(() => {
       <div class="col-3">Internet Service Provider</div>
       <div class="col">{{ currentNetwork.internetServiceProvider.name }}</div>
     </div>
-    <div class="row" v-if="currentNetwork.historicalSnapshot != true">
+    <div class="row">
       <div class="col-3">
         {{
           PluralizeNoun(
@@ -313,51 +343,10 @@ const aliases = computed<string[] | undefined>(() => {
       </div>
       <div class="col">{{ currentNetwork.DNSServers.join(", ") }}</div>
     </div>
-    <div
-      class="row"
-      v-if="
-        (currentNetwork.aggregatesReversibly &&
-          currentNetwork.aggregatesReversibly.length) ||
-        (currentNetwork.aggregatesIrreversibly &&
-          currentNetwork.aggregatesIrreversibly.length)
-      "
-    >
-      <div class="col-3">Aggregates</div>
+    <div class="row" v-if="props.showExtraDetails && history && history.length">
+      <div class="col-3">History</div>
       <div class="col">
-        <div class="row wrap" v-if="currentNetwork.aggregatesReversibly">
-          <span
-            v-for="aggregate in SortNetworkIDsByMostRecentFirst_(
-              currentNetwork.aggregatesReversibly
-            )"
-            v-bind:key="aggregate"
-            class="aggregatesItem"
-          >
-            <ReadOnlyTextWithHover
-              :message="GetSubNetworkDisplay_(aggregate, true)"
-              :popup-title="GetSubNetworkDisplay_(aggregate, false)"
-              :link="'/#/network/' + aggregate"
-            />;&nbsp;
-          </span>
-        </div>
-        <!--not supported yet, and nothing much to see here so generally won't bother listing except in details mode-->
-        <div
-          class="row wrap"
-          v-if="currentNetwork.aggregatesIrreversibly && props.showExtraDetails"
-        >
-          <span
-            v-for="aggregate in SortNetworkIDsByMostRecentFirst_(
-              currentNetwork.aggregatesIrreversibly
-            )"
-            v-bind:key="aggregate"
-            class="aggregatesItem"
-          >
-            <ReadOnlyTextWithHover
-              :message="GetSubNetworkDisplay_(aggregate, true)"
-              :popup-title="GetSubNetworkDisplay_(aggregate, false)"
-              :link="'/#/network/' + aggregate"
-            />;&nbsp;
-          </span>
-        </div>
+        <HistoryTable :rows="history" :columns="historyColumns_" />
       </div>
     </div>
     <div class="row" v-if="currentNetwork.attachedInterfaces && props.showExtraDetails">
@@ -397,13 +386,3 @@ const aliases = computed<string[] | undefined>(() => {
     </div>
   </div>
 </template>
-
-<style scoped lang="scss">
-.snapshot {
-  font-style: italic;
-}
-
-.aggregatesItem {
-  min-width: 10em;
-}
-</style>

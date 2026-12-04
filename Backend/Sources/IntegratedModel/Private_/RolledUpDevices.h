@@ -27,6 +27,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
     using namespace Stroika::Foundation;
     using Stroika::Foundation::Common::GUID;
     using Stroika::Foundation::Containers::Mapping;
+    using Stroika::Foundation::Containers::Sequence;
     using Stroika::Foundation::Containers::Set;
     using Stroika::Foundation::Execution::Synchronized;
     using Stroika::Foundation::Traversal::Iterable;
@@ -82,6 +83,19 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
         nonvirtual auto MapAggregatedID2ItsRollupID (const GUID& aggregatedDeviceID) const -> optional<GUID>;
 
     public:
+        /**
+         *  The device with this ID as this rollup merged it in - nullopt if it merged none with it
+         */
+        nonvirtual optional<Device> GetAggregatedDevice (const GUID& aggregatedDeviceID) const;
+
+    public:
+        /**
+         *  The devices rolled into this rollup's device rollupID, as it merged them in, but naming the rollups of their
+         *  networks and interfaces - its history. nullopt if it has no device rollupID.
+         */
+        nonvirtual optional<Sequence<Device>> GetAggregatedDevices (const GUID& rollupID) const;
+
+    public:
         nonvirtual void MergeIn (DBAccess::Mgr* dbAccessMgr, const Iterable<Device>& devices2MergeIn);
 
     private:
@@ -96,7 +110,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
         void          MergeInUpdate_ (const Device& rollupDevice, const Device& newDevice2MergeIn);
         void          MergeInNew_ (DBAccess::Mgr* dbAccessMgr, const Device& d2MergeIn);
         void          RecomputeAll_ (DBAccess::Mgr* dbAccessMgr);
-        auto MapAggregatedAttachments2Rollups_ (const Mapping<GUID, NetworkAttachmentInfo>& nats) -> Mapping<GUID, NetworkAttachmentInfo>;
+        auto MapAggregatedAttachments2Rollups_ (const Mapping<GUID, NetworkAttachmentInfo>& nats) const -> Mapping<GUID, NetworkAttachmentInfo>;
         bool ShouldRollup_ (const Device& exisingRolledUpDevice, const Device& d2PotentiallyMergeIn) const;
 
     private:

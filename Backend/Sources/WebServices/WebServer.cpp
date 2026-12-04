@@ -310,6 +310,12 @@ public:
                       }
                   }},
               Route{
+                  "api/v1/devices/([^/]+)/history"_RegEx,
+                  [this] (Message& m, const String& id) {
+                      ActiveCallCounter_ acc{*this};
+                      WriteResponse (m.rwResponse (), kDevices_, History::kMapper.FromObject (fWSAPI_->GetDeviceHistory (id)));
+                  }},
+              Route{
                   "api/v1/devices/(.+)"_RegEx,
                   [this] (Message& m, const String& id) {
                       ActiveCallCounter_ acc{*this};
@@ -343,6 +349,12 @@ public:
                       }
                   }},
               Route{
+                  "api/v1/network-interfaces/([^/]+)/history"_RegEx,
+                  [this] (Message& m, const String& id) {
+                      ActiveCallCounter_ acc{*this};
+                      WriteResponse (m.rwResponse (), kNetworkInterfaces_, History::kMapper.FromObject (fWSAPI_->GetNetworkInterfaceHistory (id)));
+                  }},
+              Route{
                  "api/v1/network-interfaces/(.+)"_RegEx,
                   [this] (Message& m, const String& id) {
                       ActiveCallCounter_ acc{*this};
@@ -368,6 +380,12 @@ public:
                       else {
                           WriteResponse (m.rwResponse (), kNetworks_, kBasicsMapper_.FromObject (fWSAPI_->GetNetworks (ids)));
                       }
+                  }},
+              Route{
+                  "api/v1/networks/([^/]+)/history"_RegEx,
+                  [this] (Message& m, const String& id) {
+                      ActiveCallCounter_ acc{*this};
+                      WriteResponse (m.rwResponse (), kNetworks_, History::kMapper.FromObject (fWSAPI_->GetNetworkHistory (id)));
                   }},
               Route{
                   "api/v1/networks/(.+)"_RegEx,
@@ -591,7 +609,8 @@ const WebServiceMethodDescription WebServer::Rep_::kDevices_{
         "curl 'http://localhost/api/v1/devices?recurse=true&sort=%7b\"searchTerms\":[%7b\"by\":\"Address\"%7d],\"compareNetwork\":\"192.168.244.0/24\"%7d'"sv,
         "curl 'http://localhost/api/v1/devices?recurse=true&sort={\"searchTerms\":[{\"by\":\"Address\"},{\"by\":\"Priority\"}],\"compareNetwork\":\"192.168.244.0/24\"}'"sv,
         "curl http://localhost/api/v1/devices?recurse=true&sortBy=Address&sortCompareNetwork=192.168.244.0/24"sv,
-        "curl http://localhost/api/v1/devices/60c59f9c-9a69-c89e-9d99-99c7976869c5"sv, "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/name\",\"value\":\"PROTY\"}]' http://localhost/api/v1/devices/a1fe525c-6bb7-271a-0f57-70d50f889dd3", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/notes\",\"value\":\"## Note1\\n##Note2\"}]' http://localhost/api/v1/devices/a1fe525c-6bb7-271a-0f57-70d50f889dd3", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/tags\",\"value\":[\"tag1\",\"tag2\"]}]' http://localhost/api/v1/devices/a1fe525c-6bb7-271a-0f57-70d50f889dd3",
+        "curl http://localhost/api/v1/devices/60c59f9c-9a69-c89e-9d99-99c7976869c5"sv,
+        "curl http://localhost/api/v1/devices/60c59f9c-9a69-c89e-9d99-99c7976869c5/history"sv, "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/name\",\"value\":\"PROTY\"}]' http://localhost/api/v1/devices/a1fe525c-6bb7-271a-0f57-70d50f889dd3", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/notes\",\"value\":\"## Note1\\n##Note2\"}]' http://localhost/api/v1/devices/a1fe525c-6bb7-271a-0f57-70d50f889dd3", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/tags\",\"value\":[\"tag1\",\"tag2\"]}]' http://localhost/api/v1/devices/a1fe525c-6bb7-271a-0f57-70d50f889dd3",
         "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"remove\",\"path\":\"/userOverrides/tags\"}]' "
         "http://localhost/api/v1/devices/a1fe525c-6bb7-271a-0f57-70d50f889dd3"},
     Sequence<String>{
@@ -600,6 +619,8 @@ const WebServiceMethodDescription WebServer::Rep_::kDevices_{
         "query-string: sortBy=Address|Priority|Name|Type sortAscending=true|false (requires sortBy); both are aliases for sort=...)"sv,
         "query-string: ids=[a,b,c] - optional - if omitted returns all)"sv,
         "Note: sorts are stable, so they can be combined one after the other. To get a GroupBy, just do the grouping as the final 'sort'."sv,
+        "GET /devices/{ID}/history: the snapshots rolled into that device, most recently seen first - each the device as one "
+        "observer (a WTF instance) saw it in one run, with when; the networks and interfaces it names are rollups"sv,
         "For PATCH API, only supported operations are 'add /userSettings/name' and 'delete /userSettings/name' (and /userSettings/tags, /userSettings/notes)"sv},
 };
 const WebServiceMethodDescription WebServer::Rep_::kNetworks_{
@@ -609,7 +630,7 @@ const WebServiceMethodDescription WebServer::Rep_::kNetworks_{
     {},
     Sequence<String>{
         "curl http://localhost/api/v1/networks"sv, "curl http://localhost/api/v1/networks?recurse=true"sv,
-        "curl http://localhost/api/v1/networks/{ID}"sv, "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/name\",\"value\":\"34churchst\"}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/notes\",\"value\":\"## Note1\\n##Note2\"}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/tags\",\"value\":[\"tag1\",\"tag2\"]}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"remove\",\"path\":\"/userOverrides/tags\"}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/aggregateNetworks\",\"value\":[\"449b7f39-0cba-6cf6-dc7d-1b1998566098\",\"27ea14ab-04c8-e8f5-ddff-a3bd24503497\"]}]' http://localhost/api/v1/networks/4b0103ed-5dfc-8639-0fb4-7dbcd62fb9fb",
+        "curl http://localhost/api/v1/networks/{ID}"sv, "curl http://localhost/api/v1/networks/{ID}/history"sv, "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/name\",\"value\":\"34churchst\"}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/notes\",\"value\":\"## Note1\\n##Note2\"}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/tags\",\"value\":[\"tag1\",\"tag2\"]}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"remove\",\"path\":\"/userOverrides/tags\"}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/aggregateNetworks\",\"value\":[\"449b7f39-0cba-6cf6-dc7d-1b1998566098\",\"27ea14ab-04c8-e8f5-ddff-a3bd24503497\"]}]' http://localhost/api/v1/networks/4b0103ed-5dfc-8639-0fb4-7dbcd62fb9fb",
         "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d "
         "'[{\"op\":\"remove\",\"path\":\"/userOverrides/aggregateNetworks\"}]' "
         "http://localhost/api/v1/networks/4b0103ed-5dfc-8639-0fb4-7dbcd62fb9fb",
@@ -626,15 +647,18 @@ const WebServiceMethodDescription WebServer::Rep_::kNetworks_{
                      "@todo - in the future - add support for parameters to this fetch - which can be used to filter/subset etc"sv,
                      "For PATCH API, only supported operations are 'add /userSettings/name' and 'delete /userSettings/name' (and /userSettings/tags, /userSettings/notes)"sv,
                      "PATCH /userOverrides/aggregateNetworks merges the networks with those IDs into this one: their IDs then name it"sv,
-                     "PATCH /userOverrides/aggregateNetworkInterfaces (network interface IDs) merges into this one each network seen only through those interfaces"sv},
+                     "PATCH /userOverrides/aggregateNetworkInterfaces (network interface IDs) merges into this one each network seen only through those interfaces"sv,
+                     "GET /networks/{ID}/history: as GET /devices/{ID}/history, for a network"sv},
 };
 const WebServiceMethodDescription WebServer::Rep_::kNetworkInterfaces_{
     "api/v1/network-interfaces"sv,
     Set<String>{IO::Network::HTTP::Methods::kGet},
     InternetMediaTypes::kJSON,
     {},
-    Sequence<String>{"curl http://localhost/api/v1/network-interfaces", "curl http://localhost/api/v1/network-interfaces?recurse=true"sv},
-    Sequence<String>{"Fetch the list of known Network Interfaces."sv, "[recurse=true|false]?"sv},
+    Sequence<String>{"curl http://localhost/api/v1/network-interfaces", "curl http://localhost/api/v1/network-interfaces?recurse=true"sv,
+                     "curl http://localhost/api/v1/network-interfaces/{ID}/history"sv},
+    Sequence<String>{"Fetch the list of known Network Interfaces."sv, "[recurse=true|false]?"sv,
+                     "GET /network-interfaces/{ID}/history: as GET /devices/{ID}/history, for an interface: its when is its devices'"sv},
 };
 const WebServiceMethodDescription WebServer::Rep_::kOperations_{
     "api/v1/operations"sv,

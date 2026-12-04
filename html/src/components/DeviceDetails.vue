@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, Ref, ref, computed } from 'vue';
+import { onMounted, onUnmounted, Ref, ref, computed, watch } from 'vue';
 import { DateTime } from 'luxon';
 import JsonViewer from 'vue-json-viewer';
 import { Notify } from 'quasar';
 
 import { PluralizeNoun } from 'src/utils/Linguistics';
-import { IDevice, INetworkAttachmentInfo } from 'src/models/device/IDevice';
+import {
+  IDevice,
+  IDeviceHistoryRow,
+  INetworkAttachmentInfo,
+} from 'src/models/device/IDevice';
+import { IHistoryColumn } from 'src/models/common/IHistoryRow';
 import { ComputeServiceTypeIconURL } from 'src/models/device/Utils';
 import {
   GetNetworkLink,
@@ -13,7 +18,6 @@ import {
   GetServices,
   SortNetworks,
   FormatIDateTimeRange,
-  FormatSeenMap,
 } from 'src/models/network/Utils';
 import * as proxyAPI from 'src/proxy/API';
 
@@ -32,6 +36,7 @@ import Link2DetailsPage from 'src/components/Link2DetailsPage.vue';
 import NetworkInterfacesDetails from 'src/components/NetworkInterfacesDetails.vue';
 import PopupEditTextField from 'src/components/PopupEditTextField.vue';
 import PopupEditTagsListField from 'src/components/PopupEditTagsListField.vue';
+import HistoryTable from 'src/components/HistoryTable.vue';
 
 const store = useNetStateStore();
 
@@ -91,12 +96,11 @@ function doFetches() {
   }
   if (currentDevice.value) {
     store.fetchNetworks(Object.keys(currentDevice.value.attachedNetworks));
-    if (currentDevice.value.aggregatesReversibly != null) {
-      store.fetchDevices(currentDevice.value.aggregatesReversibly);
+    if (props.showExtraDetails) {
+      fetchHistory_(currentDevice.value.id);
     }
   }
 }
-
 
 onMounted(() => {
   doFetches();
@@ -193,41 +197,63 @@ const currentDevice = computed<IDevice | undefined>(
   () => props.device ?? store.getDevice(props.deviceId as string)
 );
 
-function SortDeviceIDsByMostRecentFirst_(ids: Array<string>): Array<string> {
-  console.log('sort')
-  let r: Array<string> = ids.filter((x) => true);
-  r.sort((l, r) => {
-    let lSeen = store.getDevice(l)?.seen?.Ever;
-    let rSeen = store.getDevice(r)?.seen?.Ever;
-    if (lSeen?.upperBound == null) {
-      return 1;
+// the device's history (shown with the extra details): the snapshots rolled into it
+const history = ref<IDeviceHistoryRow[] | undefined>();
+
+async function fetchHistory_(id: string) {
+  try {
+    const rows = await proxyAPI.fetchDeviceHistory(id);
+    if (id === currentDevice.value?.id) {
+      history.value = rows;
+      store.fetchNetworks([
+        ...new Set(rows.flatMap((r) => Object.keys(r.attachedNetworks))),
+      ]);
     }
-    if (rSeen?.upperBound == null) {
-      return -1;
-    }
-    return DateTime.fromJSDate(rSeen.upperBound).diff(
-      DateTime.fromJSDate(lSeen.upperBound)
-    ).shiftTo('seconds').seconds;
-  });
-  return r;
+  } catch {
+    // fetchDeviceHistory has logged it
+  }
 }
 
-function GetSubDeviceDisplay_(id: string, summaryOnly: boolean): string {
-  let result: string = '';
-  {
-    let r = store.getDevice(id);
-    if (r) {
-      const seenText = FormatSeenMap(r.seen, summaryOnly);
-      if (seenText) {
-        result += seenText;
-      }
+watch(
+  () => currentDevice.value?.id,
+  (id) => {
+    history.value = undefined;
+    if (id && props.showExtraDetails) {
+      fetchHistory_(id);
     }
-  }
-  if (result.length == 0 || !summaryOnly) {
-    result += '; ID: ' + id;
-  }
-  return result;
+  },
+  { immediate: true }
+);
+
+function unique_(a: string[]): string[] {
+  return [...new Set(a)];
 }
+
+const historyColumns_: IHistoryColumn<IDeviceHistoryRow>[] = [
+  { label: 'Name', cell: (r) => (r.name ? [{ text: r.name }] : []) },
+  {
+    label: 'Hardware Addresses',
+    cell: (r) =>
+      unique_(
+        Object.values(r.attachedNetworks).flatMap((a) => a.hardwareAddresses)
+      ).map((t) => ({ text: t })),
+  },
+  {
+    label: 'Addresses',
+    cell: (r) =>
+      unique_(
+        Object.values(r.attachedNetworks).flatMap((a) => a.localAddresses)
+      ).map((t) => ({ text: t })),
+  },
+  {
+    label: 'Networks',
+    cell: (r) =>
+      Object.keys(r.attachedNetworks).map((id) => {
+        const n = store.getNetwork(id);
+        return { text: n ? GetNetworkName(n) : id, link: GetNetworkLink(id) };
+      }),
+  },
+];
 
 interface IExtendedDevice extends IDevice {
   localAddresses: string;
@@ -479,8 +505,7 @@ const aliases = computed<string[] | undefined>(() => {
     <div class="row">
       <div class="col-3">Open Ports</div>
       <div class="col">
-        <q-btn class="smallBtnMargin" elevation="2" dense size="sm" @click="rescanDevice"
-          v-if="!currentDevice.aggregatedBy" :disabled="isRescanning">
+        <q-btn class="smallBtnMargin" elevation="2" dense size="sm" @click="rescanDevice" :disabled="isRescanning">
           {{ isRescanning ? '**SCANNING**' : 'Rescan' }}
         </q-btn>
         <span v-if="currentDevice.openPorts">{{
@@ -488,38 +513,10 @@ const aliases = computed<string[] | undefined>(() => {
         }}</span>
       </div>
     </div>
-    <div class="row" v-if="
-      (currentDevice.aggregatesReversibly &&
-        currentDevice.aggregatesReversibly.length) ||
-      (currentDevice.aggregatesIrreversibly &&
-        currentDevice.aggregatesIrreversibly.length)
-    ">
-      <div class="col-3">Aggregates</div>
+    <div class="row" v-if="props.showExtraDetails && history && history.length">
+      <div class="col-3">History</div>
       <div class="col">
-        <div class="row wrap" v-if="
-          currentDevice.aggregatesReversibly &&
-          currentDevice.aggregatesReversibly.length
-        ">
-          <span v-for="aggregate in SortDeviceIDsByMostRecentFirst_(
-            currentDevice.aggregatesReversibly
-          )" v-bind:key="aggregate" class="aggregatesItem">
-            <ReadOnlyTextWithHover :message="GetSubDeviceDisplay_(aggregate, true)"
-              :popup-title="GetSubDeviceDisplay_(aggregate, false)" :link="'/#/device/' + aggregate" />;&nbsp;
-          </span>
-        </div>
-        <!--not supported yet, and nothing much to see here so generally won't bother listing except in details mode-->
-        <div class="row wrap" v-if="
-          currentDevice.aggregatesIrreversibly &&
-          currentDevice.aggregatesIrreversibly.length &&
-          props.showExtraDetails
-        ">
-          <span v-for="aggregate in SortDeviceIDsByMostRecentFirst_(
-            currentDevice.aggregatesIrreversibly
-          )" v-bind:key="aggregate" class="aggregatesItem">
-            <ReadOnlyTextWithHover :message="GetSubDeviceDisplay_(aggregate, true)"
-              :popup-title="GetSubDeviceDisplay_(aggregate, false)" />;&nbsp;
-          </span>
-        </div>
+        <HistoryTable :rows="history" :columns="historyColumns_" />
       </div>
     </div>
     <div class="row" v-if="currentDevice.attachedNetworkInterfaces && props.showExtraDetails">
@@ -560,13 +557,5 @@ const aliases = computed<string[] | undefined>(() => {
 .smallBtnMargin {
   margin-left: 1em;
   margin-right: 1em;
-}
-
-.snapshot {
-  font-style: italic;
-}
-
-.aggregatesItem {
-  min-width: 10em;
 }
 </style>

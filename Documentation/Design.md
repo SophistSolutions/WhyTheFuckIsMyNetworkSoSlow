@@ -229,7 +229,7 @@ Two kinds of data, handled differently:
 | Design | Today |
 |---|---|
 | Snapshots carry no identity | Discovery gives each object a per-run ID before storing: devices sharing a MAC are one, or an IP when one of them has no MAC (`FindMatchingDevice_`); networks with the same gateway IPs and address ranges are one (`genProperNetworkIDAndSeen`) |
-| Stored by key, never overwritten | Snapshots as planned ("Step 2 in detail": `DeviceSnapshots`, `NetworkSnapshots`, `NetworkInterfaceSnapshots`, with the observer from `Instance`), written every 30 s - the only thing stored of what Discovery sees. The per-run records earlier builds stored (`Devices`, `Networks`, `NetworkInterfaces`) stay in their database, unread |
+| Stored by key, never overwritten | Snapshots as planned ("Step 2 in detail": `DeviceSnapshots`, `NetworkSnapshots`, `NetworkInterfaceSnapshots`, with the observer from `Instance`), written every 30 s - the only thing stored of what Discovery sees. The per-run records earlier builds stored (`Devices`, `Networks`, `NetworkInterfaces`) stay in their database, unread. A rollup's snapshots are its history: `GET /api/v1/{devices,networks,network-interfaces}/{id}/history`, a table on the UI's detail pages |
 | Rollup recomputed from snapshots | Yes - `RolledUpDevices`, `RolledUpNetworks`, `RolledUpNetworkInterfaces` are rebuilt at each start from the stored snapshots, and take in Discovery's objects as their current snapshots (`GetCurrentDeviceSnapshots`, ...) at each fill |
 | Identity is the attributes | Networks: yes, by the Matching rules (`Match_` in RolledUpNetworks.cpp), with Stroika 3.0d25's interface types; a network whose gateway MAC is not known yet waits up to 3 minutes for it. The API's `identifiedBy` names a network's strong attribute, and the UI marks one identified without its gateway MAC. Interfaces: yes, by the Matching rules (`Match_` in RolledUpNetworkInterfaces.cpp) |
 | IDs are anchors | Automatic anchors, in their own tables, apart from user settings: a device anchor holds the first device's MAC set, a network or interface anchor the identity it was first seen with. Each starts an empty rollup, listed once something rolls into it. No aliases: two anchors' groups never become one |
@@ -285,7 +285,8 @@ included, waits for review not). Review rounds set the calendar more than the wo
 - Opening one run's record. Today "Aggregates" links to each run's whole record (`/#/device/<id>`); it becomes a list of
   history rows - observer, attributes, when, and what was seen with it. The same information, organized by attributes
   rather than by run.
-- The API's lookup of a per-run record by ID, and the `idIsPersistent` field. Only the UI's aggregate links use them.
+- The API's lookup of a per-run record by ID, and the `idIsPersistent` and `aggregatedBy` fields (`aggregatedBy` named a
+  record's rollup). Only the UI's aggregate links use them.
 - Some automatic merges that are right today: a phone that changes its random MAC but keeps its IP during one run is one
   device today, because Discovery merges on the IP. It becomes two until the stable-attribute rule exists (Matching).
 - Merging networks by fingerprint through the API (`PATCH` of `/userOverrides/aggregateFingerprints`, in the API help's
@@ -293,7 +294,7 @@ included, waits for review not). Review rounds set the calendar more than the wo
   naming interface IDs): scripts using them break.
 
 **Kept:** every list, page, filter and sort; editing names, notes and tags; the device, network and interface details;
-"seen" per way of seeing; ports, OS, icons and SSDP data; the API's shapes, but for `idIsPersistent`.
+"seen" per way of seeing; ports, OS, icons and SSDP data; the API's shapes, but for `idIsPersistent` and `aggregatedBy`.
 
 ### Step 2 in detail (2026-12-03)
 

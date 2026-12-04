@@ -1,18 +1,22 @@
 import { DateTime } from 'luxon';
 
-import { IDevice } from '../models/device/IDevice';
+import { IDevice, IDeviceHistoryRow } from '../models/device/IDevice';
 import {
   ISortBy,
   SearchSpecification,
 } from '../models/device/SearchSpecification';
 import { IAbout } from '../models/IAbout';
-import { INetwork } from '../models/network/INetwork';
-import { INetworkInterface } from '../models/network/INetworkInterface';
+import { INetwork, INetworkHistoryRow } from '../models/network/INetwork';
+import {
+  INetworkInterface,
+  INetworkInterfaceHistoryRow,
+} from '../models/network/INetworkInterface';
 
 import { gRuntimeConfiguration } from 'boot/configuration';
 
 import { Logger } from '../utils/Logger';
 import { IDateTimeRange } from 'src/models/common/IDateTimeRange';
+import { IHistoryRowFields } from 'src/models/common/IHistoryRow';
 
 import { kCompileTimeConfiguration } from '../config/config';
 
@@ -173,6 +177,58 @@ export async function fetchNetworkInterface(
     Logger.error(e);
     throw e;
   }
+}
+
+// the history of the rollup kind/id (GET /api/v1/{kind}/{id}/history), each row munged in place as patchObject munges its
+// kind's objects, and its when made dates
+async function fetchHistory_<ROW extends IHistoryRowFields>(
+  kind: string,
+  id: string,
+  patchObject: (row: ROW) => void
+): Promise<ROW[]> {
+  try {
+    const response: Response = await fetch(
+      `${gRuntimeConfiguration.API_ROOT}/api/v1/${kind}/${id}/history`,
+      kFetchOptions_
+    );
+    throwIfError_(response);
+    const data = (await response.json()) as ROW[];
+    if (!Array.isArray(data)) {
+      throw new Error('Server Data Format Error');
+    }
+    data.forEach((row) => {
+      patchObject(row);
+      if (row.when) {
+        jsonPatch2IDateRange_(row.when);
+      }
+    });
+    return data;
+  } catch (e) {
+    Logger.error(e);
+    throw e;
+  }
+}
+
+export async function fetchDeviceHistory(
+  id: string
+): Promise<IDeviceHistoryRow[]> {
+  return fetchHistory_<IDeviceHistoryRow>('devices', id, jsonPatch2IDevice_);
+}
+
+export async function fetchNetworkHistory(
+  id: string
+): Promise<INetworkHistoryRow[]> {
+  return fetchHistory_<INetworkHistoryRow>('networks', id, jsonPatch2INetwork_);
+}
+
+export async function fetchNetworkInterfaceHistory(
+  id: string
+): Promise<INetworkInterfaceHistoryRow[]> {
+  return fetchHistory_<INetworkInterfaceHistoryRow>(
+    'network-interfaces',
+    id,
+    () => undefined
+  );
 }
 
 export async function rescanDevice(deviceID: string): Promise<void> {

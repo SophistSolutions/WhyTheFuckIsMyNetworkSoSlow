@@ -1,14 +1,21 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, computed } from 'vue';
+import { onMounted, onUnmounted, computed, ref, watch } from 'vue';
 
 import JsonViewer from 'vue-json-viewer';
 
-import { INetworkInterface } from '../models/network/INetworkInterface';
+import { IHistoryColumn } from '../models/common/IHistoryRow';
+import {
+  INetworkInterface,
+  INetworkInterfaceHistoryRow,
+} from '../models/network/INetworkInterface';
 
 import { FormatIDateTimeRange, FormatBaudRate } from '../models/network/Utils';
 
+import { fetchNetworkInterfaceHistory } from '../proxy/API';
+
 import { PluralizeNoun } from 'src/utils/Linguistics';
 
+import HistoryTable from '../components/HistoryTable.vue';
 import ReadOnlyTextWithHover from '../components/ReadOnlyTextWithHover.vue';
 
 import { useNetStateStore } from '../stores/Net-State-store';
@@ -37,37 +44,71 @@ let currentNetworkInterface = computed<INetworkInterface | undefined>(
     store.getNetworkInterface(props.networkInterfaceId as string)
 );
 
-function fetchStuffForInterfaceIDSince(netInterfaceIDs: string[]) {
-  netInterfaceIDs.forEach((netInterfaceID) => {
-    store.fetchNetworkInterfaces([netInterfaceID]);
-    const thatNetInterface = store.getNetworkInterface(netInterfaceID);
-    if (thatNetInterface && thatNetInterface.attachedToDevices) {
-      store.fetchDevices(thatNetInterface.attachedToDevices);
-    }
-  });
-}
-
 function doFetches() {
   if (props.networkInterfaceId) {
     store.fetchNetworkInterfaces([props.networkInterfaceId]);
   }
-  if (
-    currentNetworkInterface &&
-    currentNetworkInterface.value?.aggregatesReversibly
-  ) {
-    fetchStuffForInterfaceIDSince(
-      currentNetworkInterface.value?.aggregatesReversibly
-    );
-  }
-  if (
-    currentNetworkInterface &&
-    currentNetworkInterface.value?.aggregatesIrreversibly
-  ) {
-    fetchStuffForInterfaceIDSince(
-      currentNetworkInterface.value?.aggregatesIrreversibly
-    );
+  if (currentNetworkInterface.value) {
+    if (currentNetworkInterface.value.attachedToDevices) {
+      store.fetchDevices(currentNetworkInterface.value.attachedToDevices);
+    }
+    if (props.showExtraDetails) {
+      fetchHistory_(currentNetworkInterface.value.id);
+    }
   }
 }
+
+// the interface's history (shown with the extra details): the snapshots rolled into it
+const history = ref<INetworkInterfaceHistoryRow[] | undefined>();
+
+async function fetchHistory_(id: string) {
+  try {
+    const rows = await fetchNetworkInterfaceHistory(id);
+    if (id === currentNetworkInterface.value?.id) {
+      history.value = rows;
+      store.fetchDevices([
+        ...new Set(rows.flatMap((r) => r.attachedToDevices ?? [])),
+      ]);
+    }
+  } catch {
+    // fetchNetworkInterfaceHistory has logged it
+  }
+}
+
+watch(
+  () => currentNetworkInterface.value?.id,
+  (id) => {
+    history.value = undefined;
+    if (id && props.showExtraDetails) {
+      fetchHistory_(id);
+    }
+  },
+  { immediate: true }
+);
+
+const historyColumns_: IHistoryColumn<INetworkInterfaceHistoryRow>[] = [
+  {
+    label: 'Name',
+    cell: (r) => (r.friendlyName ? [{ text: r.friendlyName }] : []),
+  },
+  { label: 'Type', cell: (r) => (r.type ? [{ text: r.type }] : []) },
+  {
+    label: 'Hardware Address',
+    cell: (r) => (r.hardwareAddress ? [{ text: r.hardwareAddress }] : []),
+  },
+  {
+    label: 'Description',
+    cell: (r) => (r.description ? [{ text: r.description }] : []),
+  },
+  {
+    label: 'Devices',
+    cell: (r) =>
+      (r.attachedToDevices ?? []).map((id) => ({
+        text: store.getDevice(id)?.name ?? id,
+        link: '/#/device/' + id,
+      })),
+  },
+];
 
 onMounted(() => {
   // first time check immediately, then more gradually for updates
@@ -98,9 +139,6 @@ function getSeenForNetworkInterface(netIFace?: INetworkInterface) {
   }
   return undefined;
 }
-function getSeenForNetworkInterfaceID(netInterfaceID: string) {
-  return getSeenForNetworkInterface(store.getNetworkInterface(netInterfaceID));
-}
 function isShown() {
   if (props.showInactiveInterfaces) {
     return true;
@@ -116,19 +154,11 @@ function isShown() {
 </script>
 
 <template>
-  <!--
-    @todo add a page with networkInnterface as only argument, and then have LINK to one of those and make links
-    in 'aggreates' below point ot that page so you can easily link/view one of the detail interfaces... (now you have to
-    follow the dated network or device itself to find corresponding link)
-  -->
   <div v-if="currentNetworkInterface && isShown()" class="q-pa-sm">
     <div class="row" v-if="currentNetworkInterface?.friendlyName">
       <div class="col-3">Friendly Name</div>
       <div class="col">
         {{ currentNetworkInterface.friendlyName }}
-        <span class="snapshot" v-if="currentNetworkInterface.aggregatedBy"
-          >{snapshot}</span
-        >
       </div>
     </div>
     <div class="row" v-if="currentNetworkInterface?.type">
@@ -223,61 +253,10 @@ function isShown() {
         </span>
       </div>
     </div>
-    <div
-      class="row"
-      v-if="
-        currentNetworkInterface?.aggregatesReversibly &&
-        currentNetworkInterface.aggregatesReversibly.length &&
-        props.showExtraDetails
-      "
-    >
-      <div class="col-3">Aggregates Reversibly</div>
+    <div class="row" v-if="props.showExtraDetails && history && history.length">
+      <div class="col-3">History</div>
       <div class="col">
-        <div class="row wrap">
-          <span
-            v-for="aggregateNetInterfaceID in currentNetworkInterface.aggregatesReversibly"
-            v-bind:key="aggregateNetInterfaceID"
-            class="aggregatesItem"
-          >
-            <ReadOnlyTextWithHover
-              :message="
-                FormatIDateTimeRange(
-                  getSeenForNetworkInterfaceID(aggregateNetInterfaceID),
-                  true
-                ) ?? aggregateNetInterfaceID
-              "
-              :link="'/#/network-interface/' + aggregateNetInterfaceID"
-            />;&nbsp;
-          </span>
-        </div>
-      </div>
-    </div>
-    <div
-      class="row"
-      v-if="
-        currentNetworkInterface?.aggregatesIrreversibly &&
-        currentNetworkInterface.aggregatesIrreversibly.length &&
-        props.showExtraDetails
-      "
-    >
-      <div class="col-3">Aggregates Irreversibly</div>
-      <div class="col">
-        <div class="row wrap">
-          <span
-            v-for="aggregateNetInterfaceID in currentNetworkInterface.aggregatesIrreversibly"
-            v-bind:key="aggregateNetInterfaceID"
-            class="aggregatesItem"
-          >
-            <ReadOnlyTextWithHover
-              :message="
-                FormatIDateTimeRange(
-                  getSeenForNetworkInterfaceID(aggregateNetInterfaceID),
-                  true
-                ) ?? aggregateNetInterfaceID
-              "
-            />;&nbsp;
-          </span>
-        </div>
+        <HistoryTable :rows="history" :columns="historyColumns_" />
       </div>
     </div>
     <div class="row" v-if="currentNetworkInterface?.wirelessInformation">
@@ -408,10 +387,6 @@ function isShown() {
 </template>
 
 <style scoped lang="scss">
-.snapshot {
-  font-style: italic;
-}
-
 .aggregatesItem {
   min-width: 10em;
 }

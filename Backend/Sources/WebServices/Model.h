@@ -222,14 +222,6 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
         optional<Containers::Set<Status>> fStatus;
 
         /**
-         *  In WSAPI, we show this record/value in objects which are rolled up into other objects.
-         * 
-         *  \note - this is not set by the Rollup/Merge methods, and not stored in the database, but dynamically added
-         *          by the IntegrationModel::Mgr
-         */
-        optional<GUID> fAggregatedBy;
-
-        /**
          *  This information is not stored, or settable, but some WSAPI interfaces may return this information.
          *  If provided, this set will typically have a single member.
          */
@@ -244,11 +236,6 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
          *  So far NYI, but idea is we automatically rollup some old stuff and store that as a new record in the DB.
          */
         optional<Set<GUID>> fAggregatesIrreversibly;
-
-        /**
-         *  this ID is stored in the database
-         */
-        optional<bool> fIDPersistent;
 
 #if qStroika_Foundation_Debug_AssertionsChecked
         optional<Mapping<String, DataExchange::VariantValue>> fDebugProps;
@@ -307,14 +294,6 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
          *  WTF allocated ID (copies from discovery layer or ?? for rollups)
          */
         GUID fID;
-
-        /**
-         *  In WSAPI, we show this record/value in objects which are rolled up into other objects.
-         * 
-         *  \note - this is not set by the Rollup/Merge methods, and not stored in the database, but dynamically added
-         *          by the IntegrationModel::Mgr
-         */
-        optional<GUID> fAggregatedBy;
 
         /**
          */
@@ -378,11 +357,6 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
          *  So far NYI, but idea is we automatically rollup some old stuff and store that as a new record in the DB.
          */
         optional<Set<GUID>> fAggregatesIrreversibly;
-
-        /**
-         *  this ID is stored in the database
-         */
-        optional<bool> fIDPersistent;
 
         /**
          *  The attributes that tell a network apart from others - Documentation/Design.md's Matching rules, which pick them
@@ -510,14 +484,6 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
          */
         GUID fID;
 
-        /**
-         *  In WSAPI, we show this record/value in objects which are rolled up into other objects.
-         * 
-         *  \note - this is not set by the Rollup/Merge methods, and not stored in the database, but dynamically added
-         *          by the IntegrationModel::Mgr
-         */
-        optional<GUID> fAggregatedBy;
-
         Common::PrioritizedNames fNames;
 
         /**
@@ -618,11 +584,6 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
         optional<Set<GUID>> fAggregatesIrreversibly;
 
         /**
-         *  this ID is stored in the database
-         */
-        optional<bool> fIDPersistent;
-
-        /**
          * per device settings specified externally (typically GUI user edit)
          */
         struct UserOverridesType {
@@ -702,6 +663,37 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
      *  \brief DeviceCollection = KeyedCollection<Device by ID>
      */
     using DeviceCollection = KeyedCollection<Device, GUID, Containers::KeyedCollection_DefaultTraits<Device, GUID, Private_::Device_Key_Extractor_>>;
+
+    /**
+     *  A rollup's history (Documentation/Design.md, "Snapshots"): the snapshots rolled into it
+     */
+    namespace History {
+        /**
+         *  One of the snapshots rolled into a rollup: the object as one observer saw it in one run, while what identifies it
+         *  stayed the same. Its ID is the snapshot's; the IDs it names - a device's networks and interfaces, a network's
+         *  interfaces, an interface's devices - are of their rollups, not of the snapshots it was stored with.
+         */
+        template <typename OBJECT>
+        struct Row : OBJECT {
+            GUID fObserver; ///< the WTF instance that saw it - an ID made with its database
+            GUID fRun;      ///< an ID made at each start of WTF
+
+            /**
+             *  When it was seen: a device's seen ranges together, or a network's; for an interface, which has no seen of its
+             *  own, the devices' it was on
+             */
+            optional<Range<DateTime>> fWhen;
+        };
+        using DeviceRow           = Row<Device>;
+        using NetworkRow          = Row<Network>;
+        using NetworkInterfaceRow = Row<NetworkInterface>;
+
+        /**
+         *  Maps Sequence<DeviceRow>, Sequence<NetworkRow> and Sequence<NetworkInterfaceRow>: each row as its object, with
+         *  "observer", "run" and "when" beside its fields
+         */
+        extern const DataExchange::ObjectVariantMapper kMapper;
+    }
 
     /**
      */

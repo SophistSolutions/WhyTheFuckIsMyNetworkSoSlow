@@ -56,6 +56,26 @@ export function FormatIDateTimeRange(
   }
   return undefined;
 }
+
+/**
+ *  Format as its two times - '12/4/2026, 11:58 AM - 1:16 PM' (the date once, if the same)
+ *
+ * @returns undefined if either bound is missing
+ */
+export function FormatIDateTimeRangeAsTimes(
+  r?: IDateTimeRange
+): string | undefined {
+  if (r?.lowerBound && r?.upperBound) {
+    const from = DateTime.fromJSDate(r.lowerBound);
+    const to = DateTime.fromJSDate(r.upperBound);
+    const toText = from.hasSame(to, 'day')
+      ? to.toLocaleString(DateTime.TIME_SIMPLE)
+      : to.toLocaleString(DateTime.DATETIME_SHORT);
+    return `${from.toLocaleString(DateTime.DATETIME_SHORT)} - ${toText}`;
+  }
+  return undefined;
+}
+
 export function FormatSeenMap(
   seenRange?: { [key: string]: IDateTimeRange },
   summaryOnly?: boolean

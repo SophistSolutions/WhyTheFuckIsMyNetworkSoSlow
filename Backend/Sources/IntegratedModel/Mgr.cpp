@@ -60,6 +60,7 @@ using WebServices::Model::NetworkAttachmentInfo;
 using WebServices::Model::NetworkCollection;
 using WebServices::Model::NetworkInterface;
 using WebServices::Model::NetworkInterfaceCollection;
+namespace History = WebServices::Model::History;
 
 namespace {
     struct MyDBAccessRep_ : IntegratedModel::Private_::DBAccess::Mgr {
@@ -99,9 +100,30 @@ namespace {
 }
 
 namespace {
+    // a row of a rollup's history: o, with the observer and run of its stored snapshot - or this instance's and run's, for
+    // one not stored yet (one of Discovery's objects now, before the database thread's next write)
+    template <typename OBJECT>
+    History::Row<OBJECT> MakeHistoryRow_ (const OBJECT& o, const Mapping<GUID, IntegratedModel::Private_::DBAccess::Snapshot<OBJECT>>& stored,
+                                          const optional<Range<DateTime>>& when)
+    {
+        if (optional<IntegratedModel::Private_::DBAccess::Snapshot<OBJECT>> s = stored.Lookup (o.fID)) {
+            return History::Row<OBJECT>{o, s->fObserver, s->fRun, when};
+        }
+        return History::Row<OBJECT>{o, sDBAccessMgr_->GetInstanceID (), sDBAccessMgr_->GetRunID (), when};
+    }
+
+    // most recently seen first; rows never seen last
+    template <typename OBJECT>
+    Sequence<History::Row<OBJECT>> MostRecentFirst_ (const Sequence<History::Row<OBJECT>>& rows)
+    {
+        return Sequence<History::Row<OBJECT>>{rows.OrderBy ([] (const History::Row<OBJECT>& l, const History::Row<OBJECT>& r) {
+            return l.fWhen and (not r.fWhen or l.fWhen->GetUpperBound () > r.fWhen->GetUpperBound ());
+        })};
+    }
+}
+
+namespace {
     constexpr chrono::duration<double> kTTLForRollupsReturned_{10s};
-    constexpr chrono::duration<double> kTTLForActiveObjectsReturned_{10s};
-    constexpr chrono::duration<double> kTTLForHistroicalDBObjectsReturned_{24h};
 
     /**
      *  \brief RollupSummary_ - Data structures representing a rollups of various bits of networking/device etc data
@@ -174,43 +196,32 @@ Sequence<IntegratedModel::Device> IntegratedModel::Mgr::GetDevices () const
 optional<IntegratedModel::Device> IntegratedModel::Mgr::GetDevice (const GUID& id, optional<Duration>* ttl) const
 {
     AssertNotNull (sDBAccessMgr_);
-    // first check rolled up devices, and then raw/unrolled up devices
-    // NOTE - this doesn't check the 'dynamic' copy of the devices - it waits til those get migrated to the DB, once ever
-    // 30 seconds roughtly...
-    auto devicesRollupCache = RollupSummary_::RolledUpDevices::GetCached (sDBAccessMgr_.get ());
-    auto result             = devicesRollupCache.GetDevices ().Lookup (id);
-    if (result) {
-        if (ttl != nullptr) {
-            Time::DurationSeconds timeSinceAppStarted = Time::clock_cast<Time::DisplayedRealtimeClock> (Time::GetTickCount ()).time_since_epoch ();
-            bool justStarted = timeSinceAppStarted < 60s; // if just started, this trick of looking at EverSeen() doesn't work (cuz maybe just not discovered yet)
-            auto everSeen = result->fSeen.EverSeen ();
-            // This isn't a super-reliable way to check - find a better more reliable way to set the ttl
-            if (not justStarted and everSeen and everSeen->GetUpperBound () + 15min < DateTime::Now ()) {
-                *ttl = 2min;
-            }
-            else {
-                *ttl = kTTLForRollupsReturned_;
-            }
+    auto result = RollupSummary_::RolledUpDevices::GetCached (sDBAccessMgr_.get ()).GetDevices ().Lookup (id);
+    if (result and ttl != nullptr) {
+        Time::DurationSeconds timeSinceAppStarted = Time::clock_cast<Time::DisplayedRealtimeClock> (Time::GetTickCount ()).time_since_epoch ();
+        bool justStarted = timeSinceAppStarted < 60s; // if just started, this trick of looking at EverSeen() doesn't work (cuz maybe just not discovered yet)
+        auto everSeen = result->fSeen.EverSeen ();
+        // This isn't a super-reliable way to check - find a better more reliable way to set the ttl
+        if (not justStarted and everSeen and everSeen->GetUpperBound () + 15min < DateTime::Now ()) {
+            *ttl = 2min;
         }
-    }
-    else {
-        if (optional<IntegratedModel::Private_::DBAccess::DeviceSnapshot> s = sDBAccessMgr_->GetDeviceSnapshots ().Lookup (id)) {
-            result                = *s;
-            result->fIDPersistent = true;
-            result->fAggregatedBy = devicesRollupCache.MapAggregatedID2ItsRollupID (id);
-            if (ttl != nullptr) {
-                auto everSeen = result->fSeen.EverSeen ();
-                // This isn't a super-reliable way to check - find a better more reliable way to set the ttl
-                if (everSeen and everSeen->GetUpperBound () >= (DateTime::Now () - 1h)) {
-                    *ttl = kTTLForActiveObjectsReturned_;
-                }
-                else {
-                    *ttl = kTTLForHistroicalDBObjectsReturned_;
-                }
-            }
+        else {
+            *ttl = kTTLForRollupsReturned_;
         }
     }
     return result;
+}
+
+optional<Sequence<History::DeviceRow>> IntegratedModel::Mgr::GetDeviceHistory (const GUID& id) const
+{
+    AssertNotNull (sDBAccessMgr_);
+    optional<Sequence<Device>> devices = RollupSummary_::RolledUpDevices::GetCached (sDBAccessMgr_.get ()).GetAggregatedDevices (id);
+    if (not devices) {
+        return nullopt;
+    }
+    Mapping<GUID, IntegratedModel::Private_::DBAccess::DeviceSnapshot> stored = sDBAccessMgr_->GetDeviceSnapshots ();
+    return MostRecentFirst_ (devices->Map<Sequence<History::DeviceRow>> (
+        [&] (const Device& d) { return MakeHistoryRow_ (d, stored, d.fSeen.EverSeen ()); }));
 }
 
 std::optional<IntegratedModel::Device::UserOverridesType> IntegratedModel::Mgr::GetDeviceUserSettings (const GUID& id) const
@@ -258,34 +269,27 @@ Sequence<IntegratedModel::Network> IntegratedModel::Mgr::GetNetworks () const
 
 optional<IntegratedModel::Network> IntegratedModel::Mgr::GetNetwork (const GUID& id, optional<Duration>* ttl) const
 {
-    // first check rolled up networks, and then raw/unrolled up networks
     AssertNotNull (sDBAccessMgr_);
     auto networkRollupsCache = RollupSummary_::RolledUpNetworks::GetCached (sDBAccessMgr_.get ());
     // the ID of a network merged into another names that other
     auto result = networkRollupsCache.GetNetworks ().Lookup (networkRollupsCache.ResolveMergedID (id));
-    if (result) {
-        if (ttl != nullptr) {
-            *ttl = kTTLForRollupsReturned_;
-        }
-    }
-    else {
-        if (optional<IntegratedModel::Private_::DBAccess::NetworkSnapshot> s = sDBAccessMgr_->GetNetworkSnapshots ().Lookup (id)) {
-            result                = *s;
-            result->fIDPersistent = true;
-            result->fAggregatedBy = networkRollupsCache.MapAggregatedID2ItsRollupID (id);
-            if (ttl != nullptr) {
-                auto everSeen = result->fSeen;
-                // This isn't a super-reliable way to check - find a better more reliable way to set the ttl
-                if (not everSeen.empty () and everSeen.GetUpperBound () >= (DateTime::Now () - 1h)) {
-                    *ttl = kTTLForActiveObjectsReturned_;
-                }
-                else {
-                    *ttl = kTTLForHistroicalDBObjectsReturned_;
-                }
-            }
-        }
+    if (result and ttl != nullptr) {
+        *ttl = kTTLForRollupsReturned_;
     }
     return result;
+}
+
+optional<Sequence<History::NetworkRow>> IntegratedModel::Mgr::GetNetworkHistory (const GUID& id) const
+{
+    AssertNotNull (sDBAccessMgr_);
+    optional<Sequence<Network>> networks = RollupSummary_::RolledUpNetworks::GetCached (sDBAccessMgr_.get ()).GetAggregatedNetworks (id);
+    if (not networks) {
+        return nullopt;
+    }
+    Mapping<GUID, IntegratedModel::Private_::DBAccess::NetworkSnapshot> stored = sDBAccessMgr_->GetNetworkSnapshots ();
+    return MostRecentFirst_ (networks->Map<Sequence<History::NetworkRow>> ([&] (const Network& n) {
+        return MakeHistoryRow_ (n, stored, n.fSeen.empty () ? optional<Range<DateTime>>{} : n.fSeen);
+    }));
 }
 
 std::optional<IntegratedModel::Network::UserOverridesType> IntegratedModel::Mgr::GetNetworkUserSettings (const GUID& id) const
@@ -315,9 +319,7 @@ Collection<IntegratedModel::NetworkInterface> IntegratedModel::Mgr::GetNetworkIn
 optional<IntegratedModel::NetworkInterface> IntegratedModel::Mgr::GetNetworkInterface (const GUID& id, optional<Duration>* ttl) const
 {
     AssertNotNull (sDBAccessMgr_);
-    // AS OF 2022-11-02 this returned the currently active network interfaces, but changed (2022-11-02) to mimic other accessors (rollups returned by default then raw records)
-    auto networkInterfacesCache = RollupSummary_::RolledUpNetworkInterfaces::GetCached (sDBAccessMgr_.get ());
-    auto result                 = networkInterfacesCache.GetNetworkInterfacess ().Lookup (id);
+    auto result = RollupSummary_::RolledUpNetworkInterfaces::GetCached (sDBAccessMgr_.get ()).GetNetworkInterfacess ().Lookup (id);
     if (result) {
         if (ttl != nullptr) {
             *ttl = kTTLForRollupsReturned_;
@@ -329,19 +331,37 @@ optional<IntegratedModel::NetworkInterface> IntegratedModel::Mgr::GetNetworkInte
             result->fAttachedToDevices = Set<GUID>{i->fID};
         }
     }
-    else {
-        if (optional<IntegratedModel::Private_::DBAccess::NetworkInterfaceSnapshot> s = sDBAccessMgr_->GetNetworkInterfaceSnapshots ().Lookup (id)) {
-            result                     = *s;
-            result->fIDPersistent      = true;
-            result->fAggregatedBy      = networkInterfacesCache.MapAggregatedID2ItsRollupID (id);
-            result->fAttachedToDevices = networkInterfacesCache.GetAttachedToDeviceIDs (id);
-            if (ttl != nullptr) {
-                // @todo MUST FIX THIS - sometimes need more info to tell if its a recent one or ancient
-                *ttl = kTTLForActiveObjectsReturned_;
+    return result;
+}
+
+optional<Sequence<History::NetworkInterfaceRow>> IntegratedModel::Mgr::GetNetworkInterfaceHistory (const GUID& id) const
+{
+    AssertNotNull (sDBAccessMgr_);
+    auto interfaceRollups = RollupSummary_::RolledUpNetworkInterfaces::GetCached (sDBAccessMgr_.get ());
+    if (not interfaceRollups.GetNetworkInterfacess ().Lookup (id)) {
+        return nullopt;
+    }
+    auto deviceRollups = RollupSummary_::RolledUpDevices::GetCached (sDBAccessMgr_.get ());
+    Mapping<GUID, IntegratedModel::Private_::DBAccess::NetworkInterfaceSnapshot> stored = sDBAccessMgr_->GetNetworkInterfaceSnapshots ();
+    Sequence<History::NetworkInterfaceRow>                                        result;
+    for (NetworkInterface ni : interfaceRollups.GetRawNetworkInterfaces (interfaceRollups.GetConcreteIDsForRollup (id))) {
+        // an interface has no seen of its own: it was seen when the devices it was on were
+        optional<Range<DateTime>> when;
+        Set<GUID>                 deviceRollupIDs;
+        for (const GUID& deviceID : interfaceRollups.GetAttachedToDeviceIDs (ni.fID).value_or (Set<GUID>{})) {
+            if (optional<GUID> rollupID = deviceRollups.MapAggregatedID2ItsRollupID (deviceID)) {
+                deviceRollupIDs += *rollupID;
+            }
+            if (optional<Device> d = deviceRollups.GetAggregatedDevice (deviceID)) {
+                if (optional<Range<DateTime>> seen = d->fSeen.EverSeen ()) {
+                    when = when ? when->UnionBounds (*seen) : *seen;
+                }
             }
         }
+        ni.fAttachedToDevices = deviceRollupIDs.empty () ? optional<Set<GUID>>{} : deviceRollupIDs;
+        result += MakeHistoryRow_ (ni, stored, when);
     }
-    return result;
+    return MostRecentFirst_ (result);
 }
 
 uintmax_t IntegratedModel::Mgr::GetDBFileSize () const

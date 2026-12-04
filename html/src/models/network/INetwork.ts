@@ -1,6 +1,7 @@
 import { IGeographicLocation } from '../network/IGeographicLocation';
 import { IInternetServiceProvider } from '../network/IInternetServiceProvider';
 import { IDateTimeRange } from '../common/IDateTimeRange';
+import { IHistoryRowFields } from '../common/IHistoryRow';
 
 export interface INetwork_UserOverridesType {
   name?: string;
@@ -13,10 +14,8 @@ export interface INetwork_UserOverridesType {
 
 export interface INetwork {
   id: string;
-  aggregatedBy?: string;
   aggregatesReversibly?: string[];
   aggregatesIrreversibly?: string[];
-  idIsPersistent?: boolean;
   identifiedBy?: string; // Model.h's Network::IdentifiedBy: 'Gateway-Hardware-Address', 'Address-Range-And-Gateway', ...
   DNSServers: string[];
   attachedInterfaces: string[]; // MOSTLY IGNORED - but keep around cuz maybe handy in debugging
@@ -31,3 +30,5 @@ export interface INetwork {
   userOverrides?: INetwork_UserOverridesType;
   debugProps?: object;
 }
+
+export interface INetworkHistoryRow extends INetwork, IHistoryRowFields {}

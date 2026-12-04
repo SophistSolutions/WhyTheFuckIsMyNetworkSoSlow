@@ -31,6 +31,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel {
     using WebServices::Model::NetworkCollection;
     using WebServices::Model::NetworkInterface;
     using WebServices::Model::NetworkInterfaceCollection;
+    namespace History = WebServices::Model::History;
 
     /**
      *  Wrapper on the discovered devices and networks, as well as persistence. It adds its own IDs, separate
@@ -69,10 +70,16 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel {
 
     public:
         /**
-         *  Note that 'id' could refer to a rolled-up device, or an aggregated device, and the appropriate type of Device object
-         *  will be returned. If the id doesn't refer to a device, this returns nullopt, not an exception.
+         *  The rolled up device with this ID - nullopt if there is none, not an exception
          */
         nonvirtual optional<Device> GetDevice (const Common::GUID& id, optional<Duration>* ttl = nullptr) const;
+
+    public:
+        /**
+         *  The history of the rolled up device with this ID (History::Row), most recently seen first - nullopt if there is no
+         *  such device
+         */
+        nonvirtual optional<Sequence<History::DeviceRow>> GetDeviceHistory (const Common::GUID& id) const;
 
     public:
         /**
@@ -101,8 +108,15 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel {
 
     public:
         /**
+         *  The rolled up network with this ID, or that the user merged the network with this ID into - nullopt if there is none
          */
         nonvirtual std::optional<Network> GetNetwork (const Common::GUID& id, optional<Duration>* ttl = nullptr) const;
+
+    public:
+        /**
+         *  As GetDeviceHistory, for the network GetNetwork (id) returns
+         */
+        nonvirtual optional<Sequence<History::NetworkRow>> GetNetworkHistory (const Common::GUID& id) const;
 
     public:
         /**
@@ -124,8 +138,15 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel {
 
     public:
         /**
+         *  The rolled up network interface with this ID - nullopt if there is none
          */
         nonvirtual std::optional<NetworkInterface> GetNetworkInterface (const Common::GUID& id, optional<Duration>* ttl = nullptr) const;
+
+    public:
+        /**
+         *  As GetDeviceHistory, for a network interface
+         */
+        nonvirtual optional<Sequence<History::NetworkInterfaceRow>> GetNetworkInterfaceHistory (const Common::GUID& id) const;
 
     public:
         nonvirtual uintmax_t GetDBFileSize () const;

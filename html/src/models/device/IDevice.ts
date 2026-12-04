@@ -1,6 +1,7 @@
 import { DeviceTypeEnum } from '@/models/device/DeviceTypeEnum';
 import { OperatingSystem } from '@/models/OperatingSystem';
 import { IDateTimeRange } from '../common/IDateTimeRange';
+import { IHistoryRowFields } from '../common/IHistoryRow';
 
 export interface INetworkAttachmentInfo {
   hardwareAddresses: string[];
@@ -23,10 +24,8 @@ export interface IDevice_UserOverridesType {
 
 export interface IDevice {
   id: string;
-  aggregatedBy?: string;
   aggregatesReversibly?: string[];
   aggregatesIrreversibly?: string[];
-  idIsPersistent?: boolean;
   attachedNetworks: { [key: string]: INetworkAttachmentInfo };
   attachedNetworkInterfaces: string[];
   name: string;
@@ -41,3 +40,5 @@ export interface IDevice {
   userOverrides?: IDevice_UserOverridesType;
   debugProps?: object;
 }
+
+export interface IDeviceHistoryRow extends IDevice, IHistoryRowFields {}

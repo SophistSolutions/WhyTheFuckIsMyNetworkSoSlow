@@ -27,6 +27,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
     using namespace Stroika::Foundation;
     using Stroika::Foundation::Common::GUID;
     using Stroika::Foundation::Containers::Mapping;
+    using Stroika::Foundation::Containers::Sequence;
     using Stroika::Foundation::Containers::Set;
     using Stroika::Foundation::Execution::Synchronized;
     using Stroika::Foundation::Traversal::Iterable;
@@ -88,6 +89,13 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
          *  another (Network::UserOverridesType::fAggregateNetworks) - then that one's, so a link holding it still works.
          */
         nonvirtual GUID ResolveMergedID (const GUID& rollupID) const;
+
+    public:
+        /**
+         *  The networks rolled into the network rollupID names (ResolveMergedID), as this rollup merged them in, but naming
+         *  the rollups of their interfaces - its history. nullopt if it has no such network.
+         */
+        nonvirtual optional<Sequence<Network>> GetAggregatedNetworks (const GUID& rollupID) const;
 
     public:
         /**

@@ -8,7 +8,6 @@ import { INetworkInterface } from '../models/network/INetworkInterface';
 
 import NetworkInterfaceDetails from '../components/NetworkInterfaceDetails.vue';
 
-import { FormatIDateTimeRange } from '../models/network/Utils';
 import { useNetStateStore } from '../stores/Net-State-store';
 
 const $q = useQuasar();
@@ -51,13 +50,6 @@ let owningDevice: ComputedRef<IDevice | undefined> = computed(() => {
   }
   return undefined;
 });
-let networkInterfaceSeen: ComputedRef<object | undefined> = computed(() => {
-  if (owningDevice.value?.seen) {
-    return owningDevice.value?.seen['Ever'];
-  }
-  return undefined;
-});
-
 function doFetches_() {
   store.fetchNetworkInterfaces([route.params.id as string]);
   if (owningDeviceID.value) {
@@ -72,26 +64,11 @@ watch(
       doFetches_(); // first time didn't know device to fetch, so refetch...
     }
     if (networkInterface) {
-      if (networkInterface.aggregatedBy) {
-        emit('update:breadcrumbs', [
-          { text: 'Home', href: '/#/' },
-          { text: 'Network Interfaces' },
-          {
-            text: networkInterface.friendlyName,
-            href: '/#/network-interface/' + networkInterface.aggregatedBy,
-          },
-          {
-            text: FormatIDateTimeRange(networkInterfaceSeen.value, true),
-            disabled: true,
-          },
-        ]);
-      } else {
-        emit('update:breadcrumbs', [
-          { text: 'Home', href: '/#/' },
-          { text: 'Network Interfaces' },
-          { text: networkInterface.friendlyName, disabled: true },
-        ]);
-      }
+      emit('update:breadcrumbs', [
+        { text: 'Home', href: '/#/' },
+        { text: 'Network Interfaces' },
+        { text: networkInterface.friendlyName, disabled: true },
+      ]);
     }
   },
   { immediate: true }
@@ -108,9 +85,6 @@ watch(
             ? 'loading...'
             : '"' + networkInterface.friendlyName + '"'
         }}
-        <span class="snapshot" v-if="networkInterface?.aggregatedBy"
-          >{snapshot}</span
-        >
       </q-card-section>
       <q-card-section style="margin-top: 0">
         <NetworkInterfaceDetails

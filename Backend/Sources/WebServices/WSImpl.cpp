@@ -433,6 +433,17 @@ tuple<Device, Duration> WSImpl::GetDevice (const String& id) const
     Throw (ClientErrorException{"no such id"sv});
 }
 
+Sequence<History::DeviceRow> WSImpl::GetDeviceHistory (const String& id) const
+{
+    Debug::TimingTrace                              ttrc{L"WSImpl::GetDeviceHistory", 100ms};
+    Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
+    GUID rollupID = ClientErrorException::TreatExceptionsAsClientError ([&] () { return GUID{id}; });
+    if (auto h = IntegratedModel::Mgr::sThe.GetDeviceHistory (rollupID)) {
+        return *h;
+    }
+    Throw (ClientErrorException{"no such id"sv});
+}
+
 void WSImpl::PatchDevice (const String& id, const DataExchange::JSON::Patch::OperationItemsType& patchDoc) const
 {
     Debug::TraceContextBumper ctx{"WSImpl::PatchDevice", "id={}, patchDoc={}"_f, id, patchDoc};
@@ -543,6 +554,17 @@ tuple<Network, Duration> WSImpl::GetNetwork (const String& id) const
     optional<Duration> ttl;
     if (auto d = IntegratedModel::Mgr::sThe.GetNetwork (compareWithID, &ttl)) {
         return make_tuple (*d, Memory::ValueOf (ttl));
+    }
+    Throw (ClientErrorException{"no such id"sv});
+}
+
+Sequence<History::NetworkRow> WSImpl::GetNetworkHistory (const String& id) const
+{
+    Debug::TimingTrace                              ttrc{L"WSImpl::GetNetworkHistory", 100ms};
+    Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
+    GUID rollupID = ClientErrorException::TreatExceptionsAsClientError ([&] () { return GUID{id}; });
+    if (auto h = IntegratedModel::Mgr::sThe.GetNetworkHistory (rollupID)) {
+        return *h;
     }
     Throw (ClientErrorException{"no such id"sv});
 }
@@ -658,6 +680,17 @@ tuple<NetworkInterface, Duration> WSImpl::GetNetworkInterface (const String& id)
     optional<Duration> ttl;
     if (auto ni = IntegratedModel::Mgr::sThe.GetNetworkInterface (compareWithID, &ttl)) {
         return make_tuple (*ni, Memory::ValueOf (ttl));
+    }
+    Throw (ClientErrorException{"no such id"sv});
+}
+
+Sequence<History::NetworkInterfaceRow> WSImpl::GetNetworkInterfaceHistory (const String& id) const
+{
+    Debug::TimingTrace                              ttrc{L"WSImpl::GetNetworkInterfaceHistory", 100ms};
+    Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
+    GUID rollupID = ClientErrorException::TreatExceptionsAsClientError ([&] () { return GUID{id}; });
+    if (auto h = IntegratedModel::Mgr::sThe.GetNetworkInterfaceHistory (rollupID)) {
+        return *h;
     }
     Throw (ClientErrorException{"no such id"sv});
 }

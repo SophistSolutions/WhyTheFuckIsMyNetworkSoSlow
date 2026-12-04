@@ -4,7 +4,6 @@ import { useRoute } from "vue-router";
 
 import { IDevice } from "../models/device/IDevice";
 import { useQuasar } from "quasar";
-import { FormatSeenMap, FormatIDateTimeRange } from "../models/network/Utils";
 
 // Components
 import DeviceDetails from "../components/DeviceDetails.vue";
@@ -50,13 +49,6 @@ const route = useRoute();
 let device: ComputedRef<IDevice | null> = computed(() => {
   return store.getDevice(route.params.id as string);
 });
-let deviceSeen: ComputedRef<object | undefined> = computed(() => {
-  if (device.value?.seen) {
-    return device.value?.seen["Ever"];
-  }
-  return undefined;
-});
-
 function doReScan() {
   deviceDetails.value?.rescanDevice();
 }
@@ -71,38 +63,22 @@ watch(
   () => device.value,
   async (device) => {
     // @todo CODE sharing with predefined routes
-    // console.log(`entering wtch device=${device}, device.aggregatedBy=${device?.aggregatedBy}`)
     if (device) {
-      if (device.aggregatedBy) {
-        emit("update:breadcrumbs", [
-          { text: "Home", href: "/#/" },
-          { text: "Devices", href: "/#/devices" },
-          {
-            text: device.names[0].name,
-            href: "/#/device/" + device.aggregatedBy,
-          },
-          {
-            text: FormatIDateTimeRange(deviceSeen.value, true),
-            disabled: true,
-          },
-        ]);
-      } else {
-        emit("update:breadcrumbs", [
-          { text: "Home", href: "/#/" },
-          { text: "Devices", href: "/#/devices" },
-          { text: device.names[0].name, disabled: true },
-        ]);
-        emit("update:contextMenu", [
-          { name: "Edit Device Name", enabled: true, onClick: doEditName },
-          {
-            name: "Edit Device Notes",
-            enabled: true,
-            onClick: doEditNotes,
-            dividerAfter: true,
-          },
-          { name: "Re-Scan this device", enabled: true, onClick: doReScan },
-        ]);
-      }
+      emit("update:breadcrumbs", [
+        { text: "Home", href: "/#/" },
+        { text: "Devices", href: "/#/devices" },
+        { text: device.names[0].name, disabled: true },
+      ]);
+      emit("update:contextMenu", [
+        { name: "Edit Device Name", enabled: true, onClick: doEditName },
+        {
+          name: "Edit Device Notes",
+          enabled: true,
+          onClick: doEditNotes,
+          dividerAfter: true,
+        },
+        { name: "Re-Scan this device", enabled: true, onClick: doReScan },
+      ]);
     }
   },
   { immediate: true }
@@ -135,7 +111,6 @@ var showSeenDetails = ref(false);
       <q-card-section class="text-subtitle2" style="padding-bottom: 0">
         Device Details for
         {{ device == null ? "loading..." : '"' + device.name + '"' }}
-        <span class="snapshot" v-if="device?.aggregatedBy">{snapshot}</span>
       </q-card-section>
       <q-card-section>
         <DeviceDetails
