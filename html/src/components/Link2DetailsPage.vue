@@ -10,7 +10,7 @@ const props = defineProps({
     round
     dense
     title="View more details in new page"
-    :to="props.link"
+    :href="props.link"
     target="_blank"
   >
     <img src="images/as-new-page-link.png" width="19" />
