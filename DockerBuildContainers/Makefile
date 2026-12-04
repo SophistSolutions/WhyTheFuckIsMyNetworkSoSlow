@@ -116,6 +116,9 @@ endif
 # than the service's (80 by default; 8080 on medusa). Ctrl+C stops it. The tree is mounted at its own path, so its links
 # still resolve. TEST_CONTAINER_DOCKER_ARGS replaces -it: e.g. "-d --name wtf-test --cpus=2" runs it in the background,
 # capped at 2 CPUs (docker stop wtf-test ends it).
+# --run-as-service, as Installers/Docker/entrypoint.sh, for the same reason: until
+# https://github.com/SophistSolutions/Stroika/issues/1273 is fixed (3.0d26), only it shuts down cleanly on SIGTERM - under
+# --run-directly, PID 1 ignored docker stop's, and was killed when its timeout ran out.
 #	make run-test-container WTF_TREE=/Sandbox/claude/WTF-protagoras-2604 CONFIGURATION=Debug
 WTF_TREE?=$(abspath ..)
 CONFIGURATION?=Debug
@@ -132,7 +135,7 @@ endif
 		-v ${WTF_TREE}:${WTF_TREE} \
 		-v ${TEST_CONTAINER_DATA_VOLUME}:/var/opt/WhyTheFuckIsMyNetworkSoSlow \
 		${TEST_CONTAINER_IMAGE} \
-		bash -c 'test -f /var/opt/WhyTheFuckIsMyNetworkSoSlow/AppSettings.json || echo "{ \"WebServerPort\": ${TEST_CONTAINER_PORT} }" > /var/opt/WhyTheFuckIsMyNetworkSoSlow/AppSettings.json; exec ${WTF_TREE}/Builds/${CONFIGURATION}/WhyTheFuckIsMyNetworkSoSlow/WhyTheFuckIsMyNetworkSoSlow-Backend --run-directly'
+		bash -c 'test -f /var/opt/WhyTheFuckIsMyNetworkSoSlow/AppSettings.json || echo "{ \"WebServerPort\": ${TEST_CONTAINER_PORT} }" > /var/opt/WhyTheFuckIsMyNetworkSoSlow/AppSettings.json; rm -f /run/WhyTheFuckIsMyNetworkSoSlow-Service.pid; exec ${WTF_TREE}/Builds/${CONFIGURATION}/WhyTheFuckIsMyNetworkSoSlow/WhyTheFuckIsMyNetworkSoSlow-Backend --run-as-service'
 
 
 # Install a built .deb in a clean Ubuntu container - it has no systemd, so the postinst skips systemctl - and run the
