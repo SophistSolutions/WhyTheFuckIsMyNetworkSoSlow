@@ -102,7 +102,8 @@ Stroika's build section applies. The WTF-specific parts:
 - Its state is in `C:\ProgramData\WhyTheFuckIsMyNetworkSoSlow\` or `/var/opt/WhyTheFuckIsMyNetworkSoSlow/`:
   `AppSettings.json`, and the database (by default the directory `db-localDBDir-v5`; an AppSettings naming an earlier
   default, `-v1` to `-v4`, moves to it - `kEarlierDefaultDBRoots_` in Common/DB.cpp). Until the database has loaded, the API
-  answers 503.
+  answers 503. `--data-dir DIR` puts all of that in DIR instead: so a second instance (old code against new, say) can run
+  beside the first, with its own `AppSettings.json` - set its `WebServerPort` there.
 - There are no automated tests. A check is the build (with its warnings, as in Stroika), then a run: `curl` `/api/v1/about`,
   `/api/v1/healthcheck`, `/api/v1/devices?recurse=true`, `/api/v1/networks?recurse=true` and
   `/api/v1/network-interfaces?recurse=true`, and the UI's Devices and Networks pages. Discovery needs a real network

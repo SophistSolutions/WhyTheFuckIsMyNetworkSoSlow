@@ -67,6 +67,9 @@ namespace {
         cerr << "\t--" << String (Main::CommandNames::kReloadConfiguration) << "  /* Reload service configuration */" << endl;
         cerr << "\t--" << String{Main::CommandNames::kPause} << "                 /* Service/Control Function: Pause the service */" << endl;
         cerr << "\t--" << String{Main::CommandNames::kContinue} << "              /* Service/Control Function: Continue the paused service */" << endl;
+        cerr << "\t--data-dir DIR          /* Keep AppSettings.json and the database in DIR, not the default data directory - to run a "
+                "second instance, say, with --run-directly */"
+             << endl;
         cerr << "\t--Status                /* Service/Control Function: Print status of running service */ " << endl;
         cerr << "\t--Version               /* print this application version */ " << endl;
         cerr << "\t--help                  /* Print this help. */ " << endl;
@@ -128,6 +131,20 @@ int main (int argc, const char* argv[])
      */
     Logger::sThe.SetAppenders (make_shared<Logger::StreamAppender> (
         IO::FileSystem::FileOutputStream::New (STDOUT_FILENO, IO::FileSystem::FileStream::AdoptFDPolicy::eDisconnectOnDestruction)));
+
+    /*
+     *  --data-dir: set before anything reads the data directory - AppSettings first
+     */
+    try {
+        const CommandLine::Option kDataDirOpt_{.fLongName = "data-dir"sv, .fSupportsArgument = true, .fHelpArgName = "DIR"sv};
+        if (optional<String> dataDir = args.GetArgument (kDataDirOpt_)) {
+            BackendApp::Common::SetDataDirectory (dataDir->As<filesystem::path> ());
+        }
+    }
+    catch (const Execution::InvalidCommandLineArgument& e) {
+        cerr << "Error: " << e.As<String> () << endl;
+        return EXIT_FAILURE;
+    }
     BackendApp::Common::gAppConfiguration.AssureLoaded ();
 
     /*
@@ -157,6 +174,7 @@ int main (int argc, const char* argv[])
 #if qStroika_Foundation_Debug_TraceToFile
     Logger::sThe.Log (Logger::eInfo, "Debugging Log2TraceFile: {}"_f, Debug::GetTraceFileName ());
 #endif
+    Logger::sThe.Log (Logger::eInfo, "Data directory: {}"_f, BackendApp::Common::GetDataDirectory ());
 
     /*
      *  Parse command line arguments, and start looking at options.

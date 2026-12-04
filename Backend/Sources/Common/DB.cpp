@@ -15,7 +15,6 @@
 #include "Stroika/Foundation/Debug/TimingTrace.h"
 #include "Stroika/Foundation/Execution/Sleep.h"
 #include "Stroika/Foundation/Execution/Synchronized.h"
-#include "Stroika/Foundation/IO/FileSystem/WellKnownLocations.h"
 
 #include "../Common/AppConfiguration.h"
 
@@ -47,7 +46,7 @@ namespace {
             return p;
         }
         if (p.is_relative ()) {
-            return IO::FileSystem::WellKnownLocations::GetApplicationData () / "WhyTheFuckIsMyNetworkSoSlow" / p;
+            return WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common::GetDataDirectory () / p;
         }
         return p;
     }

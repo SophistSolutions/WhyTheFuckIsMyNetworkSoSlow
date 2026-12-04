@@ -3,10 +3,13 @@
  */
 #include "Stroika/Frameworks/StroikaPreComp.h"
 
+#include <atomic>
+
 #include "Stroika/Foundation/Characters/ToString.h"
 #include "Stroika/Foundation/Common/Property.h"
 #include "Stroika/Foundation/Debug/Trace.h"
 #include "Stroika/Foundation/Execution/Synchronized.h"
+#include "Stroika/Foundation/IO/FileSystem/WellKnownLocations.h"
 #include "Stroika/Foundation/IO/Network/Transfer/Connection.h"
 
 #include "AppConfiguration.h"
@@ -28,6 +31,40 @@ using namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common;
 
 using WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common::AppConfigurationType;
 using WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common::Private_::AppConfiguration_Storage_IMPL_;
+
+/*
+ ********************************************************************************
+ ************************* Common::GetDataDirectory *****************************
+ ********************************************************************************
+ */
+namespace {
+    // Set at most once, at startup, before anything reads it - and so before other threads exist: no lock needed
+    optional<filesystem::path> sDataDirectory_;
+#if qStroika_Foundation_Debug_AssertionsChecked
+    atomic<bool> sDataDirectoryRead_{false};
+#endif
+}
+
+filesystem::path WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common::GetDataDirectory ()
+{
+#if qStroika_Foundation_Debug_AssertionsChecked
+    sDataDirectoryRead_ = true;
+#endif
+    return sDataDirectory_ ? *sDataDirectory_ : IO::FileSystem::WellKnownLocations::GetApplicationData () / "WhyTheFuckIsMyNetworkSoSlow";
+}
+
+/*
+ ********************************************************************************
+ ************************* Common::SetDataDirectory *****************************
+ ********************************************************************************
+ */
+void WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common::SetDataDirectory (const filesystem::path& dir)
+{
+#if qStroika_Foundation_Debug_AssertionsChecked
+    Require (not sDataDirectoryRead_);
+#endif
+    sDataDirectory_ = filesystem::absolute (dir);
+}
 
 /*
  ********************************************************************************
@@ -125,7 +162,9 @@ const ObjectVariantMapper AppConfigurationType::kMapper = [] () {
  */
 AppConfiguration_Storage_IMPL_::AppConfiguration_Storage_IMPL_ ()
     : fOptionsFile_{"AppSettings"sv, AppConfigurationType::kMapper, OptionsFile::kDefaultUpgrader,
-                    OptionsFile::mkFilenameMapper ("WhyTheFuckIsMyNetworkSoSlow"sv)}
+                    [] (const String& moduleName, const String& fileSuffix) -> filesystem::path {
+                        return GetDataDirectory () / (moduleName + fileSuffix).As<filesystem::path> ();
+                    }}
     , fActualCurrentConfigData_{fOptionsFile_.Read<AppConfigurationType> (AppConfigurationType{})}
 {
     Set (fActualCurrentConfigData_); // assure derived data (and changed fields etc) up to date

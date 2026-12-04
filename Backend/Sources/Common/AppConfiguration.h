@@ -22,6 +22,23 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common {
     using namespace Stroika::Foundation;
 
     /**
+     *  \brief WTF's data directory: AppSettings.json, and the database and its backup when AppSettings names them by relative
+     *         paths (as by default).
+     *
+     *  By default IO::FileSystem::WellKnownLocations::GetApplicationData () / "WhyTheFuckIsMyNetworkSoSlow"
+     *  (C:\ProgramData\WhyTheFuckIsMyNetworkSoSlow, /var/opt/WhyTheFuckIsMyNetworkSoSlow); the command line's --data-dir
+     *  names another, so that two instances, each with its own settings, database and port, can run on one host.
+     */
+    filesystem::path GetDataDirectory ();
+
+    /**
+     *  \brief Make dir (made absolute) the data directory GetDataDirectory () returns.
+     *
+     *  \req Called before anything reads the data directory - before gAppConfiguration is first used
+     */
+    void SetDataDirectory (const filesystem::path& dir);
+
+    /**
      *  This is the type of object stored in configuration.
      */
     struct AppConfigurationType {

@@ -12,7 +12,6 @@
 #include "Stroika/Foundation/Database/Document/ObjectCollection.h"
 #include "Stroika/Foundation/Debug/TimingTrace.h"
 #include "Stroika/Foundation/Execution/Logger.h"
-#include "Stroika/Foundation/IO/FileSystem/WellKnownLocations.h"
 
 #include "../../Common/AppConfiguration.h"
 #include "../../Common/BLOBMgr.h"
@@ -657,7 +656,7 @@ void Mgr::BackupDB2_ (const filesystem::path& backupFile)
             fullBackupFileName = "backup.json"sv;
         }
         if (fullBackupFileName.is_relative ()) {
-            fullBackupFileName = IO::FileSystem::WellKnownLocations::GetApplicationData () / "WhyTheFuckIsMyNetworkSoSlow" / fullBackupFileName;
+            fullBackupFileName = BackendApp::Common::GetDataDirectory () / fullBackupFileName;
         }
 
         LocalDocumentDB::Options options{.fInternallySynchronizedLetter = Execution::eInternallySynchronized,
