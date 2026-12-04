@@ -49,12 +49,9 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
     using Stroika::Foundation::Time::Duration;
 
     using WebServices::Model::Device;
-    using WebServices::Model::DeviceCollection;
     using WebServices::Model::Network;
     using WebServices::Model::NetworkAttachmentInfo;
-    using WebServices::Model::NetworkCollection;
     using WebServices::Model::NetworkInterface;
-    using WebServices::Model::NetworkInterfaceCollection;
 
     /**
      *  An automatic anchor (Documentation/Design.md, "IDs are anchors"): a device rollup's ID, stored with the hardware
@@ -409,14 +406,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         Synchronized<Document::ObjectCollection::Ptr<NetworkInterfaceAnchor>>          fNetworkInterfaceAnchorsTableConnection_;
         Synchronized<Document::ObjectCollection::Ptr<ExternalDeviceUserSettingsElt_>>  fDeviceUserSettingsTableConnection_;
         Synchronized<Document::ObjectCollection::Ptr<ExternalNetworkUserSettingsElt_>> fNetworkUserSettingsTableConnection_;
-        Document::ObjectCollection::Ptr<Device>           fDeviceTableConnection_;  // only accessed from a background database thread
-        Document::ObjectCollection::Ptr<Network>          fNetworkTableConnection_; // ''
-        Document::ObjectCollection::Ptr<NetworkInterface> fNetworkInterfaceTableConnection_; // ''
-        Synchronized<DeviceCollection>                    fDBDevices_;                       // mirror database contents in RAM
-        Synchronized<NetworkCollection>                   fDBNetworks_;                      // ''
-        Synchronized<NetworkInterfaceCollection>          fDBNetworkInterfaces_;             // ''
-        InstanceRecord_                                   fInstance_;                        // set in the constructor, then constant
-        const GUID                                        fRunID_{GUID::GenerateNew ()};
+        InstanceRecord_                                                                fInstance_; // set in the constructor, then constant
+        const GUID                                                                     fRunID_{GUID::GenerateNew ()};
         Document::ObjectCollection::Ptr<DeviceSnapshot>  fDeviceSnapshotTableConnection_; // only accessed from a background database thread
         Document::ObjectCollection::Ptr<NetworkSnapshot> fNetworkSnapshotTableConnection_;                   // ''
         Document::ObjectCollection::Ptr<NetworkInterfaceSnapshot> fNetworkInterfaceSnapshotTableConnection_; // ''

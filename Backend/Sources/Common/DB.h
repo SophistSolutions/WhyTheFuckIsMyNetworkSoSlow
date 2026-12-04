@@ -46,10 +46,6 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common {
         nonvirtual Database::Document::Connection::Ptr CreateCachedInternallySynchronizedConnection_ () const;
 
     public:
-        template <typename T>
-        nonvirtual T AddOrMergeUpdate (Document::ObjectCollection::Ptr<T> dbCollection, const T& d);
-
-    public:
         static const ReadOnlyProperty<filesystem::path> pFileName;
 
     public:

@@ -224,17 +224,17 @@ Two kinds of data, handled differently:
   different random MAC per Wi-Fi network) - hence wildcard matching and stable non-MAC attributes.
 - Two vantage points separate "the network is bad" from "this host's Wi-Fi is bad".
 
-## Where the code stands (2026-12-03)
+## Where the code stands (2026-12-04)
 
 | Design | Today |
 |---|---|
 | Snapshots carry no identity | Discovery gives each object a per-run ID before storing: devices sharing a MAC are one, or an IP when one of them has no MAC (`FindMatchingDevice_`); networks with the same gateway IPs and address ranges are one (`genProperNetworkIDAndSeen`) |
-| Stored by key, never overwritten | Snapshots as planned ("Step 2 in detail": `DeviceSnapshots`, `NetworkSnapshots`, `NetworkInterfaceSnapshots`, with the observer from `Instance`), written every 30 s. Also still one record per Discovery ID, read by nothing (commit 4 drops them) |
+| Stored by key, never overwritten | Snapshots as planned ("Step 2 in detail": `DeviceSnapshots`, `NetworkSnapshots`, `NetworkInterfaceSnapshots`, with the observer from `Instance`), written every 30 s - the only thing stored of what Discovery sees. The per-run records earlier builds stored (`Devices`, `Networks`, `NetworkInterfaces`) stay in their database, unread |
 | Rollup recomputed from snapshots | Yes - `RolledUpDevices`, `RolledUpNetworks`, `RolledUpNetworkInterfaces` are rebuilt at each start from the stored snapshots, and take in Discovery's objects as their current snapshots (`GetCurrentDeviceSnapshots`, ...) at each fill |
 | Identity is the attributes | Networks: yes, by the Matching rules (`Match_` in RolledUpNetworks.cpp), with Stroika 3.0d25's interface types; a network whose gateway MAC is not known yet waits up to 3 minutes for it. The API's `identifiedBy` names a network's strong attribute, and the UI marks one identified without its gateway MAC. Interfaces: yes, by the Matching rules (`Match_` in RolledUpNetworkInterfaces.cpp) |
 | IDs are anchors | Automatic anchors, in their own tables, apart from user settings: a device anchor holds the first device's MAC set, a network or interface anchor the identity it was first seen with. Each starts an empty rollup, listed once something rolls into it. No aliases: two anchors' groups never become one |
 | User overrides | User settings - names, notes, tags, merges. A network merge names the merged networks' IDs (`aggregateNetworks`; each then names the network it was merged into), gateway MACs, or the IDs of the interfaces it is seen through (`aggregateNetworkInterfaces`). No splits |
-| Aging | None: every run's records, and every anchor, are kept |
+| Aging | None: every snapshot, and every anchor, is kept |
 | Measurements | Interface link speeds and "seen" ranges (one per way of seeing); no latency or DNS data |
 | Peers | None. Discovery searches for and listens to SSDP; WTF does not advertise itself |
 

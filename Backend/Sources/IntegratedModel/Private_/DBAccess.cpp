@@ -45,12 +45,9 @@ using namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices;
 using Stroika::Foundation::Common::GUID;
 
 using WebServices::Model::Device;
-using WebServices::Model::DeviceCollection;
 using WebServices::Model::Network;
 using WebServices::Model::NetworkAttachmentInfo;
-using WebServices::Model::NetworkCollection;
 using WebServices::Model::NetworkInterface;
-using WebServices::Model::NetworkInterfaceCollection;
 
 using IntegratedModel::Private_::DBAccess::DeviceAnchor;
 using IntegratedModel::Private_::DBAccess::DeviceSnapshot;
@@ -189,10 +186,6 @@ Mgr::Mgr ()
         Document::ObjectCollection::New<ExternalDeviceUserSettingsElt_> (conn.CreateCollection ("DeviceUserSettings"sv), kDBObjectMapper_);
     fNetworkUserSettingsTableConnection_ =
         Document::ObjectCollection::New<ExternalNetworkUserSettingsElt_> (conn.CreateCollection ("NetworkUserSettings"sv), kDBObjectMapper_);
-    fDeviceTableConnection_  = Document::ObjectCollection::New<Device> (conn.CreateCollection ("Devices"sv), kDBObjectMapper_);
-    fNetworkTableConnection_ = Document::ObjectCollection::New<Network> (conn.CreateCollection ("Networks"sv), kDBObjectMapper_);
-    fNetworkInterfaceTableConnection_ =
-        Document::ObjectCollection::New<NetworkInterface> (conn.CreateCollection ("NetworkInterfaces"sv), kDBObjectMapper_);
     fDeviceSnapshotTableConnection_ = Document::ObjectCollection::New<DeviceSnapshot> (conn.CreateCollection ("DeviceSnapshots"sv), kDBObjectMapper_);
     fNetworkSnapshotTableConnection_ = Document::ObjectCollection::New<NetworkSnapshot> (conn.CreateCollection ("NetworkSnapshots"sv), kDBObjectMapper_);
     fNetworkInterfaceSnapshotTableConnection_ =
@@ -564,51 +557,10 @@ void Mgr::BackgroundDatabaseThread_ ()
     _OneTimeStartupLoadDB (); // if this fails we fail (has internal retry where appropriate)
     while (true) {
         try {
-            // periodically write the latest discovered data to the database
+            // periodically write the latest discovered data to the database: the current snapshots (Documentation/Design.md,
+            // "Step 2 in detail")
             Debug::TraceContextBumper ctx1{"inner loop"};
 
-            Sequence<NetworkInterface> discoveredNetworkInterfaces = FromDiscovery::GetNetworkInterfaces ();
-            Sequence<Network>          discoveredNetworks          = FromDiscovery::GetNetworks ();
-            Sequence<Device>           discoveredDevices           = FromDiscovery::GetDevices ();
-
-            // UPDATE fDBNetworkInterfaces_ INCREMENTALLY to reflect reflect these merges
-            discoveredNetworkInterfaces.Apply ([this] (const Model::NetworkInterface& ni) {
-                Assert (ni.fAggregatesReversibly == nullopt); // dont write these summary values
-                fNetworkInterfaceTableConnection_.AddOrUpdate (ni);
-                fDBNetworkInterfaces_.rwget ()->Add (ni);
-            });
-
-            // discovery's networks and devices can name an interface not stored above, new since or gone before it was ever stored:
-            // each is cached separately, and this device keeps every interface it has had. So each is stored naming only the
-            // interfaces the database has a record of; a new one is named in the next pass, once stored.
-            NetworkInterfaceCollection dbNetworkInterfaces  = fDBNetworkInterfaces_.load ();
-            auto                       storedInterfacesOnly = [&] (const Set<GUID>& ids) {
-                return ids.Where ([&] (const GUID& i) { return dbNetworkInterfaces.Contains (i); });
-            };
-
-            // UPDATE fDBNetworks_ INCREMENTALLY to reflect reflect these merges
-            discoveredNetworks.Apply ([&] (Model::Network n) {
-                Assert (n.fSeen);                            // don't track/write items which have never been seen
-                Assert (n.fAggregatesReversibly == nullopt); // dont write these summary values
-                n.fAttachedInterfaces = storedInterfacesOnly (n.fAttachedInterfaces);
-                fNetworkTableConnection_.AddOrUpdate (n);
-                fDBNetworks_.rwget ()->Add (n);
-            });
-
-            // UPDATE fDBDevices_ INCREMENTALLY to reflect reflect these merges
-            discoveredDevices.Apply ([&] (Model::Device d) {
-                Assert (d.fSeen.EverSeen ());
-                Assert (d.fSeen.EverSeen ());                // don't track/write items which have never been seen
-                Assert (d.fUserOverrides == nullopt);        // tracked on rollup devices, not snapshot devices
-                Assert (d.fAggregatesReversibly == nullopt); // dont write these summary values
-                if (d.fAttachedNetworkInterfaces) {
-                    d.fAttachedNetworkInterfaces = storedInterfacesOnly (*d.fAttachedNetworkInterfaces);
-                }
-                auto rec2Update = fDB_.AddOrMergeUpdate (fDeviceTableConnection_, d);
-                fDBDevices_.rwget ()->Add (rec2Update);
-            });
-
-            // and the current snapshots, beside the records above (Documentation/Design.md, "Step 2 in detail")
             CurrentSnapshotObjects_ current = GetCurrentSnapshots_ (SnapshotKind_::eDevices);
             current.fNetworkInterfaces.Apply ([&] (const Model::NetworkInterface& ni) {
                 NetworkInterfaceSnapshot s{ni, fInstance_.fID, fRunID_};
@@ -681,10 +633,6 @@ void Mgr::BackupDB2_ (const filesystem::path& backupFile)
             ObjectCollection::New<ExternalDeviceUserSettingsElt_> (db.CreateCollection ("DeviceUserSettings"sv), kDBObjectMapper_);
         ObjectCollection::Ptr<ExternalNetworkUserSettingsElt_> networkUserSettingsTableConnection_ =
             ObjectCollection::New<ExternalNetworkUserSettingsElt_> (db.CreateCollection ("NetworkUserSettings"sv), kDBObjectMapper_);
-        ObjectCollection::Ptr<Device> deviceTableConnection_ = ObjectCollection::New<Device> (db.CreateCollection ("Devices"sv), kDBObjectMapper_);
-        ObjectCollection::Ptr<Network> networkTableConnection_ = ObjectCollection::New<Network> (db.CreateCollection ("Networks"sv), kDBObjectMapper_);
-        ObjectCollection::Ptr<NetworkInterface> networkInterfaceTableConnection_ =
-            ObjectCollection::New<NetworkInterface> (db.CreateCollection ("NetworkInterfaces"sv), kDBObjectMapper_);
         ObjectCollection::Ptr<InstanceRecord_> instance = ObjectCollection::New<InstanceRecord_> (db.CreateCollection ("Instance"sv), kDBObjectMapper_);
         ObjectCollection::Ptr<DeviceSnapshot> deviceSnapshots =
             ObjectCollection::New<DeviceSnapshot> (db.CreateCollection ("DeviceSnapshots"sv), kDBObjectMapper_);
@@ -703,9 +651,6 @@ void Mgr::BackupDB2_ (const filesystem::path& backupFile)
         fCachedNetworkUserSettings_.load ().Apply ([&] (const KeyValuePair<GUID, Network::UserOverridesType>& i) {
             networkUserSettingsTableConnection_.Add (ExternalNetworkUserSettingsElt_{.fNetworkID = i.fKey, .fUserSettings = i.fValue});
         });
-        fDBDevices_.load ().Apply ([&] (const Device& i) { deviceTableConnection_.Add (i); });
-        fDBNetworks_.load ().Apply ([&] (const Network& i) { networkTableConnection_.Add (i); });
-        fDBNetworkInterfaces_.load ().Apply ([&] (const NetworkInterface& i) { networkInterfaceTableConnection_.Add (i); });
         instance.Add (fInstance_);
         fDBDeviceSnapshots_.load ().MappedValues ().Apply ([&] (const DeviceSnapshot& i) { deviceSnapshots.Add (i); });
         fDBNetworkSnapshots_.load ().MappedValues ().Apply ([&] (const NetworkSnapshot& i) { networkSnapshots.Add (i); });
@@ -735,51 +680,7 @@ void Mgr::_OneTimeStartupLoadDB ()
      *  elsewhere.
      */
     Debug::TraceContextBumper ctx{"_OneTimeStartupLoadDB"};
-    optional<unsigned int>    netInterfaceRecordsLoaded{};
-    optional<unsigned int>    netRecordsLoaded{};
-    optional<unsigned int>    deviceRecordsLoaded{};
-    bool                      snapshotsLoaded{};
-
-    auto fetchInterfacesNetworks = [this] () -> unsigned int {
-        try {
-            Debug::TimingTrace ttrc{"...initial load of fDBNetworkInterfaces_ from database ", 1s};
-            auto               all = fNetworkInterfaceTableConnection_.GetAll ();
-            fDBNetworkInterfaces_.store (NetworkInterfaceCollection{all});
-            return static_cast<unsigned int> (all.size ());
-        }
-        catch (...) {
-            Logger::sThe.Log (Logger::eError, "Probably important error reading database of old network interfaces data: {}"_f, current_exception ());
-            Execution::ReThrow ();
-        }
-    };
-    auto fetchNets = [this] () -> unsigned int {
-        try {
-            Debug::TimingTrace ttrc{"...initial load of fDBNetworks_ from database ", 1s};
-            auto               all = fNetworkTableConnection_.GetAll ();
-            fDBNetworks_.store (NetworkCollection{all});
-            return static_cast<unsigned int> (all.size ());
-        }
-        catch (...) {
-            Logger::sThe.Log (Logger::eError, "Probably important error reading database of old networks data: {}"_f, current_exception ());
-            Execution::ReThrow ();
-        }
-    };
-    auto fetchDevices = [this] () -> unsigned int {
-        try {
-            Debug::TimingTrace ttrc{"...initial load of fDBDevices_ from database ", 1s};
-            auto               all = fDeviceTableConnection_.GetAll ();
-            if constexpr (qStroika_Foundation_Debug_AssertionsChecked) {
-                all.Apply ([] ([[maybe_unused]] const Device& d) { Assert (!d.fUserOverrides); }); // tracked on rollup devices, not snapshot devices
-            }
-            fDBDevices_.store (DeviceCollection{all}); // pre-load in memory copy with whatever we had stored in the database
-            return static_cast<unsigned int> (all.size ());
-        }
-        catch (...) {
-            Logger::sThe.Log (Logger::eError, "Probably important error reading database of old device data: {}"_f, current_exception ());
-            Execution::ReThrow ();
-        }
-    };
-    auto fetchSnapshots = [this] () {
+    while (true) {
         try {
             Debug::TimingTrace ttrc{"...initial load of the snapshots from database ", 1s};
             fDBNetworkInterfaceSnapshots_.store (fNetworkInterfaceSnapshotTableConnection_.GetAll ().Map<Mapping<GUID, NetworkInterfaceSnapshot>> (
@@ -788,40 +689,13 @@ void Mgr::_OneTimeStartupLoadDB ()
                 [] (const NetworkSnapshot& i) { return KeyValuePair<GUID, NetworkSnapshot>{i.fID, i}; }));
             fDBDeviceSnapshots_.store (fDeviceSnapshotTableConnection_.GetAll ().Map<Mapping<GUID, DeviceSnapshot>> (
                 [] (const DeviceSnapshot& i) { return KeyValuePair<GUID, DeviceSnapshot>{i.fID, i}; }));
-        }
-        catch (...) {
-            Logger::sThe.Log (Logger::eError, "Probably important error reading database of snapshots: {}"_f, current_exception ());
-            Execution::ReThrow ();
-        }
-    };
-
-    // retry in case of failure
-    while (true) {
-        try {
-            // load networks before devices because devices depend on networks but not the reverse
-            // each loader local-function succeeds or throws
-            if (not netInterfaceRecordsLoaded.has_value ()) {
-                netInterfaceRecordsLoaded = fetchInterfacesNetworks ();
-            }
-            if (not netRecordsLoaded.has_value ()) {
-                netRecordsLoaded = fetchNets ();
-            }
-            if (not deviceRecordsLoaded.has_value ()) {
-                deviceRecordsLoaded = fetchDevices ();
-            }
-            if (not snapshotsLoaded) {
-                fetchSnapshots ();
-                snapshotsLoaded = true;
-            }
-            // If we get this far without throwing, we are DONE
             return;
         }
         catch (const Thread::AbortException&) {
             Execution::ReThrow ();
         }
         catch (...) {
-            Logger::sThe.Log (Logger::eWarning, "Database error: ignoring exception in OneTimeStartup_ loop (will retry in 10 seconds): {}"_f,
-                              current_exception ());
+            Logger::sThe.Log (Logger::eError, "Failed to read the snapshots from the database (will retry in 10 seconds): {}"_f, current_exception ());
             Execution::Sleep (10s);
         }
     }
