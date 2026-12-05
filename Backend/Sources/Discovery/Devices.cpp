@@ -1408,8 +1408,8 @@ namespace {
                             StoreMerged_ (found, [&] (const optional<DiscoveryInfo_>& match) {
                                 DiscoveryInfo_ di = found;
                                 if (match) {
-                                    WeakAssertNotReached (); // This case should basically never happen (maybe lose support) - because we check before running ping if its already in the list
-                                    // if found, update to say what ports we found
+                                    // Though the walk scans only an IP no device had, another discoverer (SSDP, the ARP neighbors) can
+                                    // add one there during the scan - often in the first minutes after a start. Add what the scan found.
                                     di = *match;
                                     Memory::AccumulateIf (&di.fOpenPorts, scanResults.fDiscoveredOpenPorts);
                                     PatchSeen_ (&di, scanResults);
