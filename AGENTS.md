@@ -80,8 +80,9 @@ Stroika's build section applies. The WTF-specific parts:
   raspberrypi-* where the cross compiler is installed. Then `make CONFIGURATION=Debug all -j8`. `make all` alone builds
   every default configuration - slow.
 - For one configuration, `make all` builds the Stroika libraries (with `QUICK_BUILD=1`, so libraries already there are
-  not rebuilt), the OUI file, `html` (`npm i` and `npm run build`, logged to
-  `IntermediateFiles/<CONFIG>/WhyTheFuckIsMyNetworkSoSlow/html/`), `Backend`, and whatever installers the host can make.
+  not rebuilt), the OUI file, `html` (`npm i`, `npm run typecheck` - vue-tsc: a type error fails the build - and
+  `npm run build`, logged to `IntermediateFiles/<CONFIG>/WhyTheFuckIsMyNetworkSoSlow/html/`), `Backend`, and whatever
+  installers the host can make.
 - Output: `Builds/<CONFIG>/WhyTheFuckIsMyNetworkSoSlow/` - the executable, `html/`, `data/OSI-MAC-PREFIXES.txt`, the
   installers.
 - **A header edit rebuilds nothing, in WTF as in Stroika.** After editing a WTF `.h`/`.inl`, delete WTF's objects

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, Ref, ref, computed, ComputedRef } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { useQuasar } from 'quasar';
+import { QTableColumn, useQuasar } from 'quasar';
 import { useStorage } from '@vueuse/core';
 import { DateTime, Duration } from "luxon";
 
@@ -149,7 +149,7 @@ const selectableTimeframes = ref<object[]>([
 ]);
 let selectedTimeframe: Ref<string | null> = ref(null);
 
-function rowClicked(props: object) {
+function rowClicked(props: { expand: boolean }) {
   props.expand = !props.expand;
 }
 
@@ -160,14 +160,14 @@ let allAvailableNetworks: ComputedRef<INetwork[]> = computed(
 function mkTblHdr_(o: {
   name: string;
   classes?: string;
-  align?: string;
+  align?: 'left' | 'center' | 'right';
   sortable?: boolean;
   headerClasses?: string;
   label: string;
   headerStyle?: string;
   sort?: any;
   field?: any;
-}) {
+}): QTableColumn {
   return {
     ...o,
     field: o.field ?? o.name,

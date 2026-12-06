@@ -5,6 +5,7 @@ import { useRoute, useRouter } from "vue-router";
 
 import EssentialLink from "components/EssentialLink.vue";
 import ToolbarBreadcrumbs from "components/ToolbarBreadcrumbs.vue";
+import { IBreadcrumb, IContextMenuItem } from "src/router/RouteMeta";
 
 const route = useRoute();
 const router = useRouter();
@@ -43,30 +44,30 @@ function toggleLeftDrawer() {
   leftDrawerOpen.value = !leftDrawerOpen.value;
 }
 
-const defaultContextMenu = [
+const defaultContextMenu: IContextMenuItem[] = [
   { name: "No special operations on this page", enabled: false },
 ];
-var breadcrumbs = ref([]);
-var contextMenu = ref(defaultContextMenu);
+var breadcrumbs = ref<IBreadcrumb[]>([]);
+var contextMenu = ref<IContextMenuItem[]>(defaultContextMenu);
 
-function updateBreadcrumbs(newBreadCrumbs: any) {
+function updateBreadcrumbs(newBreadCrumbs: IBreadcrumb[]) {
   // explicit EVENTs can be used to update the breadcrumbs (like when they contain dynamic per page information)
   breadcrumbs.value = newBreadCrumbs;
 }
 
-function updateContextMenu(newContextMenu: any) {
+function updateContextMenu(newContextMenu: IContextMenuItem[]) {
   contextMenu.value = newContextMenu;
 }
 
 router.afterEach((to, from) => {
   // each time we nagivate, update the breadcrumbs
-  breadcrumbs.value = to.meta.breadcrumbs;
+  breadcrumbs.value = to.meta.breadcrumbs ?? [];
   contextMenu.value = to.meta.contextMenu ?? defaultContextMenu;
 });
 
 onMounted(() => {
   // needed to capture the initial breadcrumbs value
-  breadcrumbs.value = route.meta.breadcrumbs;
+  breadcrumbs.value = route.meta.breadcrumbs ?? [];
   contextMenu.value = route.meta.contextMenu ?? defaultContextMenu;
 });
 </script>

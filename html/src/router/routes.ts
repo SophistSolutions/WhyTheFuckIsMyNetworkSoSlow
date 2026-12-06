@@ -7,7 +7,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('layouts/MainLayout.vue'),
     children: [{ path: '/', component: () => import('pages/HomePage.vue') }],
     meta: {
-      breadcrumbs: [{ text: 'Home', exact: true, disabled: true }],
+      breadcrumbs: [{ text: 'Home', disabled: true }],
       dividerAfter: true,
       showInDotDotDotMenu: true,
     },

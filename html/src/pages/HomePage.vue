@@ -98,7 +98,6 @@ let shownNetworks: ComputedRef<INetwork[]> = computed(() => {
 
 interface IDisplayedNetwork {
   id: string;
-  showPriority: number;
   link: string | null;
   name: string;
   active: string;

@@ -1,5 +1,5 @@
-import { DeviceTypeEnum } from '@/models/device/DeviceTypeEnum';
-import { OperatingSystem } from '@/models/OperatingSystem';
+import { DeviceTypeEnum } from './DeviceTypeEnum';
+import { OperatingSystem } from '../OperatingSystem';
 import { IDateTimeRange } from '../common/IDateTimeRange';
 import { IHistoryRowFields } from '../common/IHistoryRow';
 
@@ -35,7 +35,7 @@ export interface IDevice {
   icon?: URL;
   manufacturer?: IManufacturer;
   type: Array<DeviceTypeEnum | string>;
-  presentationURL?: URL;
+  presentationURL?: string;
   operatingSystem?: OperatingSystem;
   userOverrides?: IDevice_UserOverridesType;
   debugProps?: object;

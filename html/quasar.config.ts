@@ -12,7 +12,7 @@ import { defineConfig } from '#q-app/wrappers';
 import fs from 'fs'
 import dotenv from 'dotenv'
 
-const packageLockJson = JSON.parse(fs.readFileSync('./package-lock.json'));
+const packageLockJson = JSON.parse(fs.readFileSync('./package-lock.json', 'utf8'));
 const vueVersion =
   packageLockJson.packages['node_modules/@vue/runtime-core'].version;
 
@@ -155,7 +155,7 @@ module.exports = defineConfig(function (/* ctx */) {
 
     // https://v2.quasar.dev/quasar-cli-vite/developing-pwa/configuring-pwa
     pwa: {
-      workboxMode: 'generateSW', // or 'injectManifest'
+      workboxMode: 'GenerateSW', // or 'InjectManifest'
       injectPwaMetaTags: true,
       swFilename: 'sw.js',
       manifestFilename: 'manifest.json',
@@ -205,7 +205,7 @@ module.exports = defineConfig(function (/* ctx */) {
 
     // Full list of options: https://v2.quasar.dev/quasar-cli-vite/developing-browser-extensions/configuring-bex
     bex: {
-      contentScripts: ['my-content-script'],
+      extraScripts: [],
 
       // extendBexScriptsConf (esbuildConf) {}
       // extendBexManifestJson (json) {}
