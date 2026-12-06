@@ -114,8 +114,10 @@ endif
 # Run a WTF build from a tree on this host, on the host network - so discovery sees the real LAN - side by side with an
 # installed WTF service: its own data volume (AppSettings.json and the database), seeded with a WebServerPort other
 # than the service's (80 by default; 8080 on medusa). Ctrl+C stops it. The tree is mounted at its own path, so its links
-# still resolve. TEST_CONTAINER_DOCKER_ARGS replaces -it: e.g. "-d --name wtf-test --cpus=2" runs it in the background,
-# capped at 2 CPUs (docker stop wtf-test ends it).
+# still resolve. TEST_CONTAINER_DOCKER_ARGS replaces -it: e.g. "-d --cpus=2" runs it in the background, capped at 2 CPUs
+# (docker stop wtf-test ends it). The container, named TEST_CONTAINER_NAME, is kept when it stops - so after a crash
+# `docker logs wtf-test` has what it wrote, and `docker cp wtf-test:/tmp .` a Debug build's trace file - and the next run
+# removes it.
 # --run-as-service, as Installers/Docker/entrypoint.sh, for the same reason: until
 # https://github.com/SophistSolutions/Stroika/issues/1273 is fixed (3.0d26), only it shuts down cleanly on SIGTERM - under
 # --run-directly, PID 1 ignored docker stop's, and was killed when its timeout ran out.
@@ -123,6 +125,7 @@ endif
 WTF_TREE?=$(abspath ..)
 CONFIGURATION?=Debug
 TEST_CONTAINER_IMAGE?=sophistsolutionsinc/whythefuckismynetworksoslow-ubuntu-2604
+TEST_CONTAINER_NAME?=wtf-test
 TEST_CONTAINER_DATA_VOLUME?=wtf-test-data
 TEST_CONTAINER_PORT?=18080
 TEST_CONTAINER_DOCKER_ARGS?=-it
@@ -131,7 +134,8 @@ run-test-container:
 ifneq (${DETECTED_HOST_OS},Linux)
 	$(error run-test-container needs a Linux host - docker's host network)
 endif
-	docker run --rm ${TEST_CONTAINER_DOCKER_ARGS} --network host \
+	-docker rm ${TEST_CONTAINER_NAME} > /dev/null 2>&1
+	docker run --name ${TEST_CONTAINER_NAME} ${TEST_CONTAINER_DOCKER_ARGS} --network host \
 		-v ${WTF_TREE}:${WTF_TREE} \
 		-v ${TEST_CONTAINER_DATA_VOLUME}:/var/opt/WhyTheFuckIsMyNetworkSoSlow \
 		${TEST_CONTAINER_IMAGE} \
