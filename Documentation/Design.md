@@ -1,6 +1,7 @@
 # WTF design: snapshots, identity, aging, measurements, peers
 
-**Status: DRAFT (2026-10-30; Migration added 2026-11-02; reviewed by LGP 2026-12-01)** - the direction, from design
+**Status: DRAFT (2026-10-30; Migration added 2026-11-02; reviewed by LGP 2026-12-01; Measurements' first slice
+added 2026-12-07)** - the direction, from design
 discussions; not a description of the code. "Where the code stands" near the end says what exists today, and
 "Migration" how to get from there to here.
 
@@ -341,6 +342,78 @@ wrapped with its observer and run, so the API's types do not change.
    interfaces, matched by attributes.
 4. Stop writing records.
 
+### Measurements: the first slice (DRAFT 2026-12-07)
+
+**Collected:** probes along the path out, this host's Wi-Fi link, and its traffic counters - starting small: a short
+burst every 5 minutes, more only where someone asks for it. Not yet: DNS timing (Stroika's DNS goes through the OS
+resolver, which cannot time each configured server), an event timeline, an "it's slow now" button (a burst on demand),
+the router over UPnP IGD.
+
+| Series | Target | Value |
+|---|---|---|
+| Gateway | each active network's gateways | round-trip time; no answer is lost |
+| ISP | the first hop past the gateway, whatever answers: found by a traceroute to 1.1.1.1 at start and when the network changes, then probed with that hop's TTL (timed the Traceroute way, from its TTL-expired reply) | round-trip time, lost |
+| Internet | 1.1.1.1, 8.8.8.8, 9.9.9.9 - three operators, so one's bad day does not look like the network's; on a network with IPv6, also 2606:4700:4700::1111, 2001:4860:4860::8888, 2620:fe::fe (IPv6 often takes another path) | round-trip time, lost |
+| LAN device | none by default: the devices the user marks to watch | round-trip time, lost |
+| Wi-Fi | each Wi-Fi interface: signal quality, receive and transmit link rates | %, bit/s |
+| Traffic | each interface on a network: bytes in, bytes out, errors and drops; the host's TCP retransmits | per second |
+
+- **Probes: every 5 minutes, a burst of 20, 1 s apart** (Smokeping's default) - enough for loss in 5% steps and a
+  p95. A probe times out after 2 s. About 100 small packets every 5 minutes, in all.
+- **Wi-Fi and traffic are read every 10 s**, from the OS - no network traffic - so a spike between bursts still shows.
+- Missed: trouble shorter than the gap between bursts, unless the traffic counters show it (retransmits). More detail
+  where someone asks for it - a watched device, the "slow now" button - comes later, with settings.
+- Routers answer TTL-expired at low priority, so the ISP series is noisy: loss there that does not carry on to the
+  public hosts is not real loss.
+- Public hosts and the ISP hop are probed through the default route, so they measure the network that holds it.
+  Probing through each interface (binding the source address) can come later.
+- Probes need raw ICMP sockets: root, or a Windows service, as WTF runs when installed. Without them they are off,
+  with a warning.
+- Stroika 3.0d25 reports Wi-Fi details on Windows only, and traffic counters on Windows and Linux: Wi-Fi on Linux
+  (nl80211), and both on macOS, are Stroika issues.
+
+**A series is labeled by what was seen**, as a snapshot is: the kind, the observer and its interface, the network as
+seen (address range, gateway IP and MAC), and the target (IP, and MAC when known; for Wi-Fi, the access point's MAC).
+No IDs: rollup gives a series to a device (by its target's MAC, or IP) or a network (by its attributes), so a merge
+regroups measurements too. A laptop moving from home to the office, or Wi-Fi roaming to another access point, starts a
+new series.
+
+**Stored as 5-minute rows; the samples kept in memory for the last hour.** Every 5 minutes (on UTC boundaries) each
+series' interval becomes one row: samples tried, answered, min, average, max, p95, and for probes jitter - the average
+change between successive round-trip times, which is what calls feel. (Traffic stores rates, so the max shows a spike
+the average hides.) The hour in memory serves detail views; a restart loses it, and the interval in progress. This is
+Aging's first tier.
+
+**One database: a SQLite file, documents only.** WTF's default database becomes `Database::Document::SQLite` - already
+supported (AppSettings' `SQLiteStorage`), only not the default - with WAL, under a new default name (as at each change
+of the stored format). `LocalDocumentDB` stays, for debugging. The same DocumentDB API either way; the documents stay
+JSON, readable with `sqlite3` (`json_extract`).
+
+**Measurements are day documents** (MongoDB's "bucket pattern"): one per series per UTC day, holding its 288 rows by
+column - `"tried": [...]`, `"min": [...]` - so field names appear once a day, not once a row. Its ID is the series (a
+hash of its label) then the day (`YYYYMMDD`), and it holds the label itself: so the same series makes the same ID on
+every peer (to revisit with Peers), and IDs sort by time. Every 5 minutes the current day's documents are replaced, all
+in one transaction. A chart computes its range's IDs and reads them (one query, once Stroika #1330 gives filters on an
+ID range). Aging later coarsens a day document's rows in place - hourly, say - never combining two series.
+
+Stroika #1330 matters here: `Replace` of a new ID silently does nothing in SQLite, so until it is fixed the first write
+of each day goes through `AddOrUpdate`.
+
+**Volume:** about 17 series on a typical host (3 public hosts, a gateway, the ISP hop, 3 Wi-Fi, 8 traffic,
+retransmits), each a day document of about 12 KB: roughly 200 KB a day - 6 MB a month, 75 MB a year. Aging can wait.
+
+**Settings:** one document in the database - each kind on or off, the public hosts, the burst and its interval; a
+device's "watch" flag is a device user setting. Edited through the API and a Settings page. The defaults need none of
+it.
+
+**Commits**, each working alone:
+1. `Database::Document::SQLite` as the default database, with WAL; AGENTS.md: copying a database while WTF runs.
+2. The day documents, and the gateway and public-host probes; no API yet - checked with `sqlite3`.
+3. The ISP hop, Wi-Fi and traffic.
+4. The API: a device's and a network's measurements (5-minute rows, and the hour in memory); one chart on their
+   detail pages.
+5. Settings: the API and a Settings page; watched devices, and more detail on request.
+
 ## Open questions
 
 Each names the step that needs it settled.
@@ -349,7 +422,7 @@ Each names the step that needs it settled.
   strong.
 - **Aging** (Aging): bucket sizes and retention; daily summaries, and on whose day; what a device's history should show
   a month or a year later.
-- **Storage** (Measurements): measurements as time series (SQLite tables, say) beside today's document collections.
+- **Storage** (Measurements): proposed in "Measurements: the first slice" - day documents, in one SQLite database.
 - **UI** (merge and split controls): merges, splits.
 - **A tunnel seen by two peers** (Peers): its identity includes the observer's interface, so two instances on one VPN
   see two networks - right for a host-internal network, likely wrong for a shared VPN.
