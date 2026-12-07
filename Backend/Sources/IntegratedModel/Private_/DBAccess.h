@@ -20,6 +20,7 @@
 #include "Stroika/Foundation/Execution/Thread.h"
 
 #include "../../Common/DB.h"
+#include "../../Discovery/Measurements.h"
 #include "../../WebServices/Model.h"
 
 /**
@@ -138,6 +139,34 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
     using DeviceSnapshot           = Snapshot<Device>;
     using NetworkSnapshot          = Snapshot<Network>;
     using NetworkInterfaceSnapshot = Snapshot<NetworkInterface>;
+
+    /**
+     *  One day of one measurement series (Documentation/Design.md, "Measurements: the first slice" - MongoDB's "bucket
+     *  pattern"): its intervals' values by column, the Nth of each the interval starting N intervals after midnight UTC, and
+     *  missing where none was measured (the min, average... also where no probe was answered). Its ID is a hash of its
+     *  series, observer included, then the day: so the same series makes the same ID on every peer, and IDs sort by time.
+     */
+    struct MeasurementDay {
+        String                           fID;
+        GUID                             fObserver; ///< the WTF instance that measured it
+        Discovery::MeasurementSeries     fSeries;
+        Time::Date                       fDay{Time::Date::kMin}; ///< UTC
+        unsigned int                     fIntervalSeconds{};
+        Sequence<optional<unsigned int>> fTried;
+        Sequence<optional<unsigned int>> fAnswered;
+        Sequence<optional<double>>       fMinMS;
+        Sequence<optional<double>>       fAverageMS;
+        Sequence<optional<double>>       fMaxMS;
+        Sequence<optional<double>>       fP95MS;
+        Sequence<optional<double>>       fJitterMS;
+
+        static String MakeID (const GUID& observer, const Discovery::MeasurementSeries& series, const Time::Date& day);
+
+        /**
+         *  \req interval.fStart is on this day
+         */
+        nonvirtual void Set (const Discovery::MeasurementInterval& interval);
+    };
 
     /**
      *  The objects these snapshots hold, without their observer and run - as the rollups read them
@@ -387,6 +416,10 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         nonvirtual CurrentSnapshotObjects_ GetCurrentSnapshots_ (SnapshotKind_ upTo);
 
     private:
+        // the intervals Discovery measured since the last call, into their days
+        nonvirtual void StoreMeasurements_ ();
+
+    private:
         /*
          *  Combined mapper for objects we write to the database. Contains all the objects mappers we need merged together,
          *  and any touchups on representation we need (like writing GUID as BLOB rather than string).
@@ -415,6 +448,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         Synchronized<Mapping<GUID, NetworkSnapshot>>              fDBNetworkSnapshots_;          // ''
         Synchronized<Mapping<GUID, NetworkInterfaceSnapshot>>     fDBNetworkInterfaceSnapshots_; // ''
         Synchronized<CurrentSnapshots_>                           fCurrentSnapshots_;
+        Document::ObjectCollection::Ptr<MeasurementDay> fMeasurementDayTableConnection_; // only accessed from the background database thread
+        Mapping<String, MeasurementDay> fCurrentMeasurementDays_;                        // '' - today's, as stored
 
     protected:
         void _StartBackgroundThread ();

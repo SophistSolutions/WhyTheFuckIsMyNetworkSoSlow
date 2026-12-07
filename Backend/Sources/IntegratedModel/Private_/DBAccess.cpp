@@ -7,6 +7,9 @@
 #include "Stroika/Foundation/Common/KeyValuePair.h"
 #include "Stroika/Foundation/Containers/KeyedCollection.h"
 #include "Stroika/Foundation/Containers/Set.h"
+#include "Stroika/Foundation/Cryptography/Digest/Algorithm/MD5.h"
+#include "Stroika/Foundation/Cryptography/Digest/Digester.h"
+#include "Stroika/Foundation/Cryptography/Format.h"
 #include "Stroika/Foundation/DataExchange/ObjectVariantMapper.h"
 #include "Stroika/Foundation/Database/Document/LocalDocumentDB.h"
 #include "Stroika/Foundation/Database/Document/ObjectCollection.h"
@@ -51,6 +54,7 @@ using WebServices::Model::NetworkInterface;
 
 using IntegratedModel::Private_::DBAccess::DeviceAnchor;
 using IntegratedModel::Private_::DBAccess::DeviceSnapshot;
+using IntegratedModel::Private_::DBAccess::MeasurementDay;
 using IntegratedModel::Private_::DBAccess::Mgr;
 using IntegratedModel::Private_::DBAccess::NetworkAnchor;
 using IntegratedModel::Private_::DBAccess::NetworkIdentity;
@@ -95,6 +99,40 @@ NetworkInterfaceIdentity& NetworkInterfaceIdentity::operator+= (const NetworkInt
         fHostInternalName = rhs.fHostInternalName;
     }
     return *this;
+}
+
+/*
+ ********************************************************************************
+ ************* IntegratedModel::Private_::DBAccess::MeasurementDay **************
+ ********************************************************************************
+ */
+String MeasurementDay::MakeID (const GUID& observer, const Discovery::MeasurementSeries& series, const Time::Date& day)
+{
+    string label = (observer.As<String> () + ";"sv + series.GetCanonicalText ()).AsUTF8<string> ();
+    String hash = Cryptography::Format<String> (Cryptography::Digest::ComputeDigest<Cryptography::Digest::Algorithm::MD5> (as_bytes (span{label})));
+    chrono::year_month_day ymd = day.As<chrono::year_month_day> ();
+    return "{}-{:04}{:02}{:02}"_f(hash, static_cast<int> (ymd.year ()), static_cast<unsigned int> (ymd.month ()),
+                                  static_cast<unsigned int> (ymd.day ()));
+}
+
+void MeasurementDay::Set (const Discovery::MeasurementInterval& interval)
+{
+    Require (interval.fStart.GetDate () == fDay);
+    Require (fIntervalSeconds != 0);
+    size_t slot  = static_cast<size_t> (interval.fStart.As<time_t> () % (24 * 60 * 60) / fIntervalSeconds);
+    auto   setAt = [slot] (auto& column, const auto& value) {
+        while (column.size () <= slot) {
+            column.Append (nullopt);
+        }
+        column.SetAt (slot, value);
+    };
+    setAt (fTried, interval.fTried);
+    setAt (fAnswered, interval.fAnswered);
+    setAt (fMinMS, interval.fMinMS);
+    setAt (fAverageMS, interval.fAverageMS);
+    setAt (fMaxMS, interval.fMaxMS);
+    setAt (fP95MS, interval.fP95MS);
+    setAt (fJitterMS, interval.fJitterMS);
 }
 
 /*
@@ -168,6 +206,33 @@ const LazyInitialized<ObjectVariantMapper> Mgr::kDBObjectMapper_{[] () {
         {"UserSettings"sv, &ExternalNetworkUserSettingsElt_::fUserSettings},
         {Document::kID, &ExternalNetworkUserSettingsElt_::fNetworkID},
     });
+    mapper.AddCommonType<Discovery::MeasurementSeries::Kind> ();
+    mapper.AddClass<Discovery::MeasurementSeries> ({
+        {"kind"sv, &Discovery::MeasurementSeries::fKind},
+        {"interfaces"sv, &Discovery::MeasurementSeries::fInterfaces},
+        {"networkAddresses"sv, &Discovery::MeasurementSeries::fNetworkAddresses},
+        {"gateways"sv, &Discovery::MeasurementSeries::fGateways},
+        {"gatewayHardwareAddresses"sv, &Discovery::MeasurementSeries::fGatewayHardwareAddresses},
+        {"target"sv, &Discovery::MeasurementSeries::fTarget},
+    });
+    mapper.AddCommonType<optional<unsigned int>> ();
+    mapper.AddCommonType<Sequence<optional<unsigned int>>> ();
+    mapper.AddCommonType<optional<double>> ();
+    mapper.AddCommonType<Sequence<optional<double>>> ();
+    mapper.AddClass<MeasurementDay> ({
+        {Document::kID, &MeasurementDay::fID},
+        {"observer"sv, &MeasurementDay::fObserver},
+        {"series"sv, &MeasurementDay::fSeries},
+        {"day"sv, &MeasurementDay::fDay},
+        {"intervalSeconds"sv, &MeasurementDay::fIntervalSeconds},
+        {"tried"sv, &MeasurementDay::fTried},
+        {"answered"sv, &MeasurementDay::fAnswered},
+        {"minMS"sv, &MeasurementDay::fMinMS},
+        {"averageMS"sv, &MeasurementDay::fAverageMS},
+        {"maxMS"sv, &MeasurementDay::fMaxMS},
+        {"p95MS"sv, &MeasurementDay::fP95MS},
+        {"jitterMS"sv, &MeasurementDay::fJitterMS},
+    });
 
     return mapper;
 }};
@@ -190,6 +255,7 @@ Mgr::Mgr ()
     fNetworkSnapshotTableConnection_ = Document::ObjectCollection::New<NetworkSnapshot> (conn.CreateCollection ("NetworkSnapshots"sv), kDBObjectMapper_);
     fNetworkInterfaceSnapshotTableConnection_ =
         Document::ObjectCollection::New<NetworkInterfaceSnapshot> (conn.CreateCollection ("NetworkInterfaceSnapshots"sv), kDBObjectMapper_);
+    fMeasurementDayTableConnection_ = Document::ObjectCollection::New<MeasurementDay> (conn.CreateCollection ("MeasurementDays"sv), kDBObjectMapper_);
 
     try {
         auto instance = Document::ObjectCollection::New<InstanceRecord_> (conn.CreateCollection ("Instance"sv), kDBObjectMapper_);
@@ -577,6 +643,7 @@ void Mgr::BackgroundDatabaseThread_ ()
                 fDeviceSnapshotTableConnection_.AddOrUpdate (s);
                 fDBDeviceSnapshots_.rwget ()->Add (s.fID, s);
             });
+            StoreMeasurements_ ();
 
             if (auto backupCfg = BackendApp::Common::gAppConfiguration->fBackupData) {
                 BackupDB2_ (backupCfg->fFile);
@@ -594,6 +661,32 @@ void Mgr::BackgroundDatabaseThread_ ()
             Execution::Sleep (30s);
         }
     }
+}
+
+void Mgr::StoreMeasurements_ ()
+{
+    Time::Date today = DateTime::NowUTC ().GetDate ();
+    for (const auto& [series, interval] : Discovery::MeasurementsMgr::sThe.TakeFinishedIntervals ()) {
+        Time::Date     day = interval.fStart.GetDate ();
+        String         id  = MeasurementDay::MakeID (fInstance_.fID, series, day);
+        MeasurementDay d   = [&] () {
+            if (optional<MeasurementDay> o = fCurrentMeasurementDays_.Lookup (id)) {
+                return *o;
+            }
+            if (optional<MeasurementDay> o = fMeasurementDayTableConnection_.Get (id)) {
+                return *o; // a day begun before a restart
+            }
+            return MeasurementDay{.fID              = id,
+                                  .fObserver        = fInstance_.fID,
+                                  .fSeries          = series,
+                                  .fDay             = day,
+                                  .fIntervalSeconds = static_cast<unsigned int> (Discovery::MeasurementsMgr::kInterval.count ())};
+        }();
+        d.Set (interval);
+        fMeasurementDayTableConnection_.AddOrUpdate (d);
+        fCurrentMeasurementDays_.Add (id, d);
+    }
+    fCurrentMeasurementDays_.RemoveAll ([&] (const KeyValuePair<String, MeasurementDay>& kv) { return kv.fValue.fDay < today; });
 }
 
 void Mgr::BackupDB2_ (const filesystem::path& backupFile)

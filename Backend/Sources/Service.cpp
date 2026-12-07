@@ -17,6 +17,7 @@
 #include "Common/BLOBMgr.h"
 
 #include "Discovery/Devices.h"
+#include "Discovery/Measurements.h"
 #include "Discovery/NetworkInterfaces.h"
 
 #include "IntegratedModel/Mgr.h"
@@ -60,6 +61,7 @@ void WTFAppServiceRep::MainLoop (const std::function<void ()>& startedCB)
     Discovery::NetworkInterfacesMgr::Activator networkInterfacesMgrActivator;
     Discovery::NetworksMgr::Activator          networkMgrActivator;
     Discovery::DevicesMgr::Activator           devicesMgrActivator;
+    Discovery::MeasurementsMgr::Activator      measurementsMgrActivator; // probes the networks; the IntegratedModel stores what it measures
     IntegratedModel::Mgr::Activator            integratedModelMgrActivator;
     WebServer                                  webServer{};
     startedCB (); // Notify service control mgr that the service has started

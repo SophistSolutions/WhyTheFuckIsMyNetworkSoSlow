@@ -225,7 +225,7 @@ Two kinds of data, handled differently:
   different random MAC per Wi-Fi network) - hence wildcard matching and stable non-MAC attributes.
 - Two vantage points separate "the network is bad" from "this host's Wi-Fi is bad".
 
-## Where the code stands (2026-12-04)
+## Where the code stands (2026-12-07)
 
 | Design | Today |
 |---|---|
@@ -236,7 +236,7 @@ Two kinds of data, handled differently:
 | IDs are anchors | Automatic anchors, in their own tables, apart from user settings: a device anchor holds the first device's MAC set, a network or interface anchor the identity it was first seen with. Each starts an empty rollup, listed once something rolls into it. No aliases: two anchors' groups never become one |
 | User overrides | User settings - names, notes, tags, merges. A network merge names the merged networks' IDs (`aggregateNetworks`; each then names the network it was merged into), gateway MACs, or the IDs of the interfaces it is seen through (`aggregateNetworkInterfaces`). No splits |
 | Aging | None: every snapshot, and every anchor, is kept |
-| Measurements | Interface link speeds and "seen" ranges (one per way of seeing); no latency or DNS data |
+| Measurements | "Measurements: the first slice", commit 2: every 5 minutes, a burst of 20 probes to each network's IPv4 gateways, and to the public hosts through the network holding the default route (found by a probe with a TTL of 1), stored as day documents (`MeasurementDays`); no API yet. No IPv6: Stroika's Ping is IPv4 only. Interface link speeds and "seen" ranges too; no DNS data |
 | Peers | None. Discovery searches for and listens to SSDP; WTF does not advertise itself |
 
 ## Migration
@@ -367,8 +367,8 @@ the router over UPnP IGD.
   public hosts is not real loss.
 - Public hosts and the ISP hop are probed through the default route, so they measure the network that holds it.
   Probing through each interface (binding the source address) can come later.
-- Probes need raw ICMP sockets: root, or a Windows service, as WTF runs when installed. Without them they are off,
-  with a warning.
+- Probes need raw ICMP sockets: root on Linux and macOS, as WTF runs when installed; Windows lets any process probe.
+  Without them they are off, with a warning.
 - Stroika 3.0d25 reports Wi-Fi details on Windows only, and traffic counters on Windows and Linux: Wi-Fi on Linux
   (nl80211), and both on macOS, are Stroika issues.
 

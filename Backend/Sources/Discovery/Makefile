@@ -13,6 +13,7 @@ vpath %cpp $(SrcDir)
 
 Objs	:=	\
 	$(ObjDir)Devices${OBJ_SUFFIX}\
+	$(ObjDir)Measurements${OBJ_SUFFIX}\
 	$(ObjDir)NetworkInterfaces${OBJ_SUFFIX}\
 	$(ObjDir)Networks${OBJ_SUFFIX}\
 	$(ObjDir)PortScanner${OBJ_SUFFIX}\

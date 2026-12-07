@@ -34,11 +34,13 @@ version only when one is needed, a compiler bug say (LGP, 2026-10-23). On Window
     JSON directory or file, or SQLite), `BLOBMgr` (device icons and other fetched files, kept in the database), the
     MAC-prefix and GEO/ISP lookups, `OperationalStatistics`.
   - `Discovery/` - what is on the network now: `NetworkInterfaces`, `Networks` (made from the interfaces), `Devices`
-    (SSDP, this machine, ARP neighbors, a random walk of the subnet, rescans of known devices), `PortScanner`. IDs here
-    last only as long as the process.
+    (SSDP, this machine, ARP neighbors, a random walk of the subnet, rescans of known devices), `PortScanner`, and
+    `Measurements` (every 5 minutes, a burst of probes to each network's gateways and to public hosts). IDs here last only
+    as long as the process.
   - `IntegratedModel/` - the rollup layer: merges discovery with the stored history into the Devices, Networks and
     NetworkInterfaces the API returns, with IDs that persist, steered by user settings (names, tags, notes, aggregation
-    rules). `Private_/DBAccess` does all database I/O; a background thread stores snapshots every 30 seconds.
+    rules). `Private_/DBAccess` does all database I/O; a background thread stores snapshots every 30 seconds, and
+    Discovery's measurements as day documents.
   - `WebServices/` - `Model.h` (the data model), `IWSAPI`/`WSImpl` (the API), `WebServer` (routes: `/api/v1/...`,
     `/config.json`, and the html files).
 - `html/` - the web UI: Vue 3, Quasar (app-vite), pinia, TypeScript. `src/proxy/API.ts` calls the API; `src/models/`
