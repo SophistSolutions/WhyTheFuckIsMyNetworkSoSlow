@@ -101,9 +101,11 @@ Stroika's build section applies. The WTF-specific parts:
   (default 80 - on Linux that needs root, unless it is set above 1024; on Windows any user can listen on it, and
   without admin only the startup's firewall-rule setup fails, with a warning).
 - Its state is in `C:\ProgramData\WhyTheFuckIsMyNetworkSoSlow\` or `/var/opt/WhyTheFuckIsMyNetworkSoSlow/`:
-  `AppSettings.json`, and the database (by default the directory `db-localDBDir-v5`; an AppSettings naming an earlier
-  default, `-v1` to `-v4`, moves to it - `kEarlierDefaultDBRoots_` in Common/DB.cpp). Until the database has loaded, the API
-  answers 503. `--data-dir DIR` puts all of that in DIR instead: so a second instance (old code against new, say) can run
+  `AppSettings.json`, and the database (by default the SQLite file `db-sqlite-v6.db`; an AppSettings naming an earlier
+  default, the directories `db-localDBDir-v1` to `-v5`, moves to it - `kEarlierDefaultDBRoots_` in Common/DB.cpp). Until
+  the database has loaded, the API answers 503. A SQLite database is in WAL mode: while WTF runs, recent writes are in
+  the `-wal` file beside it, so copy it with WTF stopped (a clean stop folds that file in), or with
+  `sqlite3 db-sqlite-v6.db ".backup copy.db"`. `--data-dir DIR` puts all of that in DIR instead: so a second instance (old code against new, say) can run
   beside the first, with its own `AppSettings.json` - set its `WebServerPort` there.
 - There are no automated tests. A check is the build (with its warnings, as in Stroika), then a run: `curl` `/api/v1/about`,
   `/api/v1/healthcheck`, `/api/v1/devices?recurse=true`, `/api/v1/networks?recurse=true` and

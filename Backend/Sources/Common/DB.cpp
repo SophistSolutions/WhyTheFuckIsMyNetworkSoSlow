@@ -51,13 +51,14 @@ namespace {
         return p;
     }
 
-    // The database used when AppSettings names none - and then written into AppSettings. Its number goes up when what an
-    // earlier version stored is not worth keeping.
-    const filesystem::path kDefaultDBRoot_{"db-localDBDir-v5"};
+    // The database used when AppSettings names none - and then written into AppSettings: a SQLite file, one file however
+    // many documents it holds (a directory database holds a file per document). Its number goes up when what an earlier
+    // version stored is not worth keeping.
+    const filesystem::path kDefaultDBFile_{"db-sqlite-v6.db"};
 
-    // Earlier versions' defaults: an AppSettings naming one of these got it by default, not by choice, so it moves to
-    // kDefaultDBRoot_ (the old database is left on disk). A database the user named is kept.
-    const filesystem::path kEarlierDefaultDBRoots_[] = {"db-localDBDir-v1", "db-localDBDir-v2", "db-localDBDir-v3", "db-localDBDir-v4"};
+    // Earlier versions' defaults, all directories: an AppSettings naming one of these got it by default, not by choice, so
+    // it moves to kDefaultDBFile_ (the old database is left on disk). A database the user named is kept.
+    const filesystem::path kEarlierDefaultDBRoots_[] = {"db-localDBDir-v1", "db-localDBDir-v2", "db-localDBDir-v3", "db-localDBDir-v4", "db-localDBDir-v5"};
 }
 
 /*
@@ -158,12 +159,12 @@ Database::Document::Connection::Ptr WhyTheFuckIsMyNetworkSoSlow::BackendApp::Com
 
     if (const DirectoryJSONStorage* d = get_if<DirectoryJSONStorage> (&dbConfig);
         d != nullptr and ranges::find (kEarlierDefaultDBRoots_, d->fRoot) != ranges::end (kEarlierDefaultDBRoots_)) {
-        Logger::sThe.Log (Logger::eWarning, "Database '{}' was an earlier version's default: starting a new one, '{}'"_f, d->fRoot, kDefaultDBRoot_);
+        Logger::sThe.Log (Logger::eWarning, "Database '{}' was an earlier version's default: starting a new one, '{}'"_f, d->fRoot, kDefaultDBFile_);
         dbConfig = monostate{};
     }
     // For default configuration, if no db specified, fill in sensible default.
     if (get_if<monostate> (&dbConfig)) {
-        dbConfig = DirectoryJSONStorage{.fRoot = kDefaultDBRoot_}; // @todo see if this is best or SQLITE
+        dbConfig = SQLiteStorage{.fFile = kDefaultDBFile_};
         // update App Config
         AppConfigurationType appCfg = BackendApp::Common::gAppConfiguration.Get ();
         appCfg.fDatabase            = dbConfig;
@@ -224,6 +225,9 @@ Database::Document::Connection::Ptr WhyTheFuckIsMyNetworkSoSlow::BackendApp::Com
     else if (get_if<SQLiteStorage> (&dbConfig)) {
         Database::Document::SQLite::Connection::Options options;
         options = Database::Document::SQLite::Connection::Options{.fInternallySynchronizedLetter = Execution::eInternallySynchronized, .fDBPath = f};
+        // WAL: readers and the writer do not block each other (with SQLite's default journal, a reader blocks a writer's
+        // commit). Recent writes then sit in the file's -wal beside it, until SQLite folds them in.
+        options.fJournalMode = Database::Document::SQLite::eWAL;
 #if qStroika_Foundation_Debug_AssertionsChecked
         options.fOperationLoggingCallback = BackendApp::Common::mkOperationalStatisticsMgrProcessDBCmd (/*true*/);
 #else
