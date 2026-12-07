@@ -19,7 +19,8 @@ const props = defineProps<{
   columns: IHistoryColumn<ROW>[];
 }>();
 
-const kDitto_ = '"';
+// a double prime, the typeset ditto mark
+const kDitto_ = '″';
 
 interface ICell_ {
   items: IHistoryCellItem[];
@@ -121,7 +122,7 @@ function shortID_(id: string): string {
 </template>
 
 <style scoped lang="scss">
-// a " at the table's size is a speck: larger, no taller a line for it, and down from the line's top to its middle
+// a ditto mark at the table's size is a speck: larger, no taller a line for it, and down from the line's top to its middle
 $dittoScale: 1.6;
 
 .ditto,
