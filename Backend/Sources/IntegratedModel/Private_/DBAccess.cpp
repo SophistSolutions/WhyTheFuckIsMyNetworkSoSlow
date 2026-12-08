@@ -115,12 +115,16 @@ namespace {
     {
         return Discovery::MeasurementOptions{
             .fGateways       = m.fGateways,
+            .fISP            = m.fISP,
             .fInternet       = m.fInternet,
+            .fWiFi           = m.fWiFi,
+            .fTraffic        = m.fTraffic,
             .fPublicHosts    = m.fPublicHosts,
             .fInterval       = chrono::minutes{m.fIntervalMinutes},
             .fProbesPerBurst = m.fProbesPerBurst,
             .fProbeSpacing   = Time::DurationSeconds{m.fProbeSpacingSeconds},
             .fProbeTimeout   = Time::DurationSeconds{m.fProbeTimeoutSeconds},
+            .fSampleInterval = chrono::seconds{m.fSampleSeconds},
         };
     }
 
@@ -139,12 +143,14 @@ namespace {
     {
         using Kind = Model::Measurements::Series::Kind;
         return Model::Measurements::Series{
-            .fKind                     = s.fKind == Discovery::MeasurementSeries::Kind::eGateway ? Kind::eGateway : Kind::eInternet,
+            .fKind = DefaultNames<Kind>::k.GetValue (DefaultNames<Discovery::MeasurementSeries::Kind>::k.GetName (s.fKind)), // named alike
             .fInterfaces               = s.fInterfaces,
             .fNetworkAddresses         = s.fNetworkAddresses,
             .fGateways                 = s.fGateways,
             .fGatewayHardwareAddresses = s.fGatewayHardwareAddresses,
             .fTarget                   = s.fTarget,
+            .fTargetHardwareAddress    = s.fTargetHardwareAddress,
+            .fSSID                     = s.fSSID,
         };
     }
 
@@ -163,11 +169,11 @@ namespace {
         };
         setAt (d->fTried, interval.fTried);
         setAt (d->fAnswered, interval.fAnswered);
-        setAt (d->fMinMS, interval.fMinMS);
-        setAt (d->fAverageMS, interval.fAverageMS);
-        setAt (d->fMaxMS, interval.fMaxMS);
-        setAt (d->fP95MS, interval.fP95MS);
-        setAt (d->fJitterMS, interval.fJitterMS);
+        setAt (d->fMin, interval.fMin);
+        setAt (d->fAverage, interval.fAverage);
+        setAt (d->fMax, interval.fMax);
+        setAt (d->fP95, interval.fP95);
+        setAt (d->fJitter, interval.fJitter);
     }
 }
 

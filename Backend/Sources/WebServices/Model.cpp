@@ -869,6 +869,8 @@ const ObjectVariantMapper History::kMapper = [] () {
 const ObjectVariantMapper Measurements::kMapper = [] () {
     ObjectVariantMapper mapper;
     mapper += Network::kMapper; // for the sets of addresses, address ranges and strings
+    mapper.AddCommonType<optional<InternetAddress>> ();
+    mapper.AddCommonType<optional<String>> ();
     mapper.AddCommonType<Measurements::Series::Kind> ();
     mapper.AddClass<Measurements::Series> ({
         {"kind"sv, &Measurements::Series::fKind},
@@ -877,6 +879,8 @@ const ObjectVariantMapper Measurements::kMapper = [] () {
         {"gateways"sv, &Measurements::Series::fGateways},
         {"gatewayHardwareAddresses"sv, &Measurements::Series::fGatewayHardwareAddresses},
         {"target"sv, &Measurements::Series::fTarget},
+        {"targetHardwareAddress"sv, &Measurements::Series::fTargetHardwareAddress},
+        {"ssid"sv, &Measurements::Series::fSSID},
     });
     mapper.AddCommonType<optional<unsigned int>> ();
     mapper.AddCommonType<Sequence<optional<unsigned int>>> ();
@@ -890,11 +894,11 @@ const ObjectVariantMapper Measurements::kMapper = [] () {
         {"intervalSeconds"sv, &Measurements::Day::fIntervalSeconds},
         {"tried"sv, &Measurements::Day::fTried},
         {"answered"sv, &Measurements::Day::fAnswered},
-        {"minMS"sv, &Measurements::Day::fMinMS},
-        {"averageMS"sv, &Measurements::Day::fAverageMS},
-        {"maxMS"sv, &Measurements::Day::fMaxMS},
-        {"p95MS"sv, &Measurements::Day::fP95MS},
-        {"jitterMS"sv, &Measurements::Day::fJitterMS},
+        {"min"sv, &Measurements::Day::fMin},
+        {"average"sv, &Measurements::Day::fAverage},
+        {"max"sv, &Measurements::Day::fMax},
+        {"p95"sv, &Measurements::Day::fP95},
+        {"jitter"sv, &Measurements::Day::fJitter},
     });
     mapper.AddCommonType<Sequence<Measurements::Day>> ();
     return mapper;
@@ -928,6 +932,9 @@ optional<String> Settings::FindProblem () const
     if (m.GetBurstDuration () >= chrono::minutes{m.fIntervalMinutes}) {
         return "A burst ({} s) must be shorter than the interval ({} s)"_f(m.GetBurstDuration ().count (), m.fIntervalMinutes * 60);
     }
+    if (m.fSampleSeconds < 1 or m.fSampleSeconds > m.fIntervalMinutes * 60) {
+        return "sampleSeconds must be from 1 to the interval ({} s)"_f(m.fIntervalMinutes * 60);
+    }
     Set<InternetAddress> seen;
     for (const InternetAddress& h : m.fPublicHosts) {
         // as Stroika's Ping is (v3.0d25)
@@ -957,12 +964,16 @@ const ObjectVariantMapper Settings::kMapper = [] () {
         });
     mapper.AddClass<Settings::Measurements> ({
         {"gateways"sv, &Settings::Measurements::fGateways},
+        {"isp"sv, &Settings::Measurements::fISP},
         {"internet"sv, &Settings::Measurements::fInternet},
+        {"wifi"sv, &Settings::Measurements::fWiFi},
+        {"traffic"sv, &Settings::Measurements::fTraffic},
         {"publicHosts"sv, &Settings::Measurements::fPublicHosts},
         {"intervalMinutes"sv, &Settings::Measurements::fIntervalMinutes},
         {"probesPerBurst"sv, &Settings::Measurements::fProbesPerBurst},
         {"probeSpacingSeconds"sv, &Settings::Measurements::fProbeSpacingSeconds},
         {"probeTimeoutSeconds"sv, &Settings::Measurements::fProbeTimeoutSeconds},
+        {"sampleSeconds"sv, &Settings::Measurements::fSampleSeconds},
     });
     mapper.AddClass<Settings> ({
         {"measurements"sv, &Settings::fMeasurements},

@@ -16,7 +16,16 @@ namespace Stroika::Foundation::Common {
         DefaultNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery::MeasurementSeries::Kind>::k{
             EnumNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery::MeasurementSeries::Kind>::BasicArrayInitializer{{
                 {WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery::MeasurementSeries::Kind::eGateway, L"Gateway"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery::MeasurementSeries::Kind::eISP, L"ISP"},
                 {WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery::MeasurementSeries::Kind::eInternet, L"Internet"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery::MeasurementSeries::Kind::eWiFiSignalQuality, L"WiFi-Signal-Quality"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery::MeasurementSeries::Kind::eWiFiReceiveRate, L"WiFi-Receive-Rate"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery::MeasurementSeries::Kind::eWiFiTransmitRate, L"WiFi-Transmit-Rate"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery::MeasurementSeries::Kind::eBytesReceived, L"Bytes-Received"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery::MeasurementSeries::Kind::eBytesSent, L"Bytes-Sent"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery::MeasurementSeries::Kind::eErrors, L"Errors"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery::MeasurementSeries::Kind::ePacketsDropped, L"Packets-Dropped"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery::MeasurementSeries::Kind::eTCPRetransmits, L"TCP-Retransmits"},
             }}};
 }
 

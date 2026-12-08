@@ -701,26 +701,40 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
          *  seen, as a snapshot is: rollup will decide which device or network it belongs to
          */
         struct Series {
+            /**
+             *  What is measured, and so its unit
+             */
             enum class Kind {
-                eGateway,  ///< round-trip time to a network's gateway
-                eInternet, ///< round-trip time to a public host, through the network holding the default route
+                eGateway,           ///< round-trip time to a network's gateway, ms
+                eISP,               ///< round-trip time to the ISP's first router: the first public address past the gateway, ms
+                eInternet,          ///< round-trip time to a public host, through the network holding the default route, ms
+                eWiFiSignalQuality, ///< a Wi-Fi interface's signal quality, % (0 is -100 dBm, 100 is -50 dBm)
+                eWiFiReceiveRate,   ///< a Wi-Fi interface's receive link rate, bit/s
+                eWiFiTransmitRate,  ///< a Wi-Fi interface's transmit link rate, bit/s
+                eBytesReceived,     ///< an interface's bytes received, per second
+                eBytesSent,         ///< an interface's bytes sent, per second
+                eErrors,            ///< an interface's receive and transmit errors, per second
+                ePacketsDropped,    ///< an interface's packets dropped, per second
+                eTCPRetransmits,    ///< this host's TCP segments retransmitted, per second
 
-                Stroika_Define_Enum_Bounds (eGateway, eInternet)
+                Stroika_Define_Enum_Bounds (eGateway, eTCPRetransmits)
             };
-            Kind                 fKind{};
-            Set<String>          fInterfaces;               ///< the network's interfaces, by the IDs the OS gives them
-            Set<CIDR>            fNetworkAddresses;         ///< the network as seen: its address ranges,
-            Set<InternetAddress> fGateways;                 ///< its gateways,
-            Set<String>          fGatewayHardwareAddresses; ///< and their hardware addresses
-            InternetAddress      fTarget;
+            Kind                      fKind{};
+            Set<String>               fInterfaces; ///< the network's interfaces (or the one interface read), by the IDs the OS gives them
+            Set<CIDR>                 fNetworkAddresses;         ///< the network as seen: its address ranges,
+            Set<InternetAddress>      fGateways;                 ///< its gateways,
+            Set<String>               fGatewayHardwareAddresses; ///< and their hardware addresses
+            optional<InternetAddress> fTarget;                   ///< what is probed - none for what is read from the OS
+            optional<String>          fTargetHardwareAddress;    ///< for Wi-Fi, the access point's (its BSSID)
+            optional<String>          fSSID;                     ///< for Wi-Fi, the network's name
         };
 
         /**
          *  One day of one measurement series (MongoDB's "bucket pattern"): its intervals' values by column, the Nth of each the
          *  interval starting N intervals after midnight UTC, and missing where none was measured (the min, average... also
-         *  where no probe was answered). Round-trip times are in milliseconds. Its ID is a hash of its series, observer
-         *  included, then the day, then the interval's length: so the same series makes the same ID on every peer, IDs sort
-         *  by time, and a change of interval (Settings) starts another document.
+         *  where nothing was answered). Values are in the series' unit (Series::Kind). Its ID is a hash of its series,
+         *  observer included, then the day, then the interval's length: so the same series makes the same ID on every peer,
+         *  IDs sort by time, and a change of interval (Settings) starts another document.
          */
         struct Day {
             String                           fID;
@@ -728,13 +742,13 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
             Series                           fSeries;
             Time::Date                       fDay{Time::Date::kMin}; ///< UTC
             unsigned int                     fIntervalSeconds{};
-            Sequence<optional<unsigned int>> fTried;
-            Sequence<optional<unsigned int>> fAnswered;
-            Sequence<optional<double>>       fMinMS;
-            Sequence<optional<double>>       fAverageMS;
-            Sequence<optional<double>>       fMaxMS;
-            Sequence<optional<double>>       fP95MS;
-            Sequence<optional<double>>       fJitterMS; ///< the average change between successive round-trip times
+            Sequence<optional<unsigned int>> fTried;    ///< probes sent, or samples read (every Settings' sampleSeconds)
+            Sequence<optional<unsigned int>> fAnswered; ///< probes answered, or samples that gave a value
+            Sequence<optional<double>>       fMin;
+            Sequence<optional<double>>       fAverage;
+            Sequence<optional<double>>       fMax;
+            Sequence<optional<double>>       fP95;
+            Sequence<optional<double>>       fJitter; ///< probed series only: the average change between successive round-trip times
         };
 
         /**
@@ -755,13 +769,17 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
          *  What to measure, and how often (Documentation/Design.md, "Measurements: the first slice")
          */
         struct Measurements {
-            bool                      fGateways{true}; ///< probe each network's gateways
-            bool                      fInternet{true}; ///< probe fPublicHosts, through the network holding the default route
+            bool fGateways{true}; ///< probe each network's gateways
+            bool fISP{true};      ///< probe the ISP's first router, past the gateway of the network holding the default route
+            bool fInternet{true}; ///< probe fPublicHosts, through the network holding the default route
+            bool fWiFi{true};     ///< read each Wi-Fi interface's signal quality and link rates
+            bool fTraffic{true};  ///< read each interface's bytes, errors and drops, and this host's TCP retransmits
             Sequence<InternetAddress> fPublicHosts{InternetAddress{1, 1, 1, 1}, InternetAddress{8, 8, 8, 8}, InternetAddress{9, 9, 9, 9}};
             unsigned int              fIntervalMinutes{5}; ///< a divisor of 60, so the intervals start on UTC boundaries
             unsigned int              fProbesPerBurst{20};
             double                    fProbeSpacingSeconds{1};
             double                    fProbeTimeoutSeconds{2};
+            unsigned int              fSampleSeconds{10}; ///< how often Wi-Fi and traffic are read
 
             /**
              *  How long a burst can take: the last probe starts (fProbesPerBurst - 1) spacings after the first

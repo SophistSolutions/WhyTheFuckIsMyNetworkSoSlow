@@ -35,8 +35,8 @@ version only when one is needed, a compiler bug say (LGP, 2026-10-23). On Window
     MAC-prefix and GEO/ISP lookups, `OperationalStatistics`.
   - `Discovery/` - what is on the network now: `NetworkInterfaces`, `Networks` (made from the interfaces), `Devices`
     (SSDP, this machine, ARP neighbors, a random walk of the subnet, rescans of known devices), `PortScanner`, and
-    `Measurements` (every 5 minutes, a burst of probes to each network's gateways and to public hosts). IDs here last only
-    as long as the process.
+    `Measurements` (every 5 minutes, a burst of probes to each network's gateways, the ISP's first router and public
+    hosts; every 10 seconds, Wi-Fi and traffic counters read from the OS). IDs here last only as long as the process.
   - `IntegratedModel/` - the rollup layer: merges discovery with the stored history into the Devices, Networks and
     NetworkInterfaces the API returns, with IDs that persist, steered by user settings (names, tags, notes, aggregation
     rules). `Private_/DBAccess` does all database I/O; a background thread stores snapshots every 30 seconds, and

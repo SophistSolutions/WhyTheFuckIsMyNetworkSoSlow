@@ -12,6 +12,7 @@
 
 #include "Stroika/Foundation/Characters/StringBuilder.h"
 #include "Stroika/Foundation/Characters/ToString.h"
+#include "Stroika/Foundation/Containers/Mapping.h"
 #include "Stroika/Foundation/Debug/Trace.h"
 #include "Stroika/Foundation/Execution/Finally.h"
 #include "Stroika/Foundation/Execution/Logger.h"
@@ -23,6 +24,7 @@
 #include "Stroika/Foundation/Time/Realtime.h"
 
 #include "Stroika/Frameworks/NetworkMonitor/Ping.h"
+#include "Stroika/Frameworks/SystemPerformance/Instruments/Network.h"
 
 #include "NetworkInterfaces.h"
 #include "Networks.h"
@@ -46,13 +48,19 @@ using namespace WhyTheFuckIsMyNetworkSoSlow;
 using namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp;
 using namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery;
 
-namespace Ping = Stroika::Frameworks::NetworkMonitor::Ping;
+namespace Ping              = Stroika::Frameworks::NetworkMonitor::Ping;
+namespace NetworkInstrument = Stroika::Frameworks::SystemPerformance::Instruments::Network;
 
 /*
  ********************************************************************************
  ************************* Discovery::MeasurementSeries **************************
  ********************************************************************************
  */
+bool MeasurementSeries::IsProbed () const
+{
+    return fKind == Kind::eGateway or fKind == Kind::eISP or fKind == Kind::eInternet;
+}
+
 String MeasurementSeries::GetCanonicalText () const
 {
     // a set's members as text, sorted
@@ -82,7 +90,16 @@ String MeasurementSeries::GetCanonicalText () const
     sb << ";networkAddresses="sv << members (fNetworkAddresses);
     sb << ";gateways="sv << members (fGateways);
     sb << ";gatewayHardwareAddresses="sv << members (fGatewayHardwareAddresses);
-    sb << ";target="sv << fTarget.As<String> ();
+    // each only when present, so a probed series' text - and so its ID - is what it was before they were added
+    if (fTarget) {
+        sb << ";target="sv << fTarget->As<String> ();
+    }
+    if (fTargetHardwareAddress) {
+        sb << ";targetHardwareAddress="sv << *fTargetHardwareAddress;
+    }
+    if (fSSID) {
+        sb << ";ssid="sv << *fSSID;
+    }
     return sb;
 }
 
@@ -104,11 +121,11 @@ String MeasurementInterval::ToString () const
     sb << ", Length: "sv << fLength.count () << "s"sv;
     sb << ", Tried: "sv << fTried;
     sb << ", Answered: "sv << fAnswered;
-    sb << ", Min-MS: "sv << fMinMS;
-    sb << ", Average-MS: "sv << fAverageMS;
-    sb << ", Max-MS: "sv << fMaxMS;
-    sb << ", P95-MS: "sv << fP95MS;
-    sb << ", Jitter-MS: "sv << fJitterMS;
+    sb << ", Min: "sv << fMin;
+    sb << ", Average: "sv << fAverage;
+    sb << ", Max: "sv << fMax;
+    sb << ", P95: "sv << fP95;
+    sb << ", Jitter: "sv << fJitter;
     sb << "}"sv;
     return sb;
 }
@@ -119,25 +136,49 @@ String MeasurementInterval::ToString () const
  ********************************************************************************
  */
 namespace {
-    // the probe that finds the network holding the default route: toward a public host, with a TTL of 1
-    constexpr InternetAddress       kDefaultRouteProbeTarget_{1, 1, 1, 1};
-    constexpr Time::DurationSeconds kDefaultRouteProbeTimeout_{2s};
+    // the probes that find the path out - the network holding the default route (TTL 1), the ISP's first router (a TTL
+    // above that) - go toward a public host
+    constexpr InternetAddress       kPathProbeTarget_{1, 1, 1, 1};
+    constexpr Time::DurationSeconds kPathProbeTimeout_{2s};
+    // the TTLs tried for the ISP's first router: past the gateway, and past a second router in the house (an ISP's own)
+    constexpr unsigned int kMaxISPHopTTL_{8};
+    // how often to look for the ISP's first router again, when none was found
+    constexpr Time::DurationSeconds kISPHopRetry_{1h};
 
     Synchronized<MeasurementOptions>                                     sOptions_;
     unique_ptr<Execution::WaitableEvent>                                 sOptionsChanged_; // while the Activator exists
     Synchronized<Sequence<pair<MeasurementSeries, MeasurementInterval>>> sFinished_;
-    Thread::Ptr                                                          sMeasurementsThread_;
+    Thread::Ptr                                                          sProbesThread_;
+    Thread::Ptr                                                          sSamplesThread_;
+
+    // What a burst probes: its series' target - or, with fTTL, toward fPingTarget with that TTL, answered by the series'
+    // target's TTL-expired reply (as traceroute times a hop)
+    struct Probe_ {
+        MeasurementSeries      fSeries;
+        InternetAddress        fPingTarget;
+        optional<unsigned int> fTTL;
+    };
+
+    // The ISP's first router, as last looked for, and for which network
+    struct ISPHop_ {
+        Set<InternetAddress>      fGateways;
+        Set<String>               fGatewayHardwareAddresses;
+        optional<InternetAddress> fRouter;
+        unsigned int              fTTL{};
+        Time::TimePointSeconds    fFoundAt{};
+        bool                      fUnanswered{}; // its last burst got no answer: look again
+    };
 
     /*
-     *  The round-trip times of a burst of probes to addr, in milliseconds - nullopt for each not answered - or nullopt if
-     *  this process cannot probe at all: that needs raw ICMP sockets, so root on Linux and macOS (as the installed service
-     *  is); Windows lets any process probe.
+     *  The round-trip times of a burst of probes, in milliseconds - nullopt for each not answered - or nullopt if this
+     *  process cannot probe at all: that needs raw ICMP sockets, so root on Linux and macOS (as the installed service is);
+     *  Windows lets any process probe.
      */
-    optional<Sequence<optional<double>>> Burst_ (const InternetAddress& addr, const MeasurementOptions& options)
+    optional<Sequence<optional<double>>> Burst_ (const Probe_& probe, const MeasurementOptions& options)
     {
         optional<Ping::Pinger> pinger;
         try {
-            pinger.emplace (addr, Ping::Options{.fTimeout = options.fProbeTimeout});
+            pinger.emplace (probe.fPingTarget, Ping::Options{.fTimeout = options.fProbeTimeout});
         }
         catch (const Thread::AbortException&) {
             Execution::ReThrow ();
@@ -153,10 +194,23 @@ namespace {
         Sequence<optional<double>> result;
         for (unsigned int i = 0; i < options.fProbesPerBurst; ++i) {
             Time::TimePointSeconds start = Time::GetTickCount ();
+            // timed here: Ping's own time comes from a timestamp in whole milliseconds
+            auto elapsedMS = [&] () -> double { return (Time::GetTickCount () - start).count () * 1000; };
             try {
-                (void)pinger->RunOnce ();
-                // timed here: Ping's own time comes from a timestamp in whole milliseconds
-                result += (Time::GetTickCount () - start).count () * 1000;
+                if (probe.fTTL) {
+                    try {
+                        (void)pinger->RunOnce (*probe.fTTL);
+                        result += nullopt; // reached the target itself: the path got shorter
+                    }
+                    catch (const InternetProtocol::ICMP::V4::TTLExpiredException& e) {
+                        // from another router, the path changed: not this series' answer
+                        result += e.GetUnreachedIP () == probe.fSeries.fTarget ? optional<double>{elapsedMS ()} : nullopt;
+                    }
+                }
+                else {
+                    (void)pinger->RunOnce ();
+                    result += elapsedMS ();
+                }
             }
             catch (const Thread::AbortException&) {
                 Execution::ReThrow ();
@@ -169,42 +223,45 @@ namespace {
         return result;
     }
 
-    double RoundToMicroseconds_ (double ms)
+    double RoundToThousandths_ (double v)
     {
-        return round (ms * 1000) / 1000;
+        return round (v * 1000) / 1000;
     }
 
-    MeasurementInterval Summarize_ (const DateTime& start, chrono::seconds length, const Sequence<optional<double>>& rtts)
+    // jitter is for round-trip times only: the average change between successive answers
+    MeasurementInterval Summarize_ (const DateTime& start, chrono::seconds length, const Sequence<optional<double>>& values, bool withJitter)
     {
-        MeasurementInterval result{.fStart = start, .fLength = length, .fTried = static_cast<unsigned int> (rtts.size ())};
+        MeasurementInterval result{.fStart = start, .fLength = length, .fTried = static_cast<unsigned int> (values.size ())};
         vector<double>      answered;
-        for (const optional<double>& r : rtts) {
-            if (r) {
-                answered.push_back (*r);
+        for (const optional<double>& v : values) {
+            if (v) {
+                answered.push_back (*v);
             }
         }
         result.fAnswered = static_cast<unsigned int> (answered.size ());
         if (not answered.empty ()) {
             ranges::sort (answered);
-            result.fMinMS     = RoundToMicroseconds_ (answered.front ());
-            result.fMaxMS     = RoundToMicroseconds_ (answered.back ());
-            result.fAverageMS = RoundToMicroseconds_ (accumulate (answered.begin (), answered.end (), 0.0) / answered.size ());
+            result.fMin     = RoundToThousandths_ (answered.front ());
+            result.fMax     = RoundToThousandths_ (answered.back ());
+            result.fAverage = RoundToThousandths_ (accumulate (answered.begin (), answered.end (), 0.0) / answered.size ());
             // nearest rank: the smallest at or above which 95% of the answers are
-            result.fP95MS = RoundToMicroseconds_ (answered[static_cast<size_t> (ceil (0.95 * answered.size ())) - 1]);
+            result.fP95 = RoundToThousandths_ (answered[static_cast<size_t> (ceil (0.95 * answered.size ())) - 1]);
         }
-        // successive probes both answered
-        double           changes{};
-        unsigned int     nChanges{};
-        optional<double> previous;
-        for (const optional<double>& r : rtts) {
-            if (r and previous) {
-                changes += abs (*r - *previous);
-                ++nChanges;
+        if (withJitter) {
+            // successive probes both answered
+            double           changes{};
+            unsigned int     nChanges{};
+            optional<double> previous;
+            for (const optional<double>& v : values) {
+                if (v and previous) {
+                    changes += abs (*v - *previous);
+                    ++nChanges;
+                }
+                previous = v;
             }
-            previous = r;
-        }
-        if (nChanges != 0) {
-            result.fJitterMS = RoundToMicroseconds_ (changes / nChanges);
+            if (nChanges != 0) {
+                result.fJitter = RoundToThousandths_ (changes / nChanges);
+            }
         }
         return result;
     }
@@ -216,7 +273,7 @@ namespace {
     optional<Network> DefaultRouteNetwork_ (const Sequence<Network>& networks)
     {
         try {
-            (void)Ping::Pinger{kDefaultRouteProbeTarget_, Ping::Options{.fTimeout = kDefaultRouteProbeTimeout_}}.RunOnce (1);
+            (void)Ping::Pinger{kPathProbeTarget_, Ping::Options{.fTimeout = kPathProbeTimeout_}}.RunOnce (1);
         }
         catch (const Thread::AbortException&) {
             Execution::ReThrow ();
@@ -237,10 +294,78 @@ namespace {
     }
 
     /*
-     *  What to probe now: each network's gateways, and the public hosts through the network holding the default route -
-     *  as options say, and over IPv4 only, as Stroika's Ping is (v3.0d25).
+     *  The ISP's first router: the first hop past the gateway, toward a public host, with a public address - so not a
+     *  second router in the house, as an ISP's own often is (192.168.1.1 behind the user's router, say) - found as
+     *  traceroute finds hops. A hop that does not answer is passed over. Its address and TTL, or nullopt if no hop
+     *  within kMaxISPHopTTL_ answers so - as on Windows, where no TTL-expired reply reaches a raw socket (Stroika v3.0d25):
+     *  https://github.com/SophistSolutions/Stroika/issues/1335
      */
-    Sequence<MeasurementSeries> CurrentSeries_ (const MeasurementOptions& options)
+    optional<pair<InternetAddress, unsigned int>> FindISPRouter_ ()
+    {
+        Ping::Pinger pinger{kPathProbeTarget_, Ping::Options{.fTimeout = kPathProbeTimeout_}};
+        for (unsigned int ttl = 2; ttl <= kMaxISPHopTTL_; ++ttl) {
+            try {
+                (void)pinger.RunOnce (ttl);
+                return nullopt; // reached the target, with no public router before it
+            }
+            catch (const Thread::AbortException&) {
+                Execution::ReThrow ();
+            }
+            catch (const InternetProtocol::ICMP::V4::TTLExpiredException& e) {
+                InternetAddress a = e.GetUnreachedIP ();
+                if (not a.IsPrivateAddress () and not a.IsLinkLocalAddress () and not a.IsLocalhostAddress ()) {
+                    return make_pair (a, ttl);
+                }
+            }
+            catch (const InternetProtocol::ICMP::V4::DestinationUnreachableException&) {
+                return nullopt;
+            }
+            catch (...) {
+                // no answer from this hop: try the next
+            }
+        }
+        return nullopt;
+    }
+
+    /*
+     *  The ISP's first router for network n - looked for again when the network changes, when its last burst got no
+     *  answer, and (if none was found) every kISPHopRetry_
+     */
+    optional<pair<InternetAddress, unsigned int>> ISPRouter_ (const Network& n, optional<ISPHop_>* cache)
+    {
+        RequireNotNull (cache);
+        Time::TimePointSeconds now = Time::GetTickCount ();
+        if (not *cache or (*cache)->fGateways != n.fGateways or (*cache)->fGatewayHardwareAddresses != n.fGatewayHardwareAddresses or
+            (*cache)->fUnanswered or (not(*cache)->fRouter and now - (*cache)->fFoundAt > kISPHopRetry_)) {
+            optional<pair<InternetAddress, unsigned int>> found = FindISPRouter_ ();
+            DbgTrace ("Measurements: the ISP's first router: {}"_f, found ? "{} (TTL {})"_f(found->first, found->second) : "none found"_k);
+            *cache = ISPHop_{.fGateways                 = n.fGateways,
+                             .fGatewayHardwareAddresses = n.fGatewayHardwareAddresses,
+                             .fRouter                   = found ? optional<InternetAddress>{found->first} : nullopt,
+                             .fTTL                      = found ? found->second : 0,
+                             .fFoundAt                  = now};
+        }
+        if ((*cache)->fRouter) {
+            return make_pair (*(*cache)->fRouter, (*cache)->fTTL);
+        }
+        return nullopt;
+    }
+
+    // a network's label, for a series measured on it
+    MeasurementSeries Label_ (MeasurementSeries::Kind kind, const Network& n, const Set<String>& interfaces)
+    {
+        return MeasurementSeries{.fKind                     = kind,
+                                 .fInterfaces               = interfaces,
+                                 .fNetworkAddresses         = n.fNetworkAddresses,
+                                 .fGateways                 = n.fGateways,
+                                 .fGatewayHardwareAddresses = n.fGatewayHardwareAddresses};
+    }
+
+    /*
+     *  What to probe now: each network's gateways, and through the network holding the default route the ISP's first
+     *  router and the public hosts - as options say, and over IPv4 only, as Stroika's Ping is (v3.0d25).
+     */
+    Sequence<Probe_> CurrentProbes_ (const MeasurementOptions& options, optional<ISPHop_>* ispHop)
     {
         Sequence<Network>            networks   = NetworksMgr::sThe.CollectActiveNetworks ();
         Collection<NetworkInterface> interfaces = NetworkInterfacesMgr::sThe.CollectAllNetworkInterfaces ();
@@ -251,44 +376,57 @@ namespace {
                     networkInterfaces += i.fInterfaceID;
                 }
             }
-            return MeasurementSeries{.fKind                     = kind,
-                                     .fInterfaces               = networkInterfaces,
-                                     .fNetworkAddresses         = n.fNetworkAddresses,
-                                     .fGateways                 = n.fGateways,
-                                     .fGatewayHardwareAddresses = n.fGatewayHardwareAddresses,
-                                     .fTarget                   = target};
+            MeasurementSeries result = Label_ (kind, n, networkInterfaces);
+            result.fTarget           = target;
+            return result;
         };
-        Sequence<MeasurementSeries> result;
+        Sequence<Probe_> result;
         if (options.fGateways) {
             for (const Network& n : networks) {
                 for (const InternetAddress& g : n.fGateways) {
                     if (g.GetAddressFamily () == InternetAddress::AddressFamily::V4) {
-                        result += label (MeasurementSeries::Kind::eGateway, n, g);
+                        result += Probe_{.fSeries = label (MeasurementSeries::Kind::eGateway, n, g), .fPingTarget = g};
                     }
                 }
             }
         }
-        if (options.fInternet and not options.fPublicHosts.empty ()) {
+        if (options.fISP or (options.fInternet and not options.fPublicHosts.empty ())) {
             if (optional<Network> n = DefaultRouteNetwork_ (networks)) {
-                for (const InternetAddress& h : options.fPublicHosts) {
-                    result += label (MeasurementSeries::Kind::eInternet, *n, h);
+                if (options.fISP) {
+                    if (optional<pair<InternetAddress, unsigned int>> router = ISPRouter_ (*n, ispHop)) {
+                        result += Probe_{.fSeries     = label (MeasurementSeries::Kind::eISP, *n, router->first),
+                                         .fPingTarget = kPathProbeTarget_,
+                                         .fTTL        = router->second};
+                    }
+                }
+                if (options.fInternet) {
+                    for (const InternetAddress& h : options.fPublicHosts) {
+                        result += Probe_{.fSeries = label (MeasurementSeries::Kind::eInternet, *n, h), .fPingTarget = h};
+                    }
                 }
             }
         }
         return result;
     }
 
-    // the next interval's start: the next multiple of interval since the UNIX epoch, so on UTC boundaries
-    DateTime NextIntervalStart_ (const DateTime& now, chrono::seconds interval)
+    // the start of the interval holding t: a multiple of interval since the UNIX epoch, so on UTC boundaries
+    DateTime IntervalStart_ (const DateTime& t, chrono::seconds interval)
     {
-        time_t t = now.As<time_t> ();
         time_t i = interval.count ();
-        return DateTime{(t / i + 1) * i};
+        return DateTime{t.As<time_t> () / i * i};
     }
 
-    void MeasurementsLoop_ ()
+    // the next interval's start
+    DateTime NextIntervalStart_ (const DateTime& t, chrono::seconds interval)
     {
-        Debug::TraceContextBumper ctx{"Discovery::MeasurementsLoop_"};
+        time_t i = interval.count ();
+        return DateTime{(t.As<time_t> () / i + 1) * i};
+    }
+
+    void ProbesLoop_ ()
+    {
+        Debug::TraceContextBumper ctx{"Discovery::ProbesLoop_"};
+        optional<ISPHop_>         ispHop;
         while (true) {
             try {
                 MeasurementOptions options = sOptions_.load ();
@@ -299,7 +437,7 @@ namespace {
                         continue; // new options: the next interval may start sooner
                     }
                 }
-                Sequence<MeasurementSeries> series = CurrentSeries_ (options);
+                Sequence<Probe_> probes = CurrentProbes_ (options, &ispHop);
                 // the bursts at once, so an interval's probes all come from the same moment
                 Synchronized<Sequence<pair<MeasurementSeries, MeasurementInterval>>> finished;
                 Sequence<Thread::Ptr>                                                bursts;
@@ -307,11 +445,11 @@ namespace {
                     Thread::SuppressInterruptionInContext suppressInterruption; // must wait for them to finish
                     Thread::AbortAndWaitForDone (bursts);
                 });
-                for (const MeasurementSeries& s : series) {
+                for (const Probe_& p : probes) {
                     bursts += Thread::New (
-                        [&finished, &options, s, start] () {
-                            if (optional<Sequence<optional<double>>> rtts = Burst_ (s.fTarget, options)) {
-                                finished.rwget ()->Append (make_pair (s, Summarize_ (start, options.fInterval, *rtts)));
+                        [&finished, &options, p, start] () {
+                            if (optional<Sequence<optional<double>>> rtts = Burst_ (p, options)) {
+                                finished.rwget ()->Append (make_pair (p.fSeries, Summarize_ (start, options.fInterval, *rtts, true)));
                             }
                         },
                         Thread::eAutoStart, "Measurement burst"sv);
@@ -319,7 +457,11 @@ namespace {
                 for (const Thread::Ptr& t : bursts) {
                     t.Join ();
                 }
-                DbgTrace ("Measurements: {} of {} series measured, for the interval starting {}"_f, finished.cget ()->size (), series.size (), start);
+                if (ispHop) {
+                    ispHop->fUnanswered = finished.cget ()->Any (
+                        [] (const auto& f) { return f.first.fKind == MeasurementSeries::Kind::eISP and f.second.fAnswered == 0; });
+                }
+                DbgTrace ("Measurements: {} of {} series probed, for the interval starting {}"_f, finished.cget ()->size (), probes.size (), start);
                 sFinished_.rwget ()->AppendAll (finished.load ());
             }
             catch (const Thread::AbortException&) {
@@ -330,23 +472,175 @@ namespace {
             }
         }
     }
+
+    /*
+     *  Wi-Fi and traffic, read from the OS every fSampleInterval: one sample of each series (a rate since the last read,
+     *  for a counter), each interval's samples summarized as one interval when the next begins.
+     */
+    class Sampler_ {
+    public:
+        void Sample (const MeasurementOptions& options)
+        {
+            DateTime now           = DateTime::NowUTC ();
+            DateTime intervalStart = IntervalStart_ (now, options.fInterval);
+            if (fIntervalStart != intervalStart or fIntervalLength != options.fInterval) {
+                Finish ();
+                fIntervalStart  = intervalStart;
+                fIntervalLength = options.fInterval;
+            }
+            NetworkInstrument::Info      info       = fInstrument_.CaptureOneMeasurement<NetworkInstrument::Info> ();
+            Time::TimePointSeconds       at         = Time::GetTickCount ();
+            Sequence<Network>            networks   = NetworksMgr::sThe.CollectActiveNetworks ();
+            Collection<NetworkInterface> interfaces = NetworkInterfacesMgr::sThe.CollectAllNetworkInterfaces ();
+            for (const NetworkInstrument::InterfaceInfo& ii : info.fInterfaces.value_or (Collection<NetworkInstrument::InterfaceInfo>{})) {
+                const IO::Network::Interface& i = ii.fInterface;
+                // only an interface on a network: so not loopback, nor one with no address (a container's end of a veth pair)
+                optional<NetworkInterface> wtfInterface =
+                    interfaces.First ([&] (const NetworkInterface& wi) { return wi.fInterfaceID == i.fInterfaceID; });
+                if (not wtfInterface) {
+                    continue;
+                }
+                Sequence<Network> on =
+                    networks.Where ([&] (const Network& n) { return n.fAttachedNetworkInterfaces.Contains (wtfInterface->fGUID); });
+                if (on.empty ()) {
+                    continue;
+                }
+                // its networks as one label: an interface is on one network for IPv4 and another for IPv6, say
+                Network network;
+                for (const Network& n : on) {
+                    network.fNetworkAddresses += n.fNetworkAddresses;
+                    network.fGateways += n.fGateways;
+                    network.fGatewayHardwareAddresses += n.fGatewayHardwareAddresses;
+                }
+                auto label = [&] (MeasurementSeries::Kind kind) { return Label_ (kind, network, Set<String>{i.fInterfaceID}); };
+                if (options.fWiFi and i.fWirelessInfo and i.fWirelessInfo->fState == IO::Network::Interface::WirelessInfo::State::eConnected) {
+                    auto wifiLabel = [&] (MeasurementSeries::Kind kind) {
+                        MeasurementSeries s      = label (kind);
+                        s.fTargetHardwareAddress = i.fWirelessInfo->fMACAddress;
+                        s.fSSID                  = i.fWirelessInfo->fSSID;
+                        return s;
+                    };
+                    Add_ (wifiLabel (MeasurementSeries::Kind::eWiFiSignalQuality), i.fWirelessInfo->fSignalQuality);
+                    Add_ (wifiLabel (MeasurementSeries::Kind::eWiFiReceiveRate), Double_ (i.fReceiveLinkSpeedBaud));
+                    Add_ (wifiLabel (MeasurementSeries::Kind::eWiFiTransmitRate), Double_ (i.fTransmitSpeedBaud));
+                }
+                if (options.fTraffic) {
+                    const NetworkInstrument::IOStatistics& s = ii.fIOStatistics;
+                    // a rate from the OS's counters where it gives them (Linux), else the rate it gives (Windows)
+                    AddRate_ (label (MeasurementSeries::Kind::eBytesReceived), s.fTotalBytesReceived, s.fBytesPerSecondReceived, at);
+                    AddRate_ (label (MeasurementSeries::Kind::eBytesSent), s.fTotalBytesSent, s.fBytesPerSecondSent, at);
+                    AddRate_ (label (MeasurementSeries::Kind::eErrors), s.fTotalErrors, nullopt, at);
+                    AddRate_ (label (MeasurementSeries::Kind::ePacketsDropped), s.fTotalPacketsDropped, nullopt, at);
+                }
+            }
+#if not qStroika_Platform_Windows
+            // not on Windows: Stroika v3.0d25's instrument adds the host's count there once per interface it matches -
+            // https://github.com/SophistSolutions/Stroika/issues/1336
+            if (options.fTraffic and info.fSummaryIOStatistics) {
+                const NetworkInstrument::IOStatistics& s = *info.fSummaryIOStatistics;
+                AddRate_ (MeasurementSeries{.fKind = MeasurementSeries::Kind::eTCPRetransmits}, s.fTotalTCPRetransmittedSegments,
+                          s.fTCPRetransmittedSegmentsPerSecond, at);
+            }
+#endif
+        }
+
+        // the interval being read, summarized
+        void Finish ()
+        {
+            Sequence<pair<MeasurementSeries, MeasurementInterval>> finished;
+            for (const auto& [key, series] : fSamples_) {
+                finished += make_pair (series.first, Summarize_ (*fIntervalStart, fIntervalLength, series.second, false));
+            }
+            if (not finished.empty ()) {
+                DbgTrace ("Measurements: {} series read, for the interval starting {}"_f, finished.size (), *fIntervalStart);
+            }
+            sFinished_.rwget ()->AppendAll (finished);
+            fSamples_.clear ();
+        }
+
+    private:
+        static optional<double> Double_ (const optional<uint64_t>& v)
+        {
+            return v ? optional<double>{static_cast<double> (*v)} : nullopt;
+        }
+
+        // a sample read; one missing still counts as tried
+        void Add_ (const MeasurementSeries& series, const optional<double>& value)
+        {
+            String key = series.GetCanonicalText ();
+            auto   s   = fSamples_.LookupValue (key, make_pair (series, Sequence<optional<double>>{}));
+            s.second += value;
+            fSamples_.Add (key, s);
+        }
+
+        // a counter's rate since its last read - none the first time it is read, and none tried
+        void AddRate_ (const MeasurementSeries& series, const optional<uint64_t>& total, const optional<double>& rateGiven, Time::TimePointSeconds at)
+        {
+            if (total) {
+                String key = series.GetCanonicalText ();
+                if (optional<pair<uint64_t, Time::TimePointSeconds>> last = fLastTotals_.Lookup (key)) {
+                    Time::DurationSeconds elapsed = at - last->second;
+                    // a counter that went back was reset (the interface restarted): no rate this time
+                    Add_ (series, *total >= last->first and elapsed > 0s ? optional<double>{(*total - last->first) / elapsed.count ()} : nullopt);
+                }
+                fLastTotals_.Add (key, make_pair (*total, at));
+            }
+            else if (rateGiven) {
+                Add_ (series, rateGiven);
+            }
+        }
+
+    private:
+        NetworkInstrument::Instrument fInstrument_;
+        optional<DateTime>            fIntervalStart; // none until the first sample; fSamples_ is empty while none
+        chrono::seconds               fIntervalLength{};
+        Mapping<String, pair<MeasurementSeries, Sequence<optional<double>>>> fSamples_;    // by series' canonical text
+        Mapping<String, pair<uint64_t, Time::TimePointSeconds>>              fLastTotals_; // by series' canonical text
+    };
+
+    void SamplesLoop_ ()
+    {
+        Debug::TraceContextBumper ctx{"Discovery::SamplesLoop_"};
+        Sampler_                  sampler;
+        while (true) {
+            MeasurementOptions options = sOptions_.load ();
+            try {
+                if (options.fWiFi or options.fTraffic) {
+                    sampler.Sample (options);
+                }
+                else {
+                    sampler.Finish ();
+                }
+            }
+            catch (const Thread::AbortException&) {
+                Execution::ReThrow ();
+            }
+            catch (...) {
+                Logger::sThe.Log (Logger::eWarning, "Measurements: ignoring exception reading Wi-Fi and traffic (will retry): {}"_f,
+                                  current_exception ());
+            }
+            Execution::Sleep (options.fSampleInterval);
+        }
+    }
 }
 
 Discovery::MeasurementsMgr::Activator::Activator ()
 {
     DbgTrace ("Discovery::MeasurementsMgr::Activator::Activator: starting measurements"_f);
-    Require (sMeasurementsThread_ == nullptr);
-    sOptionsChanged_     = make_unique<Execution::WaitableEvent> ();
-    sMeasurementsThread_ = Thread::New (MeasurementsLoop_, Thread::eAutoStart, "Measurements"sv);
+    Require (sProbesThread_ == nullptr);
+    sOptionsChanged_ = make_unique<Execution::WaitableEvent> ();
+    sProbesThread_   = Thread::New (ProbesLoop_, Thread::eAutoStart, "Measurements"sv);
+    sSamplesThread_  = Thread::New (SamplesLoop_, Thread::eAutoStart, "Measurement samples"sv);
 }
 
 Discovery::MeasurementsMgr::Activator::~Activator ()
 {
     DbgTrace ("Discovery::MeasurementsMgr::Activator::~Activator: stopping measurements"_f);
-    Require (sMeasurementsThread_ != nullptr);
+    Require (sProbesThread_ != nullptr);
     Execution::Thread::SuppressInterruptionInContext suppressInterruption; // must complete this abort and wait for done - this cannot abort/throw
-    sMeasurementsThread_.AbortAndWaitForDone ();
-    sMeasurementsThread_ = nullptr;
+    Thread::AbortAndWaitForDone (Sequence<Thread::Ptr>{sProbesThread_, sSamplesThread_});
+    sProbesThread_  = nullptr;
+    sSamplesThread_ = nullptr;
     sOptionsChanged_.reset ();
 }
 
@@ -354,7 +648,7 @@ MeasurementsMgr MeasurementsMgr::sThe;
 
 auto MeasurementsMgr::TakeFinishedIntervals () -> Sequence<pair<MeasurementSeries, MeasurementInterval>>
 {
-    Require (sMeasurementsThread_ != nullptr);
+    Require (sProbesThread_ != nullptr);
     auto                                                   finished = sFinished_.rwget ();
     Sequence<pair<MeasurementSeries, MeasurementInterval>> result   = finished.cref ();
     finished.rwref ().clear ();
@@ -363,10 +657,11 @@ auto MeasurementsMgr::TakeFinishedIntervals () -> Sequence<pair<MeasurementSerie
 
 void MeasurementsMgr::SetOptions (const MeasurementOptions& options)
 {
-    Require (sMeasurementsThread_ != nullptr);
+    Require (sProbesThread_ != nullptr);
     Require (options.fInterval > 0s and chrono::hours{24} % options.fInterval == 0s);
     Require (options.fProbesPerBurst >= 1);
     Require ((options.fProbesPerBurst - 1) * options.fProbeSpacing + options.fProbeTimeout < options.fInterval);
+    Require (options.fSampleInterval > 0s and options.fSampleInterval <= options.fInterval);
     sOptions_.store (options);
     sOptionsChanged_->Set ();
 }

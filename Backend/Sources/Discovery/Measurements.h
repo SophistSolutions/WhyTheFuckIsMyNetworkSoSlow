@@ -19,10 +19,10 @@
 
 /**
  *  Measurements (Documentation/Design.md, "Measurements: the first slice"): every interval (5 minutes, unless the Settings
- *  say otherwise), a burst of probes along the path out of each network, each target's burst summarized as one interval -
- *  held here until the database thread
- *  (IntegratedModel's DBAccess) stores it. Like the rest of Discovery, no IDs: what a series measures is labeled by what
- *  was seen.
+ *  say otherwise), a burst of probes along the path out of each network, each target's burst summarized as one interval;
+ *  and every few seconds, this host's Wi-Fi and traffic counters read from the OS, each series' samples in an interval
+ *  summarized the same way - held here until the database thread (IntegratedModel's DBAccess) stores them. Like the rest
+ *  of Discovery, no IDs: what a series measures is labeled by what was seen.
  */
 namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
 
@@ -40,20 +40,39 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
      *  network it belongs to. The observer (this WTF instance) is added when it is stored.
      */
     struct MeasurementSeries {
+        /**
+         *  What is measured, and so its unit
+         */
         enum class Kind {
-            eGateway,  ///< round-trip time to a network's gateway
-            eInternet, ///< round-trip time to a public host, through the network holding the default route
+            eGateway,           ///< round-trip time to a network's gateway, ms
+            eISP,               ///< round-trip time to the ISP's first router: the first public address past the gateway, ms
+            eInternet,          ///< round-trip time to a public host, through the network holding the default route, ms
+            eWiFiSignalQuality, ///< a Wi-Fi interface's signal quality, % (0 is -100 dBm, 100 is -50 dBm)
+            eWiFiReceiveRate,   ///< a Wi-Fi interface's receive link rate, bit/s
+            eWiFiTransmitRate,  ///< a Wi-Fi interface's transmit link rate, bit/s
+            eBytesReceived,     ///< an interface's bytes received, per second
+            eBytesSent,         ///< an interface's bytes sent, per second
+            eErrors,            ///< an interface's receive and transmit errors, per second
+            ePacketsDropped,    ///< an interface's packets dropped, per second
+            eTCPRetransmits,    ///< this host's TCP segments retransmitted, per second
 
-            Stroika_Define_Enum_Bounds (eGateway, eInternet)
+            Stroika_Define_Enum_Bounds (eGateway, eTCPRetransmits)
         };
-        Kind                 fKind{};
-        Set<String>          fInterfaces;               ///< the network's interfaces, by the IDs the OS gives them
-        Set<CIDR>            fNetworkAddresses;         ///< the network as seen: its address ranges,
-        Set<InternetAddress> fGateways;                 ///< its gateways,
-        Set<String>          fGatewayHardwareAddresses; ///< and their hardware addresses
-        InternetAddress      fTarget;
+        Kind                      fKind{};
+        Set<String>               fInterfaces;       ///< the network's interfaces (or the one interface read), by the IDs the OS gives them
+        Set<CIDR>                 fNetworkAddresses; ///< the network as seen: its address ranges,
+        Set<InternetAddress>      fGateways;         ///< its gateways,
+        Set<String>               fGatewayHardwareAddresses; ///< and their hardware addresses
+        optional<InternetAddress> fTarget;                   ///< what is probed - none for what is read from the OS
+        optional<String>          fTargetHardwareAddress;    ///< for Wi-Fi, the access point's (its BSSID)
+        optional<String>          fSSID;                     ///< for Wi-Fi, the network's name
 
         bool operator== (const MeasurementSeries&) const = default;
+
+        /**
+         *  A round-trip time, timed from probes - not read from the OS
+         */
+        nonvirtual bool IsProbed () const;
 
         /**
          *  The label as text, the same whatever order its sets hold their members in
@@ -67,19 +86,19 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
     };
 
     /**
-     *  One series' interval: a burst of probes, summarized. Round-trip times are in milliseconds, and missing when no
-     *  probe was answered.
+     *  One series' interval, summarized: its burst of probes, or the samples read in it. The values are in the series'
+     *  unit (MeasurementSeries::Kind), and missing when nothing was answered.
      */
     struct MeasurementInterval {
-        DateTime         fStart;  ///< UTC, on an interval boundary
-        chrono::seconds  fLength; ///< the interval, as MeasurementOptions had it when this one started
-        unsigned int     fTried{};
-        unsigned int     fAnswered{};
-        optional<double> fMinMS;
-        optional<double> fAverageMS;
-        optional<double> fMaxMS;
-        optional<double> fP95MS;
-        optional<double> fJitterMS; ///< the average change between successive round-trip times - what calls feel
+        DateTime         fStart;      ///< UTC, on an interval boundary
+        chrono::seconds  fLength;     ///< the interval, as MeasurementOptions had it when this one started
+        unsigned int     fTried{};    ///< probes sent, or samples read
+        unsigned int     fAnswered{}; ///< probes answered, or samples that gave a value
+        optional<double> fMin;
+        optional<double> fAverage;
+        optional<double> fMax;
+        optional<double> fP95;
+        optional<double> fJitter; ///< probed series only: the average change between successive round-trip times - what calls feel
 
         /**
          *  @see Characters::ToString ()
@@ -91,13 +110,17 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
      *  What to measure, and how often - the defaults are what is measured until SetOptions says otherwise
      */
     struct MeasurementOptions {
-        bool                      fGateways{true}; ///< each network's (IPv4) gateways
-        bool                      fInternet{true}; ///< fPublicHosts, through the network holding the default route
+        bool fGateways{true}; ///< each network's (IPv4) gateways
+        bool fISP{true};      ///< the ISP's first router, past the gateway of the network holding the default route
+        bool fInternet{true}; ///< fPublicHosts, through the network holding the default route
+        bool fWiFi{true};     ///< each Wi-Fi interface's signal quality and link rates, read from the OS
+        bool fTraffic{true};  ///< each interface's bytes, errors and drops, and this host's TCP retransmits, read from the OS
         Sequence<InternetAddress> fPublicHosts{InternetAddress{1, 1, 1, 1}, InternetAddress{8, 8, 8, 8}, InternetAddress{9, 9, 9, 9}};
         chrono::seconds           fInterval{5min}; ///< how often a burst starts, on UTC boundaries; each is summarized as one interval
         unsigned int              fProbesPerBurst{20};
         Time::DurationSeconds     fProbeSpacing{1s};
         Time::DurationSeconds     fProbeTimeout{2s};
+        Time::DurationSeconds     fSampleInterval{10s}; ///< how often Wi-Fi and traffic are read
     };
 
     /**
@@ -130,6 +153,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
          *  Used from the next interval on; a burst in progress finishes as it began.
          *
          *  \req fInterval divides a day, and is longer than a burst - (fProbesPerBurst - 1) * fProbeSpacing + fProbeTimeout
+         *  \req fSampleInterval is positive, and no longer than fInterval
          */
         nonvirtual void SetOptions (const MeasurementOptions& options);
 

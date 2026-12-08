@@ -71,12 +71,24 @@ namespace Stroika::Foundation::Common {
             }}};
 
     template <>
-    constexpr EnumNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind>
-        DefaultNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind>::k{
-            EnumNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind>::BasicArrayInitializer{{
-                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind::eGateway, L"Gateway"},
-                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind::eInternet, L"Internet"},
-            }}};
+    constexpr EnumNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind> DefaultNames<
+        WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind>::k{
+        EnumNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind>::BasicArrayInitializer{{
+            {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind::eGateway, L"Gateway"},
+            {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind::eISP, L"ISP"},
+            {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind::eInternet, L"Internet"},
+            {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind::eWiFiSignalQuality,
+             L"WiFi-Signal-Quality"},
+            {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind::eWiFiReceiveRate,
+             L"WiFi-Receive-Rate"},
+            {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind::eWiFiTransmitRate,
+             L"WiFi-Transmit-Rate"},
+            {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind::eBytesReceived, L"Bytes-Received"},
+            {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind::eBytesSent, L"Bytes-Sent"},
+            {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind::eErrors, L"Errors"},
+            {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind::ePacketsDropped, L"Packets-Dropped"},
+            {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind::eTCPRetransmits, L"TCP-Retransmits"},
+        }}};
 
     template <>
     constexpr EnumNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::InstanceSettings::Database::Kind>

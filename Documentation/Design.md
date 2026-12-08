@@ -204,7 +204,7 @@ Two kinds of data, handled differently:
   |---|---|---|
   | Link | Wi-Fi signal strength, link rate | Wi-Fi: distance, interference |
   | Gateway | ping the router | LAN or router |
-  | ISP | ping the first hop past the router | the ISP's access line |
+  | ISP | ping the ISP's first router: the first public address past the router | the ISP's access line |
   | Internet | ping a few well-known hosts | upstream, routing |
   | DNS | time lookups against each configured server | DNS, not the network |
 
@@ -236,7 +236,7 @@ Two kinds of data, handled differently:
 | IDs are anchors | Automatic anchors, in their own tables, apart from user settings: a device anchor holds the first device's MAC set, a network or interface anchor the identity it was first seen with. Each starts an empty rollup, listed once something rolls into it. No aliases: two anchors' groups never become one |
 | User overrides | User settings - names, notes, tags, merges. A network merge names the merged networks' IDs (`aggregateNetworks`; each then names the network it was merged into), gateway MACs, or the IDs of the interfaces it is seen through (`aggregateNetworkInterfaces`). No splits |
 | Aging | None: every snapshot, and every anchor, is kept |
-| Measurements | "Measurements: the first slice", commits 2 to 5: every 5 minutes, a burst of 20 probes to each network's IPv4 gateways, and to the public hosts through the network holding the default route (found by a probe with a TTL of 1), stored as day documents (`MeasurementDays`), returned as stored by `GET /api/v1/measurements?day=`, and charted on the Measurements page; the kinds, hosts and schedule are settings (`Settings`, the Settings page). No IPv6: Stroika 3.0d25's Ping is IPv4 only (3.0d26's does IPv6). Interface link speeds and "seen" ranges too; no DNS data |
+| Measurements | "Measurements: the first slice", commits 2 to 6: every 5 minutes, a burst of 20 probes to each network's IPv4 gateways, and through the network holding the default route (found by a probe with a TTL of 1) to the ISP's first router and the public hosts; every 10 seconds, Wi-Fi (signal quality, link rates) and traffic (each interface's bytes, errors and drops; TCP retransmits) read from the OS, each interval's samples summarized as a burst is. Stored as day documents (`MeasurementDays`), returned as stored by `GET /api/v1/measurements?day=`, and charted on the Measurements page; the kinds, hosts and schedule are settings (`Settings`, the Settings page). No IPv6: Stroika 3.0d25's Ping is IPv4 only (3.0d26's does IPv6). On Windows no ISP series (no TTL-expired replies: "Measurements: the first slice"), and no errors, drops or TCP retransmits. Interface link speeds and "seen" ranges too; no DNS data |
 | Peers | None. Discovery searches for and listens to SSDP; WTF does not advertise itself |
 
 ## Migration
@@ -352,7 +352,7 @@ the router over UPnP IGD.
 | Series | Target | Value |
 |---|---|---|
 | Gateway | each active network's gateways | round-trip time; no answer is lost |
-| ISP | the first hop past the gateway, whatever answers: found by a traceroute to 1.1.1.1 at start and when the network changes, then probed with that hop's TTL (timed the Traceroute way, from its TTL-expired reply) | round-trip time, lost |
+| ISP | the ISP's first router: the first hop past the gateway with a public address - so not an ISP's own router in the house (192.168.1.1 behind the user's router, on LGP's network), which tells nothing of the line. Found by probes toward 1.1.1.1 with TTLs from 2 (a silent hop passed over), again when the network changes or the router stops answering; then probed with its TTL (timed the Traceroute way, from its TTL-expired reply) | round-trip time, lost |
 | Internet | 1.1.1.1, 8.8.8.8, 9.9.9.9 - three operators, so one's bad day does not look like the network's; on a network with IPv6, also 2606:4700:4700::1111, 2001:4860:4860::8888, 2620:fe::fe (IPv6 often takes another path) | round-trip time, lost |
 | LAN device | none by default: the devices the user marks to watch | round-trip time, lost |
 | Wi-Fi | each Wi-Fi interface: signal quality, receive and transmit link rates | %, bit/s |
@@ -369,8 +369,17 @@ the router over UPnP IGD.
   Probing through each interface (binding the source address) can come later.
 - Probes need raw ICMP sockets: root on Linux and macOS, as WTF runs when installed; Windows lets any process probe.
   Without them they are off, with a warning.
-- Stroika 3.0d25 reports Wi-Fi details on Windows only, and traffic counters on Windows and Linux: Wi-Fi on Linux
-  (nl80211), and both on macOS, are Stroika issues.
+- On Windows, no TTL-expired reply reaches WTF (2026-12-08, protagoras): Windows Firewall has no inbound ICMPv4 Time
+  Exceeded rule (only the ICMPv6 one), and raw sockets see what it passes - tracert works, through Windows' ICMP API. So
+  there the ISP series is missing, and the network holding the default route is the one network with a gateway (when
+  there is one). The fix is Stroika's - https://github.com/SophistSolutions/Stroika/issues/1335: its Ping through
+  Windows' ICMP API, or its SystemFirewall able to register an ICMP rule (its Register always sets ports, which an ICMP
+  rule has none of).
+- Stroika 3.0d25 reports Wi-Fi details on Windows only, and traffic counters on Windows and Linux - on Windows only bytes
+  (its rates, through WMI): no errors or drops, and its TCP retransmits are the host's times the interfaces (4.09x on
+  protagoras, 2026-12-08), so not read there - https://github.com/SophistSolutions/Stroika/issues/1336. Wi-Fi on Linux
+  and macOS is https://github.com/SophistSolutions/Stroika/issues/1334 (once fixed, the Settings page's "Windows only"
+  goes); traffic on macOS, a Stroika issue too.
 
 **A series is labeled by what was seen**, as a snapshot is: the kind, the observer and its interface, the network as
 seen (address range, gateway IP and MAC), and the target (IP, and MAC when known; for Wi-Fi, the access point's MAC).

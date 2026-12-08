@@ -160,6 +160,25 @@ export async function fetchAllActiveNetworkInterfaces(): Promise<string[]> {
   }
 }
 
+// every network interface, with its details (GET /api/v1/network-interfaces?recurse=true)
+export async function fetchNetworkInterfaces(): Promise<INetworkInterface[]> {
+  try {
+    const response: Response = await fetch(
+      `${gRuntimeConfiguration.API_ROOT}/api/v1/network-interfaces?recurse=true`,
+      kFetchOptions_
+    );
+    throwIfError_(response);
+    const data = (await response.json()) as INetworkInterface[];
+    if (!Array.isArray(data)) {
+      throw new Error('Server Data Format Error');
+    }
+    return data;
+  } catch (e) {
+    Logger.error(e);
+    throw e;
+  }
+}
+
 export async function fetchNetworkInterface(
   id: string
 ): Promise<INetworkInterface> {

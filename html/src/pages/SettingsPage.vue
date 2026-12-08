@@ -39,7 +39,7 @@ const kKeptIn_: Record<KeptIn_, { icon: string; text: string }> = {
 interface IMeasurementKind_ {
   name: string;
   explanation: string;
-  field?: 'gateways' | 'internet'; // none: planned
+  field?: 'gateways' | 'isp' | 'internet' | 'wifi' | 'traffic'; // none: planned
 }
 const kProbes_: IMeasurementKind_[] = [
   {
@@ -50,7 +50,8 @@ const kProbes_: IMeasurementKind_[] = [
   {
     name: 'ISP',
     explanation:
-      "The first hop past the router - the ISP's line. Noisy: routers answer such probes last.",
+      "The ISP's first router - the first public address past yours, so past an ISP's own router in the house too: the ISP's line. Noisy: routers answer such probes last. Not on Windows yet: its firewall drops the routers' answers.",
+    field: 'isp',
   },
   {
     name: 'Internet',
@@ -68,11 +69,13 @@ const kReadFromOS_: IMeasurementKind_[] = [
     name: 'Wi-Fi',
     explanation:
       "Signal quality and link rates of this host's Wi-Fi. Windows only, for now.",
+    field: 'wifi',
   },
   {
     name: 'Traffic',
     explanation:
-      "This host's bytes in and out, errors and drops, and TCP retransmits. Windows and Linux, for now.",
+      "This host's bytes in and out of each interface; on Linux, errors and drops too, and TCP retransmits. Windows and Linux, for now.",
+    field: 'traffic',
   },
 ];
 
@@ -201,6 +204,9 @@ const probeTargets = computed((): string[] => {
   if (m.value?.gateways) {
     result.push('the gateway');
   }
+  if (m.value?.isp) {
+    result.push("the ISP's router");
+  }
   const nHosts = m.value?.internet ? m.value.publicHosts.length : 0;
   if (nHosts > 0) {
     result.push(`${nHosts} ${PluralizeNoun('public host', nHosts)}`);
@@ -210,6 +216,7 @@ const probeTargets = computed((): string[] => {
 const probeTargetCount = computed(
   () =>
     (m.value?.gateways ? 1 : 0) +
+    (m.value?.isp ? 1 : 0) +
     (m.value?.internet ? m.value.publicHosts.length : 0)
 );
 const burstSeconds = computed(() => {
@@ -384,22 +391,13 @@ const kRememberedViews_: { page: string; what: string }[] = [
               <q-item-label header class="listHeader">
                 Read from this host's operating system - no network traffic
               </q-item-label>
-              <q-item
-                v-for="k in kReadFromOS_"
-                :key="k.name"
-                tag="label"
-                dense
-                disable
-              >
+              <q-item v-for="k in kReadFromOS_" :key="k.name" tag="label" dense>
                 <q-item-section>
-                  <q-item-label>
-                    {{ k.name }}
-                    <q-badge outline color="deep-orange-9" label="Planned" />
-                  </q-item-label>
+                  <q-item-label>{{ k.name }}</q-item-label>
                   <q-item-label caption>{{ k.explanation }}</q-item-label>
                 </q-item-section>
                 <q-item-section side>
-                  <q-toggle :model-value="true" disable />
+                  <q-toggle v-if="k.field" v-model="m[k.field]" />
                 </q-item-section>
               </q-item>
             </q-list>
@@ -537,19 +535,25 @@ const kRememberedViews_: { page: string; what: string }[] = [
               />
               <span>s.</span>
             </div>
-            <div class="sentence faded">
+            <div class="sentence" :class="{ faded: !m.wifi && !m.traffic }">
               <span class="sentenceLead">Wi-Fi and traffic:</span>
               <span>read every</span>
               <q-input
-                :model-value="10"
+                :model-value="m.sampleSeconds"
+                @update:model-value="
+                  (v) => m && (m.sampleSeconds = toCount_(v, 1))
+                "
                 type="number"
-                disable
+                min="1"
+                :max="m.intervalMinutes * 60"
                 dense
                 outlined
                 class="inlineNumber"
               />
-              <span>s, so a spike between bursts still shows.</span>
-              <q-badge outline color="deep-orange-9" label="Planned" />
+              <span
+                >s, so a spike between bursts still shows; each interval's
+                samples are summarized, as a burst is.</span
+              >
             </div>
             <div class="summary">
               <div>
@@ -589,8 +593,8 @@ const kRememberedViews_: { page: string; what: string }[] = [
           <q-card-section>
             <div class="subHeading">Keeping data</div>
             <div class="para">
-              Each interval, each series' probes become one row: tried,
-              answered, min, average, max, p95 and jitter.
+              Each interval, each series' probes or samples become one row:
+              tried, answered, min, average, max, p95 - and for probes, jitter.
             </div>
             <div class="para">
               About {{ Math.round(measurementKBPerDay) }} KB a day on a typical

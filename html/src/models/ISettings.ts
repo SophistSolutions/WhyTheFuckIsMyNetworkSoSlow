@@ -3,12 +3,16 @@
  */
 export interface IMeasurementSettings {
   gateways: boolean;
+  isp: boolean;
   internet: boolean;
+  wifi: boolean;
+  traffic: boolean;
   publicHosts: string[];
   intervalMinutes: number;
   probesPerBurst: number;
   probeSpacingSeconds: number;
   probeTimeoutSeconds: number;
+  sampleSeconds: number; // how often Wi-Fi and traffic are read
 }
 
 /**

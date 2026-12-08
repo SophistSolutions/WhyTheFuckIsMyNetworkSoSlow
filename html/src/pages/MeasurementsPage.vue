@@ -1,55 +1,87 @@
 <script setup lang="ts">
 /**
  *  The Measurements page: one local day's measurements (GET /api/v1/measurements?day= - its days are UTC, so the two the
- *  local day overlaps are read), as charts - each series' round-trip time (a statistic of each interval's burst) and its
- *  loss - and a summary of each series. Today's refreshes every minute.
+ *  local day overlaps are read), as charts - the probed series' round-trip times (a statistic of each interval's burst)
+ *  and loss; then what is read from this host's OS, its Wi-Fi and traffic - and a summary of each series. Today's
+ *  refreshes every minute.
  */
 import { DateTime } from 'luxon';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 
 import EChart from 'components/EChart.vue';
-import { IMeasurementDay } from 'src/models/IMeasurements';
-import { fetchMeasurements } from 'src/proxy/API';
+import { IMeasurementDay, MeasurementKind } from 'src/models/IMeasurements';
+import { fetchMeasurements, fetchNetworkInterfaces } from 'src/proxy/API';
 import { kPublicHostOperators } from 'src/utils/PublicHosts';
 import { useViewOptions } from 'src/utils/ViewOptions';
 
-type Statistic_ = 'averageMS' | 'p95MS' | 'minMS' | 'maxMS';
+type Statistic_ = 'average' | 'p95' | 'min' | 'max';
 const kStatistics_: { label: string; value: Statistic_ }[] = [
-  { label: 'Average', value: 'averageMS' },
-  { label: 'p95', value: 'p95MS' },
-  { label: 'Min', value: 'minMS' },
-  { label: 'Max', value: 'maxMS' },
+  { label: 'Average', value: 'average' },
+  { label: 'p95', value: 'p95' },
+  { label: 'Min', value: 'min' },
+  { label: 'Max', value: 'max' },
 ];
+
+// The kinds charted together, in the order listed
+const kProbedKinds_: MeasurementKind[] = ['Gateway', 'ISP', 'Internet'];
+const kTrafficKinds_: MeasurementKind[] = ['Bytes-Received', 'Bytes-Sent'];
+const kTroubleKinds_: MeasurementKind[] = [
+  'Errors',
+  'Packets-Dropped',
+  'TCP-Retransmits',
+];
+
+// Categorical colors, in a fixed order (validated for color-blind separation on white); a series past the 8th is gray
+const kSeriesColors_ = [
+  '#257de0',
+  '#f47230',
+  '#00b894',
+  '#f2a600',
+  '#ee7fac',
+  '#008a17',
+  '#6a4ce2',
+  '#ec4647',
+];
+const kOtherColor_ = '#9c9c9c';
 
 const kRefreshInterval_ = 60 * 1000;
 
-// One interval of one series
+// One interval of one series, in the series' unit
 interface IPoint_ {
   t: number; // the interval's start, in ms since the epoch
   intervalSeconds: number;
   tried: number;
   answered: number;
-  minMS?: number;
-  averageMS?: number;
-  maxMS?: number;
-  p95MS?: number;
-  jitterMS?: number;
+  min?: number;
+  average?: number;
+  max?: number;
+  p95?: number;
+  jitter?: number;
 }
 
 // One series: the intervals of its day documents in the day shown, in time order
 interface ISeries_ {
+  key: string; // its hash
+  kind: MeasurementKind;
   name: string;
   detail: string;
-  isGateway: boolean;
+  interfaceName?: string;
+  onGatewayNetwork: boolean; // on a network with a gateway: so not one inside this host (docker's, say)
   points: IPoint_[];
 }
 
 const day = ref(DateTime.local().startOf('day'));
 // The statistic last charted - kept in this browser (the day shown starts at today)
 const pageUserOptions = useViewOptions('Measurements-Page-User-Options', {
-  Statistic: 'averageMS' as Statistic_,
+  Statistic: 'average' as Statistic_,
 });
+// one stored that is no longer a choice ('averageMS', before WTF 1.0d22) is the default
+if (!kStatistics_.some((s) => s.value === pageUserOptions.value.Statistic)) {
+  pageUserOptions.value.Statistic = 'average';
+}
+const statistic = computed(() => pageUserOptions.value.Statistic);
 const documents = ref<IMeasurementDay[]>([]);
+const interfaceNames = ref(new Map<string, string>()); // by ID, lower case
 const loading = ref(false);
 const loadError = ref<string | undefined>();
 
@@ -81,6 +113,19 @@ async function load() {
   }
 }
 
+// the interfaces' names, for the series read from them: without, their IDs are shown
+async function loadInterfaceNames() {
+  try {
+    const names = new Map<string, string>();
+    for (const i of await fetchNetworkInterfaces()) {
+      names.set(i.platformInterfaceID.toLowerCase(), i.friendlyName);
+    }
+    interfaceNames.value = names;
+  } catch {
+    // shown by ID
+  }
+}
+
 function previousDay() {
   day.value = day.value.minus({ days: 1 });
 }
@@ -94,6 +139,7 @@ function today() {
 let refreshTimer: ReturnType<typeof setInterval> | undefined;
 onMounted(() => {
   void load();
+  void loadInterfaceNames();
   refreshTimer = setInterval(() => {
     if (isToday.value) {
       void load();
@@ -106,23 +152,54 @@ watch(day, () => {
   void load();
 });
 
-function seriesLabel_(d: IMeasurementDay): { name: string; detail: string } {
-  const network = (d.series.networkAddresses ?? []).join(', ');
-  if (d.series.kind === 'Gateway') {
-    return { name: `Gateway ${d.series.target}`, detail: network };
+function seriesLabel_(
+  d: IMeasurementDay
+): Pick<ISeries_, 'name' | 'detail' | 'interfaceName'> {
+  const s = d.series;
+  const network = (s.networkAddresses ?? []).join(', ');
+  const interfaceID = s.interfaces?.[0];
+  const interfaceName =
+    interfaceID === undefined
+      ? undefined
+      : interfaceNames.value.get(interfaceID.toLowerCase()) ?? interfaceID;
+  switch (s.kind) {
+    case 'Gateway':
+      return { name: `Gateway ${s.target ?? ''}`, detail: network };
+    case 'ISP':
+      return {
+        name: `ISP router ${s.target ?? ''}`,
+        detail: `the first public address past the gateway, through ${network}`,
+      };
+    case 'Internet': {
+      const target = s.target ?? '';
+      const operator = kPublicHostOperators[target];
+      return {
+        name: operator ? `${target} (${operator})` : target,
+        detail: `through ${network}`,
+      };
+    }
+    case 'WiFi-Signal-Quality':
+    case 'WiFi-Receive-Rate':
+    case 'WiFi-Transmit-Rate':
+      return {
+        name: s.ssid ?? interfaceName ?? 'Wi-Fi',
+        detail: `${interfaceName ?? ''}, access point ${
+          s.targetHardwareAddress ?? '?'
+        }`,
+        interfaceName,
+      };
+    case 'TCP-Retransmits':
+      return { name: 'This host', detail: 'all its TCP connections' };
+    default:
+      return { name: interfaceName ?? '?', detail: network, interfaceName };
   }
-  const operator = kPublicHostOperators[d.series.target];
-  return {
-    name: operator ? `${d.series.target} (${operator})` : d.series.target,
-    detail: `through ${network}`,
-  };
 }
 
 function valueAt_(column: (number | null)[] | undefined, i: number) {
   return column?.[i] ?? undefined;
 }
 
-const series = computed((): ISeries_[] => {
+const allSeries = computed((): ISeries_[] => {
   const start = day.value.toMillis();
   const end = dayEnd.value.toMillis();
   const byKey = new Map<string, ISeries_>();
@@ -130,8 +207,10 @@ const series = computed((): ISeries_[] => {
     // the ID is the series' hash, then the day, then the interval's length: the hash names the series
     const key = d.id.split('-')[0];
     const s: ISeries_ = byKey.get(key) ?? {
+      key,
+      kind: d.series.kind,
       ...seriesLabel_(d),
-      isGateway: d.series.kind === 'Gateway',
+      onGatewayNetwork: (d.series.gateways ?? []).length > 0,
       points: [],
     };
     byKey.set(key, s);
@@ -146,34 +225,61 @@ const series = computed((): ISeries_[] => {
         intervalSeconds: d.intervalSeconds,
         tried,
         answered: valueAt_(d.answered, i) ?? 0,
-        minMS: valueAt_(d.minMS, i),
-        averageMS: valueAt_(d.averageMS, i),
-        maxMS: valueAt_(d.maxMS, i),
-        p95MS: valueAt_(d.p95MS, i),
-        jitterMS: valueAt_(d.jitterMS, i),
+        min: valueAt_(d.min, i),
+        average: valueAt_(d.average, i),
+        max: valueAt_(d.max, i),
+        p95: valueAt_(d.p95, i),
+        jitter: valueAt_(d.jitter, i),
       });
     });
   }
   const result = [...byKey.values()];
   result.forEach((s) => s.points.sort((a, b) => a.t - b.t));
-  // gateways first, then the public hosts
-  result.sort((a, b) =>
-    a.isGateway !== b.isGateway
-      ? a.isGateway
-        ? -1
-        : 1
-      : a.name.localeCompare(b.name)
-  );
   return result;
 });
-
-// each series' points by start time, for the tooltips
-const pointsByName = computed(
-  () =>
-    new Map(
-      series.value.map((s) => [s.name, new Map(s.points.map((p) => [p.t, p]))])
-    )
+const seriesByKey = computed(
+  () => new Map(allSeries.value.map((s) => [s.key, s]))
 );
+
+// the series of kinds, in kinds' order, then by name
+function seriesOf_(kinds: MeasurementKind[]): ISeries_[] {
+  return allSeries.value
+    .filter((s) => kinds.includes(s.kind))
+    .sort((a, b) =>
+      a.kind !== b.kind
+        ? kinds.indexOf(a.kind) - kinds.indexOf(b.kind)
+        : a.name.localeCompare(b.name)
+    );
+}
+const probed = computed(() => seriesOf_(kProbedKinds_));
+const wifiSignal = computed(() => seriesOf_(['WiFi-Signal-Quality']));
+const wifiRates = computed(() =>
+  seriesOf_(['WiFi-Receive-Rate', 'WiFi-Transmit-Rate'])
+);
+// traffic through networks with a gateway; one inside this host (docker's) is in the table only
+const traffic = computed(() =>
+  seriesOf_(kTrafficKinds_).filter((s) => s.onGatewayNetwork)
+);
+// errors, drops and retransmits - those with any
+const trouble = computed(() =>
+  seriesOf_(kTroubleKinds_).filter((s) =>
+    s.points.some((p) => (p.max ?? 0) > 0)
+  )
+);
+const readFromOS = computed(() =>
+  allSeries.value.filter((s) => !kProbedKinds_.includes(s.kind))
+);
+const hasTroubleSeries = computed(() =>
+  allSeries.value.some((s) => kTroubleKinds_.includes(s.kind))
+);
+
+function color_(i: number): string {
+  return kSeriesColors_[i] ?? kOtherColor_;
+}
+function colored_(i: number) {
+  const c = color_(i);
+  return { itemStyle: { color: c }, lineStyle: { color: c, width: 2 } };
+}
 
 function lossPercent_(p: IPoint_): number {
   return p.tried === 0 ? 0 : ((p.tried - p.answered) * 100) / p.tried;
@@ -197,26 +303,78 @@ function lineData_(
   return result;
 }
 
+// A value of kind, in the unit it is charted and shown in
+function chartValue_(kind: MeasurementKind, v: number): number {
+  switch (kind) {
+    case 'WiFi-Receive-Rate':
+    case 'WiFi-Transmit-Rate':
+      return v / 1e6; // bit/s -> Mbit/s
+    case 'Bytes-Received':
+    case 'Bytes-Sent':
+      return (v * 8) / 1e6; // bytes/s -> Mbit/s
+    default:
+      return v;
+  }
+}
+function format_(kind: MeasurementKind, v: number | undefined): string {
+  if (v === undefined) {
+    return '-';
+  }
+  const c = chartValue_(kind, v);
+  switch (kind) {
+    case 'Gateway':
+    case 'ISP':
+    case 'Internet':
+      return `${c.toFixed(1)} ms`;
+    case 'WiFi-Signal-Quality':
+      return `${c.toFixed(0)}%`;
+    case 'WiFi-Receive-Rate':
+    case 'WiFi-Transmit-Rate':
+      return `${c.toFixed(0)} Mbit/s`;
+    case 'Bytes-Received':
+    case 'Bytes-Sent':
+      return `${c < 10 ? c.toFixed(2) : c.toFixed(0)} Mbit/s`;
+    default:
+      return `${c < 10 ? c.toFixed(2) : c.toFixed(0)}/s`;
+  }
+}
+const kKindNames_: Record<MeasurementKind, string> = {
+  Gateway: 'Round-trip time',
+  ISP: 'Round-trip time',
+  Internet: 'Round-trip time',
+  'WiFi-Signal-Quality': 'Wi-Fi signal quality',
+  'WiFi-Receive-Rate': 'Wi-Fi receive rate',
+  'WiFi-Transmit-Rate': 'Wi-Fi transmit rate',
+  'Bytes-Received': 'Received',
+  'Bytes-Sent': 'Sent',
+  Errors: 'Errors',
+  'Packets-Dropped': 'Packets dropped',
+  'TCP-Retransmits': 'TCP retransmits',
+};
+
 function escapeHTML_(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
-function ms_(v: number | undefined): string {
-  return v === undefined ? '-' : `${v.toFixed(1)} ms`;
-}
-function describe_(p: IPoint_): string {
-  const loss = `loss ${Math.round(lossPercent_(p))}% (${p.answered} of ${
-    p.tried
-  } answered)`;
-  if (p.averageMS === undefined) {
-    return loss;
+function describe_(s: ISeries_, p: IPoint_): string {
+  const f = (v: number | undefined) => format_(s.kind, v);
+  if (kProbedKinds_.includes(s.kind)) {
+    const loss = `loss ${Math.round(lossPercent_(p))}% (${p.answered} of ${
+      p.tried
+    } answered)`;
+    if (p.average === undefined) {
+      return loss;
+    }
+    return `${f(p.average)} average (min ${f(p.min)}, p95 ${f(p.p95)}, max ${f(
+      p.max
+    )}), jitter ${f(p.jitter)}, ${loss}`;
   }
-  return `${ms_(p.averageMS)} average (min ${ms_(p.minMS)}, p95 ${ms_(
-    p.p95MS
-  )}, max ${ms_(p.maxMS)}), jitter ${ms_(p.jitterMS)}, ${loss}`;
+  return `${kKindNames_[s.kind]} ${f(p.average)} average (min ${f(
+    p.min
+  )}, max ${f(p.max)})`;
 }
 
 interface ITooltipParam_ {
-  seriesName: string;
+  seriesId: string;
   marker: string;
   value: [number, number | null];
 }
@@ -230,11 +388,11 @@ function tooltip_(params: unknown): string {
     `<b>${DateTime.fromMillis(t).toLocaleString(DateTime.TIME_SIMPLE)}</b>`,
   ];
   for (const param of list) {
-    const p = pointsByName.value.get(param.seriesName)?.get(param.value[0]);
-    if (p !== undefined) {
-      lines.push(
-        `${param.marker}${escapeHTML_(param.seriesName)}: ${describe_(p)}`
-      );
+    // a series' ID is its key: the loss chart's are suffixed
+    const s = seriesByKey.value.get(param.seriesId.split(':')[0]);
+    const p = s?.points.find((x) => x.t === param.value[0]);
+    if (s !== undefined && p !== undefined) {
+      lines.push(`${param.marker}${escapeHTML_(s.name)}: ${describe_(s, p)}`);
     }
   }
   return lines.join('<br/>');
@@ -249,25 +407,41 @@ const commonOption = computed(() => ({
     min: day.value.toMillis(),
     max: dayEnd.value.toMillis(),
   },
+  dataZoom: [{ type: 'inside', filterMode: 'none' }],
 }));
+const kGrid_ = { left: 64, right: 24, top: 40, bottom: 28 };
+
+// markers only while a line has too few points to be drawn: one between gaps draws nothing
+function showSymbol_(s: ISeries_): boolean {
+  return s.points.length <= 3;
+}
+
+// a line per series, of its average (or as given), in its charted unit
+function lines_(list: ISeries_[], value?: (p: IPoint_) => number | undefined) {
+  return list.map((s, i) => ({
+    id: s.key,
+    name: s.name,
+    type: 'line',
+    showSymbol: showSymbol_(s),
+    connectNulls: false,
+    ...colored_(i),
+    data: lineData_(s, (p) => {
+      const v = value ? value(p) : p.average;
+      return v === undefined ? undefined : chartValue_(s.kind, v);
+    }),
+  }));
+}
 
 const roundTripOption = computed(() => ({
   ...commonOption.value,
-  grid: { left: 60, right: 24, top: 40, bottom: 28 },
+  grid: kGrid_,
   yAxis: { type: 'value', name: 'ms', min: 0 },
-  dataZoom: [{ type: 'inside', filterMode: 'none' }],
-  series: series.value.map((s) => ({
-    name: s.name,
-    type: 'line',
-    showSymbol: false,
-    connectNulls: false,
-    data: lineData_(s, (p) => p[pageUserOptions.value.Statistic]),
-  })),
+  series: lines_(probed.value, (p) => p[statistic.value]),
 }));
 
 const lossOption = computed(() => ({
   ...commonOption.value,
-  grid: { left: 60, right: 24, top: 40, bottom: 64 },
+  grid: { ...kGrid_, bottom: 64 },
   yAxis: {
     type: 'value',
     name: 'loss %',
@@ -280,14 +454,96 @@ const lossOption = computed(() => ({
     { type: 'inside', filterMode: 'none' },
     { type: 'slider', filterMode: 'none', bottom: 8 },
   ],
-  series: series.value.map((s) => ({
+  series: probed.value.map((s, i) => ({
+    id: `${s.key}:loss`,
     name: s.name,
     type: 'line',
     step: 'start',
-    showSymbol: false,
+    showSymbol: showSymbol_(s),
     connectNulls: false,
-    areaStyle: { opacity: 0.12 },
+    ...colored_(i),
+    areaStyle: { color: color_(i), opacity: 0.12 },
     data: lineData_(s, lossPercent_),
+  })),
+}));
+
+const wifiSignalOption = computed(() => ({
+  ...commonOption.value,
+  grid: kGrid_,
+  yAxis: { type: 'value', name: '%', min: 0, max: 100 },
+  series: lines_(wifiSignal.value),
+}));
+
+// receive solid, transmit dashed, one color per Wi-Fi network
+const wifiRatesOption = computed(() => {
+  const names = [...new Set(wifiRates.value.map((s) => s.name))];
+  return {
+    ...commonOption.value,
+    grid: kGrid_,
+    yAxis: { type: 'value', name: 'Mbit/s', min: 0 },
+    series: wifiRates.value.map((s) => {
+      const c = color_(names.indexOf(s.name));
+      return {
+        id: s.key,
+        name: s.name,
+        type: 'line',
+        showSymbol: showSymbol_(s),
+        connectNulls: false,
+        itemStyle: { color: c },
+        lineStyle: {
+          color: c,
+          width: 2,
+          type: s.kind === 'WiFi-Transmit-Rate' ? 'dashed' : 'solid',
+        },
+        data: lineData_(s, (p) =>
+          p.average === undefined ? undefined : chartValue_(s.kind, p.average)
+        ),
+      };
+    }),
+  };
+});
+
+// received above the axis, sent below it, one color per interface
+const trafficOption = computed(() => {
+  const names = [...new Set(traffic.value.map((s) => s.name))];
+  return {
+    ...commonOption.value,
+    grid: kGrid_,
+    yAxis: {
+      type: 'value',
+      name: 'Mbit/s',
+      axisLabel: { formatter: (v: number) => `${Math.abs(v)}` },
+    },
+    series: traffic.value.map((s) => {
+      const c = color_(names.indexOf(s.name));
+      const sign = s.kind === 'Bytes-Sent' ? -1 : 1;
+      return {
+        id: s.key,
+        name: s.name,
+        type: 'line',
+        showSymbol: showSymbol_(s),
+        connectNulls: false,
+        itemStyle: { color: c },
+        lineStyle: { color: c, width: 2 },
+        areaStyle: { color: c, opacity: 0.12 },
+        data: lineData_(s, (p) =>
+          p.average === undefined
+            ? undefined
+            : sign * chartValue_(s.kind, p.average)
+        ),
+      };
+    }),
+  };
+});
+
+const troubleOption = computed(() => ({
+  ...commonOption.value,
+  grid: kGrid_,
+  yAxis: { type: 'value', name: 'per second', min: 0 },
+  series: trouble.value.map((s, i) => ({
+    ...lines_([s])[0],
+    name: `${s.name}: ${kKindNames_[s.kind]}`,
+    ...colored_(i),
   })),
 }));
 
@@ -305,24 +561,55 @@ function median_(values: number[]): number | undefined {
 function defined_(values: (number | undefined)[]): number[] {
   return values.filter((v): v is number => v !== undefined);
 }
-const summaries = computed(() =>
-  series.value.map((s) => {
+function maxOf_(values: number[]): number | undefined {
+  return values.length === 0 ? undefined : Math.max(...values);
+}
+const probedSummaries = computed(() =>
+  probed.value.map((s) => {
     const tried = s.points.reduce((sum, p) => sum + p.tried, 0);
     const answered = s.points.reduce((sum, p) => sum + p.answered, 0);
-    const p95s = defined_(s.points.map((p) => p.p95MS));
-    const maxes = defined_(s.points.map((p) => p.maxMS));
+    const f = (v: number | undefined) => format_(s.kind, v);
     return {
+      key: s.key,
       name: s.name,
       detail: s.detail,
       intervals: s.points.length,
       intervalsWithLoss: s.points.filter((p) => p.answered < p.tried).length,
-      median: median_(defined_(s.points.map((p) => p.averageMS))),
-      worstP95: p95s.length === 0 ? undefined : Math.max(...p95s),
-      max: maxes.length === 0 ? undefined : Math.max(...maxes),
-      jitter: median_(defined_(s.points.map((p) => p.jitterMS))),
+      median: f(median_(defined_(s.points.map((p) => p.average)))),
+      worstP95: f(maxOf_(defined_(s.points.map((p) => p.p95)))),
+      max: f(maxOf_(defined_(s.points.map((p) => p.max)))),
+      jitter: f(median_(defined_(s.points.map((p) => p.jitter)))),
       lossPercent: tried === 0 ? 0 : ((tried - answered) * 100) / tried,
     };
   })
+);
+const readSummaries = computed(() =>
+  [...readFromOS.value]
+    .sort((a, b) =>
+      a.name !== b.name
+        ? a.name.localeCompare(b.name)
+        : kKindNames_[a.kind].localeCompare(kKindNames_[b.kind])
+    )
+    .map((s) => {
+      const averages = defined_(s.points.map((p) => p.average));
+      const f = (v: number | undefined) => format_(s.kind, v);
+      return {
+        key: s.key,
+        name: s.name,
+        detail: s.detail,
+        what: kKindNames_[s.kind],
+        average: f(
+          averages.length === 0
+            ? undefined
+            : averages.reduce((a, b) => a + b, 0) / averages.length
+        ),
+        max: f(maxOf_(defined_(s.points.map((p) => p.max)))),
+        samples: `${s.points.reduce(
+          (sum, p) => sum + p.answered,
+          0
+        )} of ${s.points.reduce((sum, p) => sum + p.tried, 0)}`,
+      };
+    })
 );
 </script>
 
@@ -366,7 +653,7 @@ const summaries = computed(() =>
       </q-banner>
 
       <q-card
-        v-if="!loading && !loadError && series.length === 0"
+        v-if="!loading && !loadError && allSeries.length === 0"
         class="pageCard chartCard"
       >
         <q-card-section class="emptyState">
@@ -375,7 +662,7 @@ const summaries = computed(() =>
         </q-card-section>
       </q-card>
 
-      <template v-if="series.length > 0">
+      <template v-if="probed.length > 0">
         <q-card class="pageCard chartCard">
           <q-card-section class="row items-center q-pb-none">
             <div class="text-h6">Round-trip time</div>
@@ -392,11 +679,11 @@ const summaries = computed(() =>
           </q-card-section>
           <q-card-section class="caption q-pt-xs">
             Each interval's burst of probes, as its
-            {{
-              kStatistics_.find((s) => s.value === pageUserOptions.Statistic)
-                ?.label
-            }}. Gateways show this host's network; the public hosts, everything
-            to them too.
+            {{ kStatistics_.find((s) => s.value === statistic)?.label }}.
+            Gateways show this host's network; the ISP's router, the line to the
+            ISP too; the public hosts, everything to them. A router answers such
+            probes slowly, so the ISP's can read slower than the hosts past it:
+            watch how it changes, not its level.
           </q-card-section>
           <q-card-section class="q-pt-none">
             <div class="roundTripChart">
@@ -410,8 +697,10 @@ const summaries = computed(() =>
             <div class="text-h6">Loss</div>
           </q-card-section>
           <q-card-section class="caption q-pt-xs">
-            The share of each burst's probes not answered. Zoom with the wheel,
-            or the slider below; both charts follow.
+            The share of each burst's probes not answered. The ISP's router
+            answers such probes last, so its loss alone, not seen at the public
+            hosts, is not real loss. Zoom with the wheel, or the slider below;
+            every chart follows.
           </q-card-section>
           <q-card-section class="q-pt-none">
             <div class="lossChart">
@@ -419,52 +708,137 @@ const summaries = computed(() =>
             </div>
           </q-card-section>
         </q-card>
+      </template>
 
-        <q-card class="pageCard chartCard">
-          <q-card-section class="q-pb-none">
-            <div class="text-h6">The day, by series</div>
+      <q-card v-if="wifiSignal.length > 0" class="pageCard chartCard">
+        <q-card-section class="q-pb-none">
+          <div class="text-h6">Wi-Fi</div>
+        </q-card-section>
+        <q-card-section class="caption q-pt-xs">
+          This host's Wi-Fi, read from its OS: each interval's average. Signal
+          quality: 0% is -100 dBm, 100% is -50 dBm. A new access point is a new
+          line.
+        </q-card-section>
+        <q-card-section class="q-pt-none">
+          <div class="smallChart">
+            <EChart :option="wifiSignalOption" group="measurements" />
+          </div>
+        </q-card-section>
+        <q-card-section v-if="wifiRates.length > 0" class="caption q-py-none">
+          Link rates: receive solid, transmit dashed.
+        </q-card-section>
+        <q-card-section v-if="wifiRates.length > 0" class="q-pt-none">
+          <div class="smallChart">
+            <EChart :option="wifiRatesOption" group="measurements" />
+          </div>
+        </q-card-section>
+      </q-card>
+
+      <q-card
+        v-if="traffic.length > 0 || hasTroubleSeries"
+        class="pageCard chartCard"
+      >
+        <q-card-section class="q-pb-none">
+          <div class="text-h6">Traffic</div>
+        </q-card-section>
+        <template v-if="traffic.length > 0">
+          <q-card-section class="caption q-pt-xs">
+            This host's traffic through each network with a gateway, read from
+            its OS: each interval's average - received above the axis, sent
+            below.
           </q-card-section>
-          <q-card-section>
-            <q-markup-table flat dense separator="horizontal">
-              <thead>
-                <tr>
-                  <th class="text-left">Series</th>
-                  <th class="text-right">Intervals</th>
-                  <th class="text-right">Median</th>
-                  <th class="text-right">Worst p95</th>
-                  <th class="text-right">Max</th>
-                  <th class="text-right">Jitter</th>
-                  <th class="text-right">Loss</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="s in summaries" :key="s.name">
-                  <td class="text-left">
-                    <div>{{ s.name }}</div>
-                    <div class="caption">{{ s.detail }}</div>
-                  </td>
-                  <td class="text-right">{{ s.intervals }}</td>
-                  <td class="text-right">{{ ms_(s.median) }}</td>
-                  <td class="text-right">{{ ms_(s.worstP95) }}</td>
-                  <td class="text-right">{{ ms_(s.max) }}</td>
-                  <td class="text-right">{{ ms_(s.jitter) }}</td>
-                  <td class="text-right">
-                    {{ s.lossPercent.toFixed(2) }}%
-                    <div class="caption">
-                      in {{ s.intervalsWithLoss }} of {{ s.intervals }}
-                    </div>
-                  </td>
-                </tr>
-              </tbody>
-            </q-markup-table>
-            <div class="caption q-mt-sm">
-              Median: of the intervals' averages. Jitter: the median of the
-              intervals' jitter - the average change between successive
-              round-trip times.
+          <q-card-section class="q-pt-none">
+            <div class="trafficChart">
+              <EChart :option="trafficOption" group="measurements" />
             </div>
           </q-card-section>
-        </q-card>
-      </template>
+        </template>
+        <q-card-section v-if="trouble.length > 0" class="caption q-py-none">
+          Errors, drops and TCP retransmits: each interval's average.
+        </q-card-section>
+        <q-card-section v-if="trouble.length > 0" class="q-pt-none">
+          <div class="smallChart">
+            <EChart :option="troubleOption" group="measurements" />
+          </div>
+        </q-card-section>
+        <q-card-section v-else-if="hasTroubleSeries" class="caption">
+          No errors, drops or TCP retransmits on this day.
+        </q-card-section>
+      </q-card>
+
+      <q-card v-if="allSeries.length > 0" class="pageCard chartCard">
+        <q-card-section class="q-pb-none">
+          <div class="text-h6">The day, by series</div>
+        </q-card-section>
+        <q-card-section v-if="probedSummaries.length > 0">
+          <q-markup-table flat dense separator="horizontal">
+            <thead>
+              <tr>
+                <th class="text-left">Probed</th>
+                <th class="text-right">Intervals</th>
+                <th class="text-right">Median</th>
+                <th class="text-right">Worst p95</th>
+                <th class="text-right">Max</th>
+                <th class="text-right">Jitter</th>
+                <th class="text-right">Loss</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="s in probedSummaries" :key="s.key">
+                <td class="text-left">
+                  <div>{{ s.name }}</div>
+                  <div class="caption">{{ s.detail }}</div>
+                </td>
+                <td class="text-right">{{ s.intervals }}</td>
+                <td class="text-right">{{ s.median }}</td>
+                <td class="text-right">{{ s.worstP95 }}</td>
+                <td class="text-right">{{ s.max }}</td>
+                <td class="text-right">{{ s.jitter }}</td>
+                <td class="text-right">
+                  {{ s.lossPercent.toFixed(2) }}%
+                  <div class="caption">
+                    in {{ s.intervalsWithLoss }} of {{ s.intervals }}
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </q-markup-table>
+          <div class="caption q-mt-sm">
+            Median: of the intervals' averages. Jitter: the median of the
+            intervals' jitter - the average change between successive round-trip
+            times.
+          </div>
+        </q-card-section>
+        <q-card-section v-if="readSummaries.length > 0">
+          <q-markup-table flat dense separator="horizontal">
+            <thead>
+              <tr>
+                <th class="text-left">Read from the OS</th>
+                <th class="text-left">What</th>
+                <th class="text-right">Average</th>
+                <th class="text-right">Max</th>
+                <th class="text-right">Samples</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="s in readSummaries" :key="s.key">
+                <td class="text-left">
+                  <div>{{ s.name }}</div>
+                  <div class="caption">{{ s.detail }}</div>
+                </td>
+                <td class="text-left">{{ s.what }}</td>
+                <td class="text-right">{{ s.average }}</td>
+                <td class="text-right">{{ s.max }}</td>
+                <td class="text-right">{{ s.samples }}</td>
+              </tr>
+            </tbody>
+          </q-markup-table>
+          <div class="caption q-mt-sm">
+            Average: of the intervals' averages. Max: the highest sample - a
+            spike the averages hide. Samples: read, of those tried.
+          </div>
+        </q-card-section>
+      </q-card>
     </div>
   </q-page>
 </template>
@@ -519,6 +893,14 @@ const summaries = computed(() =>
 
 .lossChart {
   height: 260px;
+}
+
+.trafficChart {
+  height: 300px;
+}
+
+.smallChart {
+  height: 220px;
 }
 
 .emptyState {
