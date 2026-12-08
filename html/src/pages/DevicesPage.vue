@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, Ref, ref, computed, ComputedRef } from 'vue';
+import { onMounted, onUnmounted, ref, computed, ComputedRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { QTableColumn, useQuasar } from 'quasar';
-import { useStorage } from '@vueuse/core';
 import { DateTime, Duration } from "luxon";
 
 import { IDevice } from 'src/models/device/IDevice';
@@ -20,6 +19,7 @@ import {
   SortNetworks,
   GetAttachedNetworksAsNetworks,
 } from 'src/models/network/Utils';
+import { useViewOptions } from 'src/utils/ViewOptions';
 
 // Components
 import Search from 'src/components/Search.vue';
@@ -39,7 +39,6 @@ const props = defineProps({
 });
 
 let polling: null | NodeJS.Timeout = null;
-var search = ref('');
 
 const loading = computed<boolean>(
   // could use numberOfOutstandingLoadRequests or numberOfTimesLoaded depending if we want to show when 'reloading'
@@ -73,14 +72,37 @@ const selectableServices = ref([
   },
 ]);
 
-let selectedServices = ref(selectableServices.value.map((x) => x.value));
+// How this page was last viewed - its columns, sort and filters (as last set, by you or by a link to this page) - kept
+// in this browser
+const pageUserOptions = useViewOptions('Devices-Page-User-Options', {
+  VisibleColumns: [
+    'name',
+    'type',
+    'lastSeenAt',
+    'manufacturerSummary',
+    'operatingSystem',
+    'services',
+    'localAddresses',
+    'networksSummary',
+    'expand',
+  ],
+  SortBy: null as string | null,
+  SortDescending: false,
+  OnNetwork: null as string | null,
+  Seen: null as string | null, // an ISO duration: seen within it, or (if negative) not seen within it
+  WithServices: selectableServices.value.map((x) => x.value),
+  Search: '',
+});
 
 const filterIsSetToAllowAllServices = computed<boolean>(() => {
-  return selectedServices.value.length === selectableServices.value.length;
+  return (
+    pageUserOptions.value.WithServices.length ===
+    selectableServices.value.length
+  );
 });
 
 const filterIsSetToAllowEmptyServices = computed<boolean>(() => {
-  return selectedServices.value.length === 0;
+  return pageUserOptions.value.WithServices.length === 0;
 });
 
 const selectServicesFilter_icon = computed<string>(() => {
@@ -88,7 +110,7 @@ const selectServicesFilter_icon = computed<string>(() => {
     return 'mdi-close-box';
   }
   if (
-    selectedServices.value.length > 0 &&
+    pageUserOptions.value.WithServices.length > 0 &&
     !filterIsSetToAllowAllServices.value
   ) {
     return 'mdi-minus-box';
@@ -98,9 +120,11 @@ const selectServicesFilter_icon = computed<string>(() => {
 
 function selectServicesFilter_ToggleSelectAll() {
   if (filterIsSetToAllowAllServices.value) {
-    selectedServices.value = [];
+    pageUserOptions.value.WithServices = [];
   } else {
-    selectedServices.value = selectableServices.value.map((x) => x.value);
+    pageUserOptions.value.WithServices = selectableServices.value.map(
+      (x) => x.value
+    );
   }
 }
 
@@ -119,7 +143,6 @@ const selectableNetworks = computed<object[]>(() => {
   });
   return r;
 });
-let selectedNetworkCurrent: Ref<string | null> = ref(null);
 
 const selectableTimeframes = ref<object[]>([
   {
@@ -147,7 +170,6 @@ const selectableTimeframes = ref<object[]>([
     value: '-P1D',
   },
 ]);
-let selectedTimeframe: Ref<string | null> = ref(null);
 
 function rowClicked(props: { expand: boolean }) {
   props.expand = !props.expand;
@@ -231,22 +253,6 @@ const tableHeaders = ref([
   }),
 ]);
 
-// store page options in local storage, but eventually add many more options here (like collapsed or open show filter section etc)
-// COULD POSSIBLY also store stuff like selected filter (search string etc) - but no need for now....
-const pageUserOptions = useStorage('Devices-Page-User-Options', {
-  VisibleColumns: [
-    'name',
-    'type',
-    'lastSeenAt',
-    'manufacturerSummary',
-    'operatingSystem',
-    'services',
-    'localAddresses',
-    'networksSummary',
-    'expand',
-  ],
-});
-
 const route = useRoute();
 const router = useRouter();
 
@@ -254,42 +260,55 @@ let allDevices: ComputedRef<IDevice[]> = computed(() => store.getDevices);
 
 let filtered: ComputedRef<boolean> = computed(
   () =>
-    selectedNetworkCurrent.value != null ||
-    selectedTimeframe.value !== null ||
-    search.value != '' ||
+    pageUserOptions.value.OnNetwork != null ||
+    pageUserOptions.value.Seen !== null ||
+    pageUserOptions.value.Search != '' ||
     !filterIsSetToAllowAllServices.value
 );
 
 function clearFilter() {
-  selectedNetworkCurrent.value = null;
-  selectedTimeframe.value = null;
-  selectedServices.value = selectableServices.value.map((x) => x.value);
-  search.value = '';
+  pageUserOptions.value.OnNetwork = null;
+  pageUserOptions.value.Seen = null;
+  pageUserOptions.value.WithServices = selectableServices.value.map(
+    (x) => x.value
+  );
+  pageUserOptions.value.Search = '';
 }
+
+// A network remembered from an earlier database, or since gone, would list no devices, under its bare ID
+watch(
+  () => store.getLoading_Networks.numberOfTimesLoaded,
+  () => {
+    const n = pageUserOptions.value.OnNetwork;
+    if (n != null && !store.rolledUpAvailableNetworkIDs.has(n)) {
+      pageUserOptions.value.OnNetwork = null;
+    }
+  }
+);
 
 let filteredExtendedDevices: ComputedRef<object[]> = computed(() => {
   const result: object[] = [];
+  const onNetwork = pageUserOptions.value.OnNetwork;
+  const seen = pageUserOptions.value.Seen;
+  const search = pageUserOptions.value.Search;
   allDevices.value.forEach((i: IDevice) => {
     let passedFilter = i != null;
     if (
       passedFilter &&
       !(
-        selectedNetworkCurrent.value == null ||
-        Object.prototype.hasOwnProperty.call(
-          i.attachedNetworks,
-          selectedNetworkCurrent.value
-        )
+        onNetwork == null ||
+        Object.prototype.hasOwnProperty.call(i.attachedNetworks, onNetwork)
       )
     ) {
       passedFilter = false;
     }
-    if (passedFilter && selectedTimeframe.value !== null) {
+    if (passedFilter && seen !== null) {
       if (i.seen?.Ever?.upperBound == null) {
         // not sure how to treat missing data so for now treat as passed filter
       } else {
         const timeSinceSeenAsMS =
           Date.now() - new Date(i.seen?.Ever?.upperBound).getTime();
-        const selectedTimeframeAsMS = Duration.fromISO(selectedTimeframe.value).as('milliseconds');
+        const selectedTimeframeAsMS = Duration.fromISO(seen).as('milliseconds');
         // selectedTimeframeAsMS can be > 0 or < 0
         if (selectedTimeframeAsMS > 0) {
           if (timeSinceSeenAsMS > selectedTimeframeAsMS) {
@@ -310,8 +329,9 @@ let filteredExtendedDevices: ComputedRef<object[]> = computed(() => {
         passedFilter =
           itsServices
             .map((x) => x.name)
-            .filter((value) => selectedServices.value.includes(value)).length >
-          0;
+            .filter((value) =>
+              pageUserOptions.value.WithServices.includes(value)
+            ).length > 0;
       }
     }
     if (passedFilter) {
@@ -329,8 +349,8 @@ let filteredExtendedDevices: ComputedRef<object[]> = computed(() => {
         },
       };
       if (
-        search.value === '' ||
-        JSON.stringify(r).toLowerCase().includes(search.value.toLowerCase())
+        search === '' ||
+        JSON.stringify(r).toLowerCase().includes(search.toLowerCase())
       ) {
         result.push(r);
       }
@@ -362,7 +382,9 @@ onMounted(() => {
       path: route.path,
       // params: { selectedNetwork: this.$route.query.selectedNetwork },
     });
-    selectedNetworkCurrent.value = s;
+    // a link here (a network's count of devices) lists that network's devices - so not filtered by anything else
+    clearFilter();
+    pageUserOptions.value.OnNetwork = s;
   }
 
   // first time check quickly, then more gradually
@@ -388,29 +410,37 @@ onUnmounted(() => {
 // See https://github.com/storybookjs/storybook/issues/17954 for why we need this hack
 var addHeaderSectionBugWorkaround = ref(false);
 
-// disable pagination
-const pagination = ref({
-  page: 1,
-  rowsPerPage: 0,
+// no pages (rowsPerPage 0 shows every row); the sort is remembered
+const pagination = computed({
+  get: () => ({
+    page: 1,
+    rowsPerPage: 0,
+    sortBy: pageUserOptions.value.SortBy,
+    descending: pageUserOptions.value.SortDescending,
+  }),
+  set: (p: { sortBy?: string | null; descending?: boolean }) => {
+    pageUserOptions.value.SortBy = p.sortBy ?? null;
+    pageUserOptions.value.SortDescending = p.descending ?? false;
+  },
 });
 </script>
 
 <template>
   <Teleport to="#CHILD_HEADER_SECTION" v-if="addHeaderSectionBugWorkaround">
     <q-toolbar class="justify-between secondary-toolbar">
-      <q-select dense hide-details="true" :options="selectableNetworks" v-model="selectedNetworkCurrent" emit-value
+      <q-select dense hide-details="true" :options="selectableNetworks" v-model="pageUserOptions.OnNetwork" emit-value
         map-options label="On network" style="min-width: 150px" dark :options-dark="false" />
-      <q-select dense hide-details="true" :options="selectableTimeframes" v-model="selectedTimeframe" label="Seen"
+      <q-select dense hide-details="true" :options="selectableTimeframes" v-model="pageUserOptions.Seen" label="Seen"
         emit-value map-options style="min-width: 150px" dark :options-dark="false" />
       <q-select dense small multiple hide-details="true" hint="Any=>no filter; multiple=>OR" hide-hint
-        :options="selectableServices" emit-value map-options v-model="selectedServices" label="With services"
-        style="min-width: 150px" dark :options-dark="false">
+        :options="selectableServices" emit-value map-options v-model="pageUserOptions.WithServices"
+        label="With services" style="min-width: 150px" dark :options-dark="false">
         <template v-slot:before-options>
           <q-item>
             <q-item-section @click="selectServicesFilter_ToggleSelectAll">
               <div class="row no-wrap items-baseline">
-                <q-icon :color="selectedServices.length > 0 ? 'indigo darken-4' : ''" :name="selectServicesFilter_icon"
-                  left />
+                <q-icon :color="pageUserOptions.WithServices.length > 0 ? 'indigo darken-4' : ''"
+                  :name="selectServicesFilter_icon" left />
                 {{
                   filterIsSetToAllowAllServices ? 'Select None' : 'Select All'
                 }}
@@ -420,28 +450,28 @@ const pagination = ref({
           <q-separator />
         </template>
         <template v-slot:selected>
-          <div v-if="selectableServices.length == selectedServices.length">
+          <div v-if="filterIsSetToAllowAllServices">
             Any
           </div>
-          <q-chip dark dense v-if="1 == selectedServices.length">
+          <q-chip dark dense v-if="1 == pageUserOptions.WithServices.length">
             {{
-              selectableServices.find((a) => a.value == selectedServices[0])
+              selectableServices.find((a) => a.value == pageUserOptions.WithServices[0])
                 ?.label
             }}
           </q-chip>
-          <q-chip dark dense v-if="1 < selectedServices.length && !filterIsSetToAllowAllServices">
+          <q-chip dark dense v-if="1 < pageUserOptions.WithServices.length && !filterIsSetToAllowAllServices">
             {{
-              selectableServices.find((a) => a.value == selectedServices[0])
+              selectableServices.find((a) => a.value == pageUserOptions.WithServices[0])
                 ?.label
             }}
           </q-chip>
-          <q-chip dark dense v-if="1 < selectedServices.length && !filterIsSetToAllowAllServices">
-            + {{ selectedServices.length - 1 }} other(s)
+          <q-chip dark dense v-if="1 < pageUserOptions.WithServices.length && !filterIsSetToAllowAllServices">
+            + {{ pageUserOptions.WithServices.length - 1 }} other(s)
           </q-chip>
           <div v-if="filterIsSetToAllowEmptyServices">None</div>
         </template>
       </q-select>
-      <Search v-model:searchFor="search" />
+      <Search v-model:searchFor="pageUserOptions.Search" />
       <FilterSummaryMessage dense :filtered="filtered" :nItemsSelected="filteredExtendedDevices.length"
         :nTotalItems="allDevices?.length" itemsName="devices" />
       <ClearButton v-if="filtered" @click="clearFilter" />
@@ -459,7 +489,7 @@ const pagination = ref({
         <!-- virtual-scroll: render only the rows on screen - otherwise every change to any device re-renders every row,
           and there may be thousands; its target is the page, so the table still scrolls with the page, unpaginated -->
         <q-table dense table-class="itemList " :rows="filteredExtendedDevices" :columns="tableHeaders" separator="none"
-          row-key="id" :visible-columns="pageUserOptions.VisibleColumns" :pagination.sync="pagination" hide-bottom flat
+          row-key="id" :visible-columns="pageUserOptions.VisibleColumns" v-model:pagination="pagination" hide-bottom flat
           :loading="loading" virtual-scroll virtual-scroll-target="body">
           <template v-slot:body="props">
             <q-tr :props="props">

@@ -11,6 +11,7 @@ import EChart from 'components/EChart.vue';
 import { IMeasurementDay } from 'src/models/IMeasurements';
 import { fetchMeasurements } from 'src/proxy/API';
 import { kPublicHostOperators } from 'src/utils/PublicHosts';
+import { useViewOptions } from 'src/utils/ViewOptions';
 
 type Statistic_ = 'averageMS' | 'p95MS' | 'minMS' | 'maxMS';
 const kStatistics_: { label: string; value: Statistic_ }[] = [
@@ -44,7 +45,10 @@ interface ISeries_ {
 }
 
 const day = ref(DateTime.local().startOf('day'));
-const statistic = ref<Statistic_>('averageMS');
+// The statistic last charted - kept in this browser (the day shown starts at today)
+const pageUserOptions = useViewOptions('Measurements-Page-User-Options', {
+  Statistic: 'averageMS' as Statistic_,
+});
 const documents = ref<IMeasurementDay[]>([]);
 const loading = ref(false);
 const loadError = ref<string | undefined>();
@@ -257,7 +261,7 @@ const roundTripOption = computed(() => ({
     type: 'line',
     showSymbol: false,
     connectNulls: false,
-    data: lineData_(s, (p) => p[statistic.value]),
+    data: lineData_(s, (p) => p[pageUserOptions.value.Statistic]),
   })),
 }));
 
@@ -377,7 +381,7 @@ const summaries = computed(() =>
             <div class="text-h6">Round-trip time</div>
             <q-space />
             <q-btn-toggle
-              v-model="statistic"
+              v-model="pageUserOptions.Statistic"
               :options="kStatistics_"
               dense
               no-caps
@@ -388,9 +392,11 @@ const summaries = computed(() =>
           </q-card-section>
           <q-card-section class="caption q-pt-xs">
             Each interval's burst of probes, as its
-            {{ kStatistics_.find((s) => s.value === statistic)?.label }}.
-            Gateways show this host's network; the public hosts, everything to
-            them too.
+            {{
+              kStatistics_.find((s) => s.value === pageUserOptions.Statistic)
+                ?.label
+            }}. Gateways show this host's network; the public hosts, everything
+            to them too.
           </q-card-section>
           <q-card-section class="q-pt-none">
             <div class="roundTripChart">

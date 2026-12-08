@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
+import { ref, onMounted, watch } from "vue";
 
+import { useQuasar } from "quasar";
 import { useRoute, useRouter } from "vue-router";
 
 import EssentialLink from "components/EssentialLink.vue";
 import ToolbarBreadcrumbs from "components/ToolbarBreadcrumbs.vue";
 import { IBreadcrumb, IContextMenuItem } from "src/router/RouteMeta";
+import { useViewOptions } from "src/utils/ViewOptions";
 
+const $q = useQuasar();
 const route = useRoute();
 const router = useRouter();
 
@@ -50,7 +53,21 @@ const linksList = [
   },
 ];
 
-const leftDrawerOpen = ref(false);
+// The left panel opens as it was last left, in a wide window only: at or below q-drawer's breakpoint (its default,
+// 1023px) it covers the page, and closes at each move to another page - so it starts closed there, and opening or
+// closing it there is not remembered
+const kDrawerBreakpoint_ = 1023;
+const layoutUserOptions = useViewOptions("Main-Layout-User-Options", {
+  LeftDrawerOpen: false,
+});
+const leftDrawerOpen = ref(
+  layoutUserOptions.value.LeftDrawerOpen && $q.screen.width > kDrawerBreakpoint_
+);
+watch(leftDrawerOpen, (open) => {
+  if ($q.screen.width > kDrawerBreakpoint_) {
+    layoutUserOptions.value.LeftDrawerOpen = open;
+  }
+});
 
 function toggleLeftDrawer() {
   leftDrawerOpen.value = !leftDrawerOpen.value;

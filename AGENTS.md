@@ -109,10 +109,11 @@ Stroika's build section applies. The WTF-specific parts:
   the `-wal` file beside it, so copy it with WTF stopped (a clean stop folds that file in), or with
   `sqlite3 db-sqlite-v6.db ".backup copy.db"`. `--data-dir DIR` puts all of that in DIR instead: so a second instance (old code against new, say) can run
   beside the first, with its own `AppSettings.json` - set its `WebServerPort` there.
-- Two kinds of settings. `AppSettings.json` holds what WTF needs before it opens its database, and what must agree with
+- Three kinds of settings. `AppSettings.json` holds what WTF needs before it opens its database, and what must agree with
   things outside it (the port): edited by hand, read at startup, shown read-only by the Settings page
   (`/api/v1/settings/instance`). The rest - what to measure, and how often - is one document in the database, edited by
-  that page (`GET`/`PUT /api/v1/settings`).
+  that page (`GET`/`PUT /api/v1/settings`). And how each page was last viewed - the left panel, a list's columns, sort
+  and filters - is kept in the browser's localStorage (`html/src/utils/ViewOptions.ts`).
 - There are no automated tests. A check is the build (with its warnings, as in Stroika), then a run: `curl` `/api/v1/about`,
   `/api/v1/healthcheck`, `/api/v1/devices?recurse=true`, `/api/v1/networks?recurse=true` and
   `/api/v1/network-interfaces?recurse=true`, and the UI's Devices and Networks pages. Discovery needs a real network

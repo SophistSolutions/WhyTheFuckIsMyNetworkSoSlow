@@ -308,10 +308,20 @@ const measurementsSizeSummary = computed(() => {
 });
 
 const sharing = reactive({ findOnLAN: true });
-const display = reactive({
-  rememberDevicesView: true,
-  rememberNetworksView: true,
-});
+// What each page remembers of how it was last viewed (useViewOptions)
+const kRememberedViews_: { page: string; what: string }[] = [
+  {
+    page: 'The left panel',
+    what: 'Open or closed - in a wide window: in a narrow one it covers the page, so it starts closed',
+  },
+  {
+    page: 'Devices',
+    what: "Columns, sort and filters - a link to a network's devices sets them",
+  },
+  { page: 'Networks', what: 'Columns, sort and search' },
+  { page: 'Device', what: 'Its Show checkboxes, for every device' },
+  { page: 'Measurements', what: 'The statistic charted' },
+];
 </script>
 
 <template>
@@ -859,15 +869,7 @@ const display = reactive({
         <!--Display-->
         <q-card class="pageCard settingsCard">
           <q-card-section class="q-pb-sm">
-            <div class="row items-center">
-              <div class="text-h6">Display</div>
-              <q-badge
-                class="q-ml-sm"
-                outline
-                color="deep-orange-9"
-                label="Planned"
-              />
-            </div>
+            <div class="text-h6">Display</div>
             <div class="keptIn">
               <q-icon :name="kKeptIn_.browser.icon" /> Kept in:
               {{ kKeptIn_.browser.text }}
@@ -876,31 +878,15 @@ const display = reactive({
           <q-separator />
           <q-card-section>
             <div class="para">
-              The Devices and Networks pages remember how you last viewed them -
-              filters, sort, columns - in this browser, so each browser keeps
-              its own.
+              Each page opens as you last left it in this browser - so each
+              browser keeps its own, for each WTF it opens. A page's Clear
+              button clears its filters.
             </div>
-            <q-list>
-              <q-item tag="label" dense disable>
+            <q-list dense>
+              <q-item v-for="v in kRememberedViews_" :key="v.page">
                 <q-item-section>
-                  <q-item-label>Devices page</q-item-label>
-                  <q-item-label caption>
-                    Remember its filters, sort and columns
-                  </q-item-label>
-                </q-item-section>
-                <q-item-section side>
-                  <q-toggle v-model="display.rememberDevicesView" disable />
-                </q-item-section>
-              </q-item>
-              <q-item tag="label" dense disable>
-                <q-item-section>
-                  <q-item-label>Networks page</q-item-label>
-                  <q-item-label caption>
-                    Remember its filters, sort and columns
-                  </q-item-label>
-                </q-item-section>
-                <q-item-section side>
-                  <q-toggle v-model="display.rememberNetworksView" disable />
+                  <q-item-label>{{ v.page }}</q-item-label>
+                  <q-item-label caption>{{ v.what }}</q-item-label>
                 </q-item-section>
               </q-item>
             </q-list>

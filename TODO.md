@@ -7,6 +7,11 @@ done.
 
 ## Open
 
+- **Settings: which are kept where** (LGP 2026-12-08: an organizational question, to answer at some point). Three
+  places now: AppSettings.json (what WTF needs before its database opens, or must agree with things outside it - the
+  port), the database's settings document (what to measure), and the browser's localStorage (how each page was last
+  viewed: `useViewOptions`). And once WTF instances share data (Design.md, Peers), which of each are shared between them.
+
 - **Device rollup: survey and analyze it before fixing** (LGP 2026-10-22: "That logic is crap" - medusa's UI lists over
   1000 devices, and counting). medusa's `/api/v1/devices` on 2026-10-22 (1.0d21x, on its kept database): 6180 devices -
   - **First (LGP 2026-10-23): the 5734 empty records.** Each is 173 bytes of JSON - an ID and a user setting holding

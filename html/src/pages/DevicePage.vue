@@ -9,6 +9,7 @@ import { useQuasar } from "quasar";
 import DeviceDetails from "../components/DeviceDetails.vue";
 
 import { useNetStateStore } from "../stores/Net-State-store";
+import { useViewOptions } from "src/utils/ViewOptions";
 
 const $q = useQuasar();
 const store = useNetStateStore();
@@ -89,21 +90,32 @@ const deviceDetails: Ref<any> = ref(null);
 // See https://github.com/storybookjs/storybook/issues/17954 for why we need this hack
 var addHeaderSectionBugWorkaround = ref(false);
 
-var showOldNetworks = ref(false);
-var showInactiveInterfaces = ref(false);
-var showSeenDetails = ref(false);
+// What this page last showed, for any device - kept in this browser
+const pageUserOptions = useViewOptions("Device-Page-User-Options", {
+  ShowOldNetworks: false,
+  ShowInactiveInterfaces: false,
+  ShowSeenDetails: false,
+});
 </script>
 
 <template>
   <Teleport to="#CHILD_HEADER_SECTION" v-if="addHeaderSectionBugWorkaround">
     <q-toolbar class="justify-between secondary-toolbar">
-      <q-checkbox dense v-model="showOldNetworks" label="Show Old Networks" />
       <q-checkbox
         dense
-        v-model="showInactiveInterfaces"
+        v-model="pageUserOptions.ShowOldNetworks"
+        label="Show Old Networks"
+      />
+      <q-checkbox
+        dense
+        v-model="pageUserOptions.ShowInactiveInterfaces"
         label="Show Inactive Network Interfaces"
       />
-      <q-checkbox dense v-model="showSeenDetails" label="Show Seen Details" />
+      <q-checkbox
+        dense
+        v-model="pageUserOptions.ShowSeenDetails"
+        label="Show Seen Details"
+      />
     </q-toolbar>
   </Teleport>
   <q-page padding class="justify-center row">
@@ -119,9 +131,9 @@ var showSeenDetails = ref(false);
           :device="device"
           :showExtraDetails="true"
           :allowEdit="true"
-          :showOldNetworks="showOldNetworks"
-          :showInactiveInterfaces="showInactiveInterfaces"
-          :showSeenDetails="showSeenDetails"
+          :showOldNetworks="pageUserOptions.ShowOldNetworks"
+          :showInactiveInterfaces="pageUserOptions.ShowInactiveInterfaces"
+          :showSeenDetails="pageUserOptions.ShowSeenDetails"
         />
       </q-card-section>
     </q-card>

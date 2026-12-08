@@ -10,7 +10,6 @@ import {
 import { useRoute, useRouter } from 'vue-router';
 import { DateTime } from "luxon";
 import { QTableColumn, useQuasar } from 'quasar';
-import { useStorage } from '@vueuse/core';
 
 import { IDevice } from 'src/models/device/IDevice';
 import { INetwork } from 'src/models/network/INetwork';
@@ -24,6 +23,7 @@ import {
   IsIdentifiedWithoutGatewayHardwareAddress,
   kIdentifiedWithoutGatewayHardwareAddress,
 } from 'src/models/network/Utils';
+import { useViewOptions } from 'src/utils/ViewOptions';
 
 // Components
 import Search from 'src/components/Search.vue';
@@ -43,14 +43,10 @@ const props = defineProps({
 });
 
 let polling: undefined | NodeJS.Timeout;
-var search = ref('');
-var sortBy: any = [];
-var sortDesc: any = [];
 var expanded: any[] = [];
 
-// store page options in local storage, but eventually add many more options here (like collapsed or open show filter section etc)
-// COULD POSSIBLY also store stuff like selected filter (search string etc) - but no need for now....
-const pageUserOptions = useStorage('Networks-Page-User-Options', {
+// How this page was last viewed - its columns, sort and search - kept in this browser
+const pageUserOptions = useViewOptions('Networks-Page-User-Options', {
   VisibleColumns: [
     'name',
     'CIDRs',
@@ -61,6 +57,9 @@ const pageUserOptions = useStorage('Networks-Page-User-Options', {
     'devices',
     'expand',
   ],
+  SortBy: null as string | null,
+  SortDescending: false,
+  Search: '',
 });
 
 function filterAllowAllServices() {
@@ -242,13 +241,15 @@ let allNetworks: ComputedRef<INetwork[]> = computed(
   () => store.getAvailableNetworks
 );
 
-let filtered: ComputedRef<boolean> = computed(() => search.value != '');
+let filtered: ComputedRef<boolean> = computed(
+  () => pageUserOptions.value.Search != ''
+);
 
 function clearFilter() {
   selectedNetworkCurrent = undefined;
   selectedTimeframe = undefined;
   selectedServices = selectableServices.value.map((x) => x.value);
-  search.value = '';
+  pageUserOptions.value.Search = '';
 }
 
 const loading = computed<boolean>(
@@ -258,6 +259,7 @@ const loading = computed<boolean>(
 
 let filteredExtendedNetworks: ComputedRef<object[]> = computed(() => {
   const result: object[] = [];
+  const search = pageUserOptions.value.Search;
   SortNetworks(allNetworks.value).forEach((i: INetwork) => {
     let lastSeenStr = DateTime.fromJSDate(i.seen?.upperBound).toRelative();
     let statusStr = '?';
@@ -283,8 +285,8 @@ let filteredExtendedNetworks: ComputedRef<object[]> = computed(() => {
       location: FormatLocation(i.geographicLocation) ?? '?',
     };
     if (
-      search.value === '' ||
-      JSON.stringify(r).toLowerCase().includes(search.value.toLowerCase())
+      search === '' ||
+      JSON.stringify(r).toLowerCase().includes(search.toLowerCase())
     ) {
       // console.log("MATCH: this.search=", this.search, " and r=", JSON.stringify(r));
       result.push(r);
@@ -339,17 +341,25 @@ onUnmounted(() => {
   clearInterval(polling);
 });
 
-// disable pagination
-const pagination = ref({
-  page: 1,
-  rowsPerPage: 0,
+// no pages (rowsPerPage 0 shows every row); the sort is remembered
+const pagination = computed({
+  get: () => ({
+    page: 1,
+    rowsPerPage: 0,
+    sortBy: pageUserOptions.value.SortBy,
+    descending: pageUserOptions.value.SortDescending,
+  }),
+  set: (p: { sortBy?: string | null; descending?: boolean }) => {
+    pageUserOptions.value.SortBy = p.sortBy ?? null;
+    pageUserOptions.value.SortDescending = p.descending ?? false;
+  },
 });
 </script>
 
 <template>
   <Teleport to="#CHILD_HEADER_SECTION" v-if="addHeaderSectionBugWorkaround">
     <q-toolbar class="justify-between secondary-toolbar">
-      <Search v-model:searchFor="search" />
+      <Search v-model:searchFor="pageUserOptions.Search" />
       <FilterSummaryMessage dense :filtered="filtered" :nItemsSelected="filteredExtendedNetworks.length"
         :nTotalItems="allNetworks?.length" itemsName="networks" />
       <ClearButton v-if="filtered" @click="clearFilter" />
@@ -365,7 +375,7 @@ const pagination = ref({
       <q-card-section>
         <div class="row text-h5">Networks</div>
         <q-table table-class="itemList" :rows="filteredExtendedNetworks" :columns="headers" row-key="id" dense
-          separator="none" :visible-columns="pageUserOptions.VisibleColumns" :pagination.sync="pagination" hide-bottom
+          separator="none" :visible-columns="pageUserOptions.VisibleColumns" v-model:pagination="pagination" hide-bottom
           :loading="loading" flat>
           <template v-slot:body="props">
             <q-tr :props="props">
