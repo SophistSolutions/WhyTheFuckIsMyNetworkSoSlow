@@ -9,6 +9,7 @@ import { DateTime } from 'luxon';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 
 import EChart from 'components/EChart.vue';
+import MeasurementsDetails from 'components/MeasurementsDetails.vue';
 import { IMeasurementDay, MeasurementKind } from 'src/models/IMeasurements';
 import { fetchMeasurements, fetchNetworkInterfaces } from 'src/proxy/API';
 import { kPublicHostOperators } from 'src/utils/PublicHosts';
@@ -418,27 +419,64 @@ const kKindNames_: Record<MeasurementKind, string> = {
 function escapeHTML_(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
-function describe_(s: ISeries_, p: IPoint_): string {
-  const f = (v: number | undefined) => format_(s.kind, v);
-  if (kProbedKinds_.includes(s.kind)) {
-    const loss = `loss ${Math.round(lossPercent_(p))}% (${p.answered} of ${
-      p.tried
-    } answered)`;
-    if (p.average === undefined) {
-      return loss;
-    }
-    return `${f(p.average)} average (min ${f(p.min)}, p95 ${f(p.p95)}, max ${f(
-      p.max
-    )}), jitter ${f(p.jitter)}, ${loss}`;
+
+// The charts, each with its series' IDs suffixed by its name; those of one section share a time picked
+type Chart_ = 'rtt' | 'loss' | 'signal' | 'rate' | 'traffic' | 'trouble';
+type Section_ = 'probed' | 'wifi' | 'traffic';
+function section_(chart: Chart_): Section_ {
+  switch (chart) {
+    case 'rtt':
+    case 'loss':
+      return 'probed';
+    case 'signal':
+    case 'rate':
+      return 'wifi';
+    default:
+      return 'traffic';
   }
-  return `${kKindNames_[s.kind]} ${f(p.average)} average (min ${f(
-    p.min
-  )}, max ${f(p.max)})`;
+}
+function seriesOfSection_(section: Section_): ISeries_[] {
+  switch (section) {
+    case 'probed':
+      return probed.value;
+    case 'wifi':
+      return [...wifiSignal.value, ...wifiRates.value];
+    default:
+      return [...traffic.value, ...trouble.value];
+  }
 }
 
+// What a series is called in a compact line: its name, and for one of several read from an interface, which
+const kShortNames_: Partial<Record<MeasurementKind, string>> = {
+  'WiFi-Receive-Rate': 'receive',
+  'WiFi-Transmit-Rate': 'transmit',
+  'Bytes-Received': 'in',
+  'Bytes-Sent': 'out',
+  Errors: 'errors',
+  'Packets-Dropped': 'drops',
+  'TCP-Retransmits': 'TCP retransmits',
+};
+function shortName_(s: ISeries_): string {
+  const k = kShortNames_[s.kind];
+  return k === undefined ? s.name : `${s.name} ${k}`;
+}
+
+// a point's value as chart draws it, as text
+function chartValueText_(chart: Chart_, s: ISeries_, p: IPoint_): string {
+  switch (chart) {
+    case 'rtt':
+      return format_(s.kind, p[statistic.value]);
+    case 'loss':
+      return `${Math.round(lossPercent_(p))}%`;
+    default:
+      return format_(s.kind, p.average);
+  }
+}
+
+// The hover readout: compact - each series' value, then its name - with the details a click away
 interface ITooltipParam_ {
   seriesId: string;
-  marker: string;
+  color: string;
   value: [number, number | null];
 }
 function tooltip_(params: unknown): string {
@@ -446,24 +484,57 @@ function tooltip_(params: unknown): string {
   if (list.length === 0) {
     return '';
   }
-  const t = list[0].value[0];
+  const time = DateTime.fromMillis(list[0].value[0]).toLocaleString(
+    DateTime.TIME_SIMPLE
+  );
   const lines = [
-    `<b>${DateTime.fromMillis(t).toLocaleString(DateTime.TIME_SIMPLE)}</b>`,
+    `<div style="color: #757575; font-size: 11px">${time} - click for details</div>`,
   ];
   for (const param of list) {
-    // a chart series' ID is its series' - the loss chart's suffixed
-    const s = seriesById.value.get(param.seriesId.split('-')[0]);
+    const [id, chart] = param.seriesId.split('-') as [string, Chart_];
+    const s = seriesById.value.get(id);
     const p = s?.points.find((x) => x.t === param.value[0]);
     if (s !== undefined && p !== undefined) {
-      lines.push(`${param.marker}${escapeHTML_(s.name)}: ${describe_(s, p)}`);
+      // a line key, as the lines are drawn
+      const key = `<span style="display: inline-block; width: 12px; height: 2px; margin: 0 6px 3px 0; background: ${param.color}"></span>`;
+      lines.push(
+        `<div>${key}<b>${escapeHTML_(
+          chartValueText_(chart, s, p)
+        )}</b> ${escapeHTML_(shortName_(s))}</div>`
+      );
     }
   }
-  return lines.join('<br/>');
+  return lines.join('');
+}
+// in the plot's top corner away from the pointer - not following it, so it covers nothing being pointed at
+function tooltipPosition_(
+  point: number[],
+  _params: unknown,
+  _dom: unknown,
+  _rect: unknown,
+  size: { contentSize: number[]; viewSize: number[] }
+): number[] {
+  const y = kGrid_.top + 4;
+  return point[0] > size.viewSize[0] / 2
+    ? [kGrid_.left + 8, y]
+    : [size.viewSize[0] - size.contentSize[0] - kGrid_.right - 8, y];
 }
 
+const kGrid_ = { left: 64, right: 24, top: 40, bottom: 28 };
 const commonOption = computed(() => ({
   animation: false,
-  tooltip: { trigger: 'axis', formatter: tooltip_, confine: true },
+  tooltip: {
+    trigger: 'axis',
+    formatter: tooltip_,
+    position: tooltipPosition_,
+    transitionDuration: 0,
+    backgroundColor: 'rgba(255, 255, 255, 0.9)',
+    borderColor: '#e0e0e0',
+    borderWidth: 1,
+    padding: [4, 8],
+    textStyle: { fontSize: 12, color: '#424242' },
+    extraCssText: 'box-shadow: none; line-height: 1.5;',
+  },
   legend: { top: 0, type: 'scroll' },
   xAxis: {
     type: 'time',
@@ -472,22 +543,107 @@ const commonOption = computed(() => ({
   },
   dataZoom: [{ type: 'inside', filterMode: 'none' }],
 }));
-const kGrid_ = { left: 64, right: 24, top: 40, bottom: 28 };
+
+// The time picked (clicked) on a chart: its details are shown under that chart, and it is marked on its section's
+const pinned = ref<{ chart: Chart_; t: number } | undefined>();
+watch(day, () => {
+  pinned.value = undefined;
+});
+// the interval nearest x, of those the section's series have
+function pin_(chart: Chart_, x: number) {
+  let nearest: number | undefined;
+  for (const s of seriesOfSection_(section_(chart))) {
+    for (const p of s.points) {
+      if (nearest === undefined || Math.abs(p.t - x) < Math.abs(nearest - x)) {
+        nearest = p.t;
+      }
+    }
+  }
+  pinned.value = nearest === undefined ? undefined : { chart, t: nearest };
+}
+// given to the first series of each chart - with no line when nothing is picked on its section, so the line goes
+function pinMark_(chart: Chart_) {
+  const pin = pinned.value;
+  const marked = pin !== undefined && section_(pin.chart) === section_(chart);
+  return {
+    markLine: {
+      silent: true,
+      symbol: 'none',
+      animation: false,
+      label: { show: false },
+      lineStyle: { color: '#616161', type: 'dashed', width: 1 },
+      data: marked ? [{ xAxis: pin.t }] : [],
+    },
+  };
+}
+const details = computed(() => {
+  const pin = pinned.value;
+  if (pin === undefined) {
+    return undefined;
+  }
+  const section = section_(pin.chart);
+  const rows = seriesOfSection_(section).flatMap((s) => {
+    const p = s.points.find((x) => x.t === pin.t);
+    if (p === undefined) {
+      return [];
+    }
+    const f = (v: number | undefined) => format_(s.kind, v);
+    const cells =
+      section === 'probed'
+        ? [
+            f(p.average),
+            f(p.min),
+            f(p.p95),
+            f(p.max),
+            f(p.jitter),
+            `${Math.round(lossPercent_(p))}% (${p.answered} of ${p.tried})`,
+          ]
+        : [f(p.average), f(p.min), f(p.max), `${p.answered} of ${p.tried}`];
+    return [
+      {
+        id: s.id,
+        name:
+          section === 'probed' ? s.name : `${s.name}: ${kKindNames_[s.kind]}`,
+        detail: s.detail,
+        cells,
+        intervalSeconds: p.intervalSeconds,
+      },
+    ];
+  });
+  const start = DateTime.fromMillis(pin.t);
+  const end = start.plus({ seconds: rows[0]?.intervalSeconds ?? 0 });
+  return {
+    chart: pin.chart,
+    title: `${start.toLocaleString(
+      DateTime.TIME_SIMPLE
+    )} to ${end.toLocaleString(DateTime.TIME_SIMPLE)}`,
+    columns:
+      section === 'probed'
+        ? ['Probed', 'Average', 'Min', 'p95', 'Max', 'Jitter', 'Loss']
+        : ['Read from the OS', 'Average', 'Min', 'Max', 'Samples'],
+    rows,
+  };
+});
 
 // markers only while a line has too few points to be drawn: one between gaps draws nothing
 function showSymbol_(s: ISeries_): boolean {
   return s.points.length <= 3;
 }
 
-// a line per series, of its average (or as given), in its charted unit
-function lines_(list: ISeries_[], value?: (p: IPoint_) => number | undefined) {
+// chart's line per series, of its average (or as given), in its charted unit
+function lines_(
+  chart: Chart_,
+  list: ISeries_[],
+  value?: (p: IPoint_) => number | undefined
+) {
   return list.map((s, i) => ({
-    id: s.id,
+    id: `${s.id}-${chart}`,
     name: s.name,
     type: 'line',
     showSymbol: showSymbol_(s),
     connectNulls: false,
     ...colored_(i),
+    ...(i === 0 ? pinMark_(chart) : {}),
     data: lineData_(s, (p) => {
       const v = value ? value(p) : p.average;
       return v === undefined ? undefined : chartValue_(s.kind, v);
@@ -499,7 +655,7 @@ const roundTripOption = computed(() => ({
   ...commonOption.value,
   grid: kGrid_,
   yAxis: { type: 'value', name: 'ms', min: 0 },
-  series: lines_(probed.value, (p) => p[statistic.value]),
+  series: lines_('rtt', probed.value, (p) => p[statistic.value]),
 }));
 
 const lossOption = computed(() => ({
@@ -525,6 +681,7 @@ const lossOption = computed(() => ({
     showSymbol: showSymbol_(s),
     connectNulls: false,
     ...colored_(i),
+    ...(i === 0 ? pinMark_('loss') : {}),
     areaStyle: { color: color_(i), opacity: 0.12 },
     data: lineData_(s, lossPercent_),
   })),
@@ -534,7 +691,7 @@ const wifiSignalOption = computed(() => ({
   ...commonOption.value,
   grid: kGrid_,
   yAxis: { type: 'value', name: '%', min: 0, max: 100 },
-  series: lines_(wifiSignal.value),
+  series: lines_('signal', wifiSignal.value),
 }));
 
 // receive solid, transmit dashed, one color per Wi-Fi network
@@ -544,10 +701,10 @@ const wifiRatesOption = computed(() => {
     ...commonOption.value,
     grid: kGrid_,
     yAxis: { type: 'value', name: 'Mbit/s', min: 0 },
-    series: wifiRates.value.map((s) => {
+    series: wifiRates.value.map((s, i) => {
       const c = color_(names.indexOf(s.name));
       return {
-        id: s.id,
+        id: `${s.id}-rate`,
         name: s.name,
         type: 'line',
         showSymbol: showSymbol_(s),
@@ -558,6 +715,7 @@ const wifiRatesOption = computed(() => {
           width: 2,
           type: s.kind === 'WiFi-Transmit-Rate' ? 'dashed' : 'solid',
         },
+        ...(i === 0 ? pinMark_('rate') : {}),
         data: lineData_(s, (p) =>
           p.average === undefined ? undefined : chartValue_(s.kind, p.average)
         ),
@@ -577,11 +735,11 @@ const trafficOption = computed(() => {
       name: 'Mbit/s',
       axisLabel: { formatter: (v: number) => `${Math.abs(v)}` },
     },
-    series: traffic.value.map((s) => {
+    series: traffic.value.map((s, i) => {
       const c = color_(names.indexOf(s.name));
       const sign = s.kind === 'Bytes-Sent' ? -1 : 1;
       return {
-        id: s.id,
+        id: `${s.id}-traffic`,
         name: s.name,
         type: 'line',
         showSymbol: showSymbol_(s),
@@ -589,6 +747,7 @@ const trafficOption = computed(() => {
         itemStyle: { color: c },
         lineStyle: { color: c, width: 2 },
         areaStyle: { color: c, opacity: 0.12 },
+        ...(i === 0 ? pinMark_('traffic') : {}),
         data: lineData_(s, (p) =>
           p.average === undefined
             ? undefined
@@ -603,10 +762,9 @@ const troubleOption = computed(() => ({
   ...commonOption.value,
   grid: kGrid_,
   yAxis: { type: 'value', name: 'per second', min: 0 },
-  series: trouble.value.map((s, i) => ({
-    ...lines_([s])[0],
-    name: `${s.name}: ${kKindNames_[s.kind]}`,
-    ...colored_(i),
+  series: lines_('trouble', trouble.value).map((line, i) => ({
+    ...line,
+    name: `${trouble.value[i].name}: ${kKindNames_[trouble.value[i].kind]}`,
   })),
 }));
 
@@ -768,12 +926,24 @@ const readSummaries = computed(() =>
             Gateways show this host's network; the ISP's router, the line to the
             ISP too; the public hosts, everything to them. A router answers such
             probes slowly, so the ISP's can read slower than the hosts past it:
-            watch how it changes, not its level.
+            watch how it changes, not its level. Point at a time for its values;
+            click it for the details.
           </q-card-section>
           <q-card-section class="q-pt-none">
             <div class="roundTripChart">
-              <EChart :option="roundTripOption" group="measurements" />
+              <EChart
+                :option="roundTripOption"
+                group="measurements"
+                @pick="(x: number) => pin_('rtt', x)"
+              />
             </div>
+            <MeasurementsDetails
+              v-if="details?.chart === 'rtt'"
+              :title="details.title"
+              :columns="details.columns"
+              :rows="details.rows"
+              @close="pinned = undefined"
+            />
           </q-card-section>
         </q-card>
 
@@ -789,8 +959,19 @@ const readSummaries = computed(() =>
           </q-card-section>
           <q-card-section class="q-pt-none">
             <div class="lossChart">
-              <EChart :option="lossOption" group="measurements" />
+              <EChart
+                :option="lossOption"
+                group="measurements"
+                @pick="(x: number) => pin_('loss', x)"
+              />
             </div>
+            <MeasurementsDetails
+              v-if="details?.chart === 'loss'"
+              :title="details.title"
+              :columns="details.columns"
+              :rows="details.rows"
+              @close="pinned = undefined"
+            />
           </q-card-section>
         </q-card>
       </template>
@@ -805,20 +986,42 @@ const readSummaries = computed(() =>
         <q-card-section class="caption q-pt-xs">
           This host's Wi-Fi, read from its OS: each interval's average. Signal
           quality: 0% is -100 dBm, 100% is -50 dBm. A new access point is a new
-          line.
+          line. Click a time for the details.
         </q-card-section>
         <q-card-section class="q-pt-none">
           <div class="smallChart">
-            <EChart :option="wifiSignalOption" group="measurements" />
+            <EChart
+              :option="wifiSignalOption"
+              group="measurements"
+              @pick="(x: number) => pin_('signal', x)"
+            />
           </div>
+          <MeasurementsDetails
+            v-if="details?.chart === 'signal'"
+            :title="details.title"
+            :columns="details.columns"
+            :rows="details.rows"
+            @close="pinned = undefined"
+          />
         </q-card-section>
         <q-card-section v-if="wifiRates.length > 0" class="caption q-py-none">
           Link rates: receive solid, transmit dashed.
         </q-card-section>
         <q-card-section v-if="wifiRates.length > 0" class="q-pt-none">
           <div class="smallChart">
-            <EChart :option="wifiRatesOption" group="measurements" />
+            <EChart
+              :option="wifiRatesOption"
+              group="measurements"
+              @pick="(x: number) => pin_('rate', x)"
+            />
           </div>
+          <MeasurementsDetails
+            v-if="details?.chart === 'rate'"
+            :title="details.title"
+            :columns="details.columns"
+            :rows="details.rows"
+            @close="pinned = undefined"
+          />
         </q-card-section>
       </q-card>
 
@@ -833,12 +1036,23 @@ const readSummaries = computed(() =>
           <q-card-section class="caption q-pt-xs">
             This host's traffic through each network with a gateway, read from
             its OS: each interval's average - received above the axis, sent
-            below.
+            below. Click a time for the details.
           </q-card-section>
           <q-card-section class="q-pt-none">
             <div class="trafficChart">
-              <EChart :option="trafficOption" group="measurements" />
+              <EChart
+                :option="trafficOption"
+                group="measurements"
+                @pick="(x: number) => pin_('traffic', x)"
+              />
             </div>
+            <MeasurementsDetails
+              v-if="details?.chart === 'traffic'"
+              :title="details.title"
+              :columns="details.columns"
+              :rows="details.rows"
+              @close="pinned = undefined"
+            />
           </q-card-section>
         </template>
         <q-card-section v-if="trouble.length > 0" class="caption q-py-none">
@@ -846,8 +1060,19 @@ const readSummaries = computed(() =>
         </q-card-section>
         <q-card-section v-if="trouble.length > 0" class="q-pt-none">
           <div class="smallChart">
-            <EChart :option="troubleOption" group="measurements" />
+            <EChart
+              :option="troubleOption"
+              group="measurements"
+              @pick="(x: number) => pin_('trouble', x)"
+            />
           </div>
+          <MeasurementsDetails
+            v-if="details?.chart === 'trouble'"
+            :title="details.title"
+            :columns="details.columns"
+            :rows="details.rows"
+            @close="pinned = undefined"
+          />
         </q-card-section>
         <q-card-section v-else-if="hasTroubleSeries" class="caption">
           No errors, drops or TCP retransmits on this day.

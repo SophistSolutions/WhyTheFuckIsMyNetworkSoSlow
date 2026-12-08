@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  *  An ECharts chart, as big as its element: draws option, and again whenever it changes (series replaced, so a zoom is
- *  kept). Charts given the same group zoom and show their tooltips together (echarts.connect).
+ *  kept). Charts given the same group zoom and show their tooltips together (echarts.connect). A click in the plot emits
+ *  pick, with the x axis' value there (a time, on a time axis).
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { BarChart, LineChart } from 'echarts/charts';
@@ -9,6 +10,7 @@ import {
   DataZoomComponent,
   GridComponent,
   LegendComponent,
+  MarkLineComponent,
   TooltipComponent,
 } from 'echarts/components';
 import * as echarts from 'echarts/core';
@@ -21,6 +23,7 @@ echarts.use([
   DataZoomComponent,
   GridComponent,
   LegendComponent,
+  MarkLineComponent,
   TooltipComponent,
   CanvasRenderer,
 ]);
@@ -29,6 +32,7 @@ const props = defineProps<{
   option: echarts.EChartsCoreOption;
   group?: string;
 }>();
+const emit = defineEmits<{ pick: [x: number] }>();
 
 const element = ref<HTMLDivElement>();
 let chart: echarts.ECharts | undefined;
@@ -44,6 +48,14 @@ onMounted(() => {
     echarts.connect(props.group);
   }
   chart.setOption(props.option);
+  // the plot's background, not only its marks: a time is clicked anywhere along it
+  chart.getZr().on('click', (e) => {
+    const at = [e.offsetX, e.offsetY];
+    if (chart?.containPixel('grid', at)) {
+      const [x] = chart.convertFromPixel('grid', at) as number[];
+      emit('pick', x);
+    }
+  });
   resizeObserver = new ResizeObserver(() => chart?.resize());
   resizeObserver.observe(element.value);
 });
