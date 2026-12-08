@@ -43,6 +43,7 @@
 
 #include "Stroika/Current-Version.h"
 
+#include "../Common/AppConfiguration.h"
 #include "../Common/BLOBMgr.h"
 #include "../Common/DB.h"
 #include "../Common/OperationalStatistics.h"
@@ -700,6 +701,54 @@ Sequence<Measurements::Day> WSImpl::GetMeasurements (const optional<Time::Date>&
     Debug::TimingTrace                              ttrc{L"WSImpl::GetMeasurements", 100ms};
     Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
     return IntegratedModel::Mgr::sThe.GetMeasurementDays (day.value_or (DateTime::NowUTC ().GetDate ()));
+}
+
+Settings WSImpl::GetSettings () const
+{
+    Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
+    return IntegratedModel::Mgr::sThe.GetSettings ();
+}
+
+Settings WSImpl::PutSettings (const Settings& settings) const
+{
+    Debug::TraceContextBumper                       ctx{"WSImpl::PutSettings"};
+    Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
+    if (optional<String> problem = settings.FindProblem ()) {
+        Execution::Throw (ClientErrorException{*problem});
+    }
+    IntegratedModel::Mgr::sThe.SetSettings (settings);
+    return IntegratedModel::Mgr::sThe.GetSettings ();
+}
+
+InstanceSettings WSImpl::GetInstanceSettings () const
+{
+    Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
+    using Common::AppConfigurationType;
+    AppConfigurationType cfg = Common::gAppConfiguration.Get ();
+    InstanceSettings     result{
+        .fSettingsFile  = Common::GetDataDirectory () / "AppSettings.json",
+        .fDataDirectory = Common::GetDataDirectory (),
+        .fWebServerPort = cfg.WebServerPort.value_or (AppConfigurationType::kWebServerPort_Default),
+    };
+    using Kind             = InstanceSettings::Database::Kind;
+    result.fDatabase.fKind = holds_alternative<AppConfigurationType::SingleFileJSONStorage> (cfg.fDatabase)  ? Kind::eJSONFile
+                             : holds_alternative<AppConfigurationType::DirectoryJSONStorage> (cfg.fDatabase) ? Kind::eJSONDirectory
+                                                                                                             : Kind::eSQLite;
+    result.fDatabase.fPath = Common::DB::pFileName ();
+    if (cfg.fBackupData) {
+        // as DBAccess's BackupDB2_ makes it
+        filesystem::path f = cfg.fBackupData->fFile.empty () ? filesystem::path{"backup.json"} : cfg.fBackupData->fFile;
+        result.fBackupFile = f.is_relative () ? Common::GetDataDirectory () / f : f;
+    }
+    AppConfigurationType::Logging logging = cfg.fLogging.value_or (AppConfigurationType::Logging{});
+    result.fLogging.fToStdOut             = logging.ToStdOut.value_or (AppConfigurationType::Logging::kToStdOut_Default);
+    // as Main.cpp chooses the system log
+#if qStroika_HasComponent_syslog
+    result.fLogging.fToSystemLog = logging.ToSysLog.value_or (AppConfigurationType::Logging::kToSysLog_Default);
+#elif qStroika_Platform_Windows
+    result.fLogging.fToSystemLog = logging.ToWindowsEventLog.value_or (AppConfigurationType::Logging::kToWindowsEventLog_Default);
+#endif
+    return result;
 }
 
 double WSImpl::Operation_Ping (const String& address) const

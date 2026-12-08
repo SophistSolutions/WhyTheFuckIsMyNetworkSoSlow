@@ -61,6 +61,9 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices {
         virtual tuple<NetworkInterface, Duration>      GetNetworkInterface (const String& id) const override;
         virtual Sequence<History::NetworkInterfaceRow> GetNetworkInterfaceHistory (const String& id) const override;
         virtual Sequence<Measurements::Day>            GetMeasurements (const optional<Time::Date>& day) const override;
+        virtual Settings                               GetSettings () const override;
+        virtual Settings                               PutSettings (const Settings& settings) const override;
+        virtual InstanceSettings                       GetInstanceSettings () const override;
         virtual double                                 Operation_Ping (const String& address) const override;
         virtual Operations::TraceRouteResults Operation_TraceRoute (const String& address, optional<bool> reverseDNSResults) const override;
         virtual Duration                      Operation_DNS_CalculateNegativeLookupTime (optional<unsigned int> samples) const override;

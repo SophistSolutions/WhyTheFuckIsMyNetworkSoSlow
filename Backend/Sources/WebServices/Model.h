@@ -719,7 +719,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
          *  One day of one measurement series (MongoDB's "bucket pattern"): its intervals' values by column, the Nth of each the
          *  interval starting N intervals after midnight UTC, and missing where none was measured (the min, average... also
          *  where no probe was answered). Round-trip times are in milliseconds. Its ID is a hash of its series, observer
-         *  included, then the day: so the same series makes the same ID on every peer, and IDs sort by time.
+         *  included, then the day, then the interval's length: so the same series makes the same ID on every peer, IDs sort
+         *  by time, and a change of interval (Settings) starts another document.
          */
         struct Day {
             String                           fID;
@@ -741,6 +742,74 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
          */
         extern const DataExchange::ObjectVariantMapper kMapper;
     }
+
+    /**
+     *  The settings WTF keeps in its database, one document - edited through the API (PUT /api/v1/settings) and the Settings
+     *  page. What WTF needs before it opens its database, or what must agree with things outside WTF (a port a reverse
+     *  proxy or a container also names), is in AppSettings.json instead: InstanceSettings.
+     *
+     *  The defaults are what WTF does with no settings stored. A field missing from a stored document takes its default.
+     */
+    struct Settings {
+        /**
+         *  What to measure, and how often (Documentation/Design.md, "Measurements: the first slice")
+         */
+        struct Measurements {
+            bool                      fGateways{true}; ///< probe each network's gateways
+            bool                      fInternet{true}; ///< probe fPublicHosts, through the network holding the default route
+            Sequence<InternetAddress> fPublicHosts{InternetAddress{1, 1, 1, 1}, InternetAddress{8, 8, 8, 8}, InternetAddress{9, 9, 9, 9}};
+            unsigned int              fIntervalMinutes{5}; ///< a divisor of 60, so the intervals start on UTC boundaries
+            unsigned int              fProbesPerBurst{20};
+            double                    fProbeSpacingSeconds{1};
+            double                    fProbeTimeoutSeconds{2};
+
+            /**
+             *  How long a burst can take: the last probe starts (fProbesPerBurst - 1) spacings after the first
+             */
+            nonvirtual Time::DurationSeconds GetBurstDuration () const;
+        };
+        Measurements fMeasurements;
+
+        /**
+         *  The first problem found, said for the user - or nullopt if these settings can be used
+         */
+        nonvirtual optional<String> FindProblem () const;
+
+        static const DataExchange::ObjectVariantMapper kMapper;
+    };
+
+    /**
+     *  This WTF instance's settings, as AppSettings.json gives them (and the defaults it leaves out) - read-only through the
+     *  API: to change one, edit the file and restart WTF. Paths are full.
+     */
+    struct InstanceSettings {
+        filesystem::path fSettingsFile; ///< AppSettings.json
+        filesystem::path fDataDirectory;
+        unsigned int     fWebServerPort{};
+
+        struct Database {
+            enum class Kind {
+                eSQLite,
+                eJSONFile,
+                eJSONDirectory,
+
+                Stroika_Define_Enum_Bounds (eSQLite, eJSONDirectory)
+            };
+            Kind             fKind{};
+            filesystem::path fPath; ///< the file, or for eJSONDirectory, the directory
+        };
+        Database fDatabase;
+
+        optional<filesystem::path> fBackupFile; ///< the JSON file the database is copied to, with each database update; none if not
+
+        struct Logging {
+            bool fToSystemLog{}; ///< syslog, or the Windows event log
+            bool fToStdOut{};
+        };
+        Logging fLogging;
+
+        static const DataExchange::ObjectVariantMapper kMapper;
+    };
 
     /**
      */

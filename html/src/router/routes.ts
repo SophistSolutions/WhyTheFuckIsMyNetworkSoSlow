@@ -28,6 +28,21 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/settings',
+    name: 'Settings',
+    component: () => import('layouts/MainLayout.vue'),
+    children: [
+      { path: '/settings', component: () => import('pages/SettingsPage.vue') },
+    ],
+    meta: {
+      breadcrumbs: [
+        { text: 'Home', href: '/#/' },
+        { text: 'Settings', disabled: true },
+      ],
+      showInDotDotDotMenu: true,
+    },
+  },
+  {
     path: '/device/:id',
     name: 'Device',
     component: () => import('layouts/MainLayout.vue'),

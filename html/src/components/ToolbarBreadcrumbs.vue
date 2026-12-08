@@ -17,7 +17,7 @@ watch(breadcrumbsRO, () => {
 </script>
 
 <template>
-  <q-breadcrumbs separator=">" active-color="secondary">
+  <q-breadcrumbs separator=">" active-color="white">
     <template v-for="(item, index) in breadcrumbs" :key="index">
       <q-breadcrumbs-el
         :href="item.href"

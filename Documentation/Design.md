@@ -225,7 +225,7 @@ Two kinds of data, handled differently:
   different random MAC per Wi-Fi network) - hence wildcard matching and stable non-MAC attributes.
 - Two vantage points separate "the network is bad" from "this host's Wi-Fi is bad".
 
-## Where the code stands (2026-12-07)
+## Where the code stands (2026-12-08)
 
 | Design | Today |
 |---|---|
@@ -236,7 +236,7 @@ Two kinds of data, handled differently:
 | IDs are anchors | Automatic anchors, in their own tables, apart from user settings: a device anchor holds the first device's MAC set, a network or interface anchor the identity it was first seen with. Each starts an empty rollup, listed once something rolls into it. No aliases: two anchors' groups never become one |
 | User overrides | User settings - names, notes, tags, merges. A network merge names the merged networks' IDs (`aggregateNetworks`; each then names the network it was merged into), gateway MACs, or the IDs of the interfaces it is seen through (`aggregateNetworkInterfaces`). No splits |
 | Aging | None: every snapshot, and every anchor, is kept |
-| Measurements | "Measurements: the first slice", commits 2 and 3: every 5 minutes, a burst of 20 probes to each network's IPv4 gateways, and to the public hosts through the network holding the default route (found by a probe with a TTL of 1), stored as day documents (`MeasurementDays`), and returned as stored by `GET /api/v1/measurements?day=`. No IPv6: Stroika 3.0d25's Ping is IPv4 only (3.0d26's does IPv6). Interface link speeds and "seen" ranges too; no DNS data |
+| Measurements | "Measurements: the first slice", commits 2 to 4: every 5 minutes, a burst of 20 probes to each network's IPv4 gateways, and to the public hosts through the network holding the default route (found by a probe with a TTL of 1), stored as day documents (`MeasurementDays`), and returned as stored by `GET /api/v1/measurements?day=`; the kinds, hosts and schedule are settings (`Settings`, the Settings page). No IPv6: Stroika 3.0d25's Ping is IPv4 only (3.0d26's does IPv6). Interface link speeds and "seen" ranges too; no DNS data |
 | Peers | None. Discovery searches for and listens to SSDP; WTF does not advertise itself |
 
 ## Migration
@@ -391,10 +391,11 @@ JSON, readable with `sqlite3` (`json_extract`).
 
 **Measurements are day documents** (MongoDB's "bucket pattern"): one per series per UTC day, holding its 288 rows by
 column - `"tried": [...]`, `"min": [...]` - so field names appear once a day, not once a row. Its ID is the series (a
-hash of its label) then the day (`YYYYMMDD`), and it holds the label itself: so the same series makes the same ID on
-every peer (to revisit with Peers), and IDs sort by time. Every 5 minutes the current day's documents are replaced, all
-in one transaction. A chart computes its range's IDs and reads them (one query, once Stroika #1330 gives filters on an
-ID range). Aging later coarsens a day document's rows in place - hourly, say - never combining two series.
+hash of its label), the day (`YYYYMMDD`), then the interval's length in seconds, and it holds the label itself: so the
+same series makes the same ID on every peer (to revisit with Peers), and IDs sort by time. Every 5 minutes the current
+day's documents are replaced, all in one transaction. A chart computes its range's IDs and reads them (one query, once
+Stroika #1330 gives filters on an ID range). Aging later coarsens a day document's rows in place - hourly, say - never
+combining two series.
 
 Stroika #1330 matters here: `Replace` of a new ID silently does nothing in SQLite, so until it is fixed the first write
 of each day goes through `AddOrUpdate`.
@@ -402,18 +403,23 @@ of each day goes through `AddOrUpdate`.
 **Volume:** about 17 series on a typical host (3 public hosts, a gateway, the ISP hop, 3 Wi-Fi, 8 traffic,
 retransmits), each a day document of about 12 KB: roughly 200 KB a day - 6 MB a month, 75 MB a year. Aging can wait.
 
-**Settings:** one document in the database - each kind on or off, the public hosts, the burst and its interval; a
-device's "watch" flag is a device user setting. Edited through the API and a Settings page. The defaults need none of
-it.
+**Settings:** one document in the database - each kind on or off, the public hosts, the burst and its interval, all
+editable while we learn what they should be; a device's "watch" flag is a device user setting. Edited through the API
+(`GET`/`PUT /api/v1/settings`) and the Settings page. The defaults need none of it. The interval divides an hour, so
+intervals start on UTC boundaries; each interval length has its own day documents (the length ends the ID), so a change
+mid-day starts new ones. What WTF needs before it opens its database, or what must agree with things outside it (the
+port, which a reverse proxy or a container also names), stays in AppSettings.json: the page shows it read-only
+(`GET /api/v1/settings/instance`) - port, database, backup, logging.
 
 **Commits**, each working alone:
 1. `Database::Document::SQLite` as the default database, with WAL; AGENTS.md: copying a database while WTF runs.
 2. The day documents, and the gateway and public-host probes; no API yet - checked with `sqlite3`.
 3. The day documents through the API, as stored (`GET /api/v1/measurements?day=`), so they can be looked at.
-4. The ISP hop, Wi-Fi and traffic.
-5. The API: a device's and a network's measurements (5-minute rows, and the hour in memory); one chart on their
+4. Settings: the API and a Settings page, for what is built; the rest shown, marked Planned.
+5. The ISP hop, Wi-Fi and traffic.
+6. The API: a device's and a network's measurements (5-minute rows, and the hour in memory); one chart on their
    detail pages.
-6. Settings: the API and a Settings page; watched devices, and more detail on request.
+7. Watched devices, and more detail on request.
 
 ## Open questions
 

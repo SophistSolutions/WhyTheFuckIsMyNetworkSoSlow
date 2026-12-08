@@ -192,6 +192,7 @@ public:
     static const WebServiceMethodDescription kNetworks_;
     static const WebServiceMethodDescription kNetworkInterfaces_;
     static const WebServiceMethodDescription kMeasurements_;
+    static const WebServiceMethodDescription kSettings_;
     static const WebServiceMethodDescription kOperations_;
 
 private:
@@ -423,6 +424,29 @@ public:
                   }},
 
               Route{
+                  "api/v1/settings(/?)"_RegEx,
+                  [this] (Message& m) {
+                      ActiveCallCounter_ acc{*this};
+                      WriteResponse (m.rwResponse (), kSettings_, Settings::kMapper.FromObject (fWSAPI_->GetSettings ()));
+                  }},
+              Route{
+                  IO::Network::HTTP::MethodsRegEx::kPut,
+                  "api/v1/settings(/?)"_RegEx,
+                  [this] (Message& m) {
+                      ActiveCallCounter_ acc{*this};
+                      Settings           settings = ClientErrorException::TreatExceptionsAsClientError ([&] () {
+                          return Settings::kMapper.ToObject<Settings> (Variant::JSON::Reader{}.Read (m.rwRequest ().GetBody ()));
+                      });
+                      WriteResponse (m.rwResponse (), kSettings_, Settings::kMapper.FromObject (fWSAPI_->PutSettings (settings)));
+                  }},
+              Route{
+                  "api/v1/settings/instance(/?)"_RegEx,
+                  [this] (Message& m) {
+                      ActiveCallCounter_ acc{*this};
+                      WriteResponse (m.rwResponse (), kSettings_, InstanceSettings::kMapper.FromObject (fWSAPI_->GetInstanceSettings ()));
+                  }},
+
+              Route{
                   "api/v1/operations/ping"_RegEx,
                   [this] (Message& m) {
                       ActiveCallCounter_                          acc{*this};
@@ -568,6 +592,7 @@ public:
                            kNetworkInterfaces_,
                            kNetworks_,
                            kMeasurements_,
+                           kSettings_,
                            kOperations_,
                        },
                        DocsOptions{"Web Methods"sv});
@@ -681,8 +706,26 @@ const WebServiceMethodDescription WebServer::Rep_::kMeasurements_{
     InternetMediaTypes::kJSON,
     {},
     Sequence<String>{"curl http://localhost/api/v1/measurements"sv, "curl http://localhost/api/v1/measurements?day=2026-12-07"sv},
-    Sequence<String>{"Fetch one day's measurements (UTC): a document per series - what it measures (its kind, the network as seen, its target), and its 5-minute intervals' values by column, the Nth the interval starting N intervals after midnight UTC; null where none was measured. Round-trip times are in milliseconds."sv,
+    Sequence<String>{"Fetch one day's measurements (UTC): a document per series and interval length - what it measures (its kind, the network as seen, its target), and its intervals' values by column (5-minute intervals, unless the settings say otherwise), the Nth the interval starting N intervals after midnight UTC; null where none was measured. Round-trip times are in milliseconds."sv,
                      "[day=YYYY-MM-DD]? - today (UTC) if omitted"sv},
+};
+const WebServiceMethodDescription WebServer::Rep_::kSettings_{
+    "api/v1/settings"sv,
+    Set<String>{IO::Network::HTTP::Methods::kGet, IO::Network::HTTP::Methods::kPut},
+    InternetMediaTypes::kJSON,
+    {},
+    Sequence<String>{
+        "curl http://localhost/api/v1/settings"sv,
+        "curl -X PUT -H \"Content-Type: application/json\" -d '{\"measurements\":{\"intervalMinutes\":10}}' http://localhost/api/v1/settings"sv,
+        "curl http://localhost/api/v1/settings/instance"sv,
+    },
+    Sequence<String>{
+        "GET /settings: the settings kept in the database - what to measure, and how often; the defaults if none are stored"sv,
+        "PUT /settings: replaces them all (a field left out takes its default), and returns them as stored; 400 says what is "
+        "wrong with settings that cannot be used"sv,
+        "GET /settings/instance: this instance's settings, from AppSettings.json - its port, database, backup and logging. "
+        "Read-only: to change one, edit that file and restart WTF"sv,
+    },
 };
 const WebServiceMethodDescription WebServer::Rep_::kOperations_{
     "api/v1/operations"sv,

@@ -146,6 +146,11 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
     using MeasurementDay = WebServices::Model::Measurements::Day;
 
     /**
+     *  The settings kept in the database (one document)
+     */
+    using Settings = WebServices::Model::Settings;
+
+    /**
      *  The objects these snapshots hold, without their observer and run - as the rollups read them
      */
     template <typename OBJECT>
@@ -294,6 +299,20 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
 
     public:
         /**
+         *  The settings stored - the defaults, if none are
+         */
+        nonvirtual Settings GetSettings () const;
+
+    public:
+        /**
+         *  Stores settings, and hands Discovery the measurements' part
+         *
+         *  \req settings are valid (as WSImpl checks the API's)
+         */
+        nonvirtual void SetSettings (const Settings& settings);
+
+    public:
+        /**
          *  Throw if dbload/setup not yet completed.
          */
         virtual void CheckDatabaseLoadCompleted () = 0;
@@ -320,6 +339,13 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         struct InstanceRecord_ {
             GUID     fID;
             DateTime fCreatedAt{DateTime::kMin};
+        };
+
+    private:
+        // the one document of the Settings collection
+        struct SettingsRecord_ {
+            String   fID;
+            Settings fSettings;
         };
 
     private:
@@ -434,6 +460,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         Synchronized<CurrentSnapshots_>                               fCurrentSnapshots_;
         Synchronized<Document::ObjectCollection::Ptr<MeasurementDay>> fMeasurementDayTableConnection_;
         Mapping<String, MeasurementDay> fCurrentMeasurementDays_; // only accessed from the background database thread - today's, as stored
+        Synchronized<Document::ObjectCollection::Ptr<SettingsRecord_>> fSettingsTableConnection_;
+        Synchronized<Settings>                                         fSettings_; // as stored (the defaults, if none is)
 
     protected:
         void _StartBackgroundThread ();

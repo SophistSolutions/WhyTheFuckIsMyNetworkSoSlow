@@ -902,6 +902,105 @@ const ObjectVariantMapper Measurements::kMapper = [] () {
 
 /*
  ********************************************************************************
+ ********************************** Settings ************************************
+ ********************************************************************************
+ */
+Time::DurationSeconds Settings::Measurements::GetBurstDuration () const
+{
+    return Time::DurationSeconds{(fProbesPerBurst == 0 ? 0 : fProbesPerBurst - 1) * fProbeSpacingSeconds + fProbeTimeoutSeconds};
+}
+
+optional<String> Settings::FindProblem () const
+{
+    const Measurements& m = fMeasurements;
+    if (m.fIntervalMinutes == 0 or 60 % m.fIntervalMinutes != 0) {
+        return "intervalMinutes must divide an hour - 1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30 or 60"sv;
+    }
+    if (m.fProbesPerBurst < 1 or m.fProbesPerBurst > 1000) {
+        return "probesPerBurst must be from 1 to 1000"sv;
+    }
+    if (not(m.fProbeSpacingSeconds >= 0.1 and m.fProbeSpacingSeconds <= 60)) {
+        return "probeSpacingSeconds must be from 0.1 to 60"sv;
+    }
+    if (not(m.fProbeTimeoutSeconds >= 0.1 and m.fProbeTimeoutSeconds <= 30)) {
+        return "probeTimeoutSeconds must be from 0.1 to 30"sv;
+    }
+    if (m.GetBurstDuration () >= chrono::minutes{m.fIntervalMinutes}) {
+        return "A burst ({} s) must be shorter than the interval ({} s)"_f(m.GetBurstDuration ().count (), m.fIntervalMinutes * 60);
+    }
+    Set<InternetAddress> seen;
+    for (const InternetAddress& h : m.fPublicHosts) {
+        // as Stroika's Ping is (v3.0d25)
+        if (h.GetAddressFamily () != InternetAddress::AddressFamily::V4) {
+            return "Public hosts must be IPv4 addresses for now ({} is not)"_f(h);
+        }
+        if (seen.Contains (h)) {
+            return "{} is a public host twice"_f(h);
+        }
+        seen += h;
+    }
+    return nullopt;
+}
+
+const ObjectVariantMapper Settings::kMapper = [] () {
+    ObjectVariantMapper mapper;
+    mapper.AddCommonType<InternetAddress> ();
+    // read by replacing what the field holds - its default - where AddCommonType's container mapper would add to it, and
+    // so Requires it empty (Stroika v3.0d25)
+    mapper.Add<Sequence<InternetAddress>> (
+        [] (const ObjectVariantMapper& m, const Sequence<InternetAddress>* obj) -> VariantValue {
+            return VariantValue{obj->Map<Sequence<VariantValue>> ([&] (const InternetAddress& a) { return m.FromObject (a); })};
+        },
+        [] (const ObjectVariantMapper& m, const VariantValue& d, Sequence<InternetAddress>* into) -> void {
+            *into = d.As<Sequence<VariantValue>> ().Map<Sequence<InternetAddress>> (
+                [&] (const VariantValue& v) { return m.ToObject<InternetAddress> (v); });
+        });
+    mapper.AddClass<Settings::Measurements> ({
+        {"gateways"sv, &Settings::Measurements::fGateways},
+        {"internet"sv, &Settings::Measurements::fInternet},
+        {"publicHosts"sv, &Settings::Measurements::fPublicHosts},
+        {"intervalMinutes"sv, &Settings::Measurements::fIntervalMinutes},
+        {"probesPerBurst"sv, &Settings::Measurements::fProbesPerBurst},
+        {"probeSpacingSeconds"sv, &Settings::Measurements::fProbeSpacingSeconds},
+        {"probeTimeoutSeconds"sv, &Settings::Measurements::fProbeTimeoutSeconds},
+    });
+    mapper.AddClass<Settings> ({
+        {"measurements"sv, &Settings::fMeasurements},
+    });
+    return mapper;
+}();
+
+/*
+ ********************************************************************************
+ ****************************** InstanceSettings ********************************
+ ********************************************************************************
+ */
+const ObjectVariantMapper InstanceSettings::kMapper = [] () {
+    ObjectVariantMapper mapper;
+    mapper.AddCommonType<filesystem::path> ();
+    mapper.AddCommonType<optional<filesystem::path>> ();
+    mapper.AddCommonType<InstanceSettings::Database::Kind> ();
+    mapper.AddClass<InstanceSettings::Database> ({
+        {"kind"sv, &InstanceSettings::Database::fKind},
+        {"path"sv, &InstanceSettings::Database::fPath},
+    });
+    mapper.AddClass<InstanceSettings::Logging> ({
+        {"toSystemLog"sv, &InstanceSettings::Logging::fToSystemLog},
+        {"toStdOut"sv, &InstanceSettings::Logging::fToStdOut},
+    });
+    mapper.AddClass<InstanceSettings> ({
+        {"settingsFile"sv, &InstanceSettings::fSettingsFile},
+        {"dataDirectory"sv, &InstanceSettings::fDataDirectory},
+        {"webServerPort"sv, &InstanceSettings::fWebServerPort},
+        {"database"sv, &InstanceSettings::fDatabase},
+        {"backupFile"sv, &InstanceSettings::fBackupFile},
+        {"logging"sv, &InstanceSettings::fLogging},
+    });
+    return mapper;
+}();
+
+/*
+ ********************************************************************************
  ******************* DeviceSortParameters::SearchTerm ***************************
  ********************************************************************************
  */

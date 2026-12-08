@@ -6,6 +6,7 @@ import {
   SearchSpecification,
 } from '../models/device/SearchSpecification';
 import { IAbout } from '../models/IAbout';
+import { IInstanceSettings, ISettings } from '../models/ISettings';
 import { INetwork, INetworkHistoryRow } from '../models/network/INetwork';
 import {
   INetworkInterface,
@@ -238,6 +239,62 @@ export async function rescanDevice(deviceID: string): Promise<void> {
       kFetchOptions_
     );
     throwIfError_(response);
+  } catch (e) {
+    Logger.error(e);
+    throw e;
+  }
+}
+
+export async function fetchSettings(): Promise<ISettings> {
+  try {
+    const response: Response = await fetch(
+      `${gRuntimeConfiguration.API_ROOT}/api/v1/settings`,
+      kFetchOptions_
+    );
+    throwIfError_(response);
+    return (await response.json()) as ISettings;
+  } catch (e) {
+    Logger.error(e);
+    throw e;
+  }
+}
+
+// the settings as stored - or throws, with the server's reason when it refuses them
+export async function putSettings(settings: ISettings): Promise<ISettings> {
+  try {
+    const response: Response = await fetch(
+      `${gRuntimeConfiguration.API_ROOT}/api/v1/settings`,
+      {
+        ...kFetchOptions_,
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(settings),
+      }
+    );
+    if (response.status === 400) {
+      // the server says why, as "HTTP exception: status 400 (why)"
+      const text = (await response.text()).trim();
+      const why = /^HTTP exception: status 400 \((.*)\)$/s.exec(text);
+      throw new Error(why ? why[1] : text);
+    }
+    throwIfError_(response);
+    return (await response.json()) as ISettings;
+  } catch (e) {
+    Logger.error(e);
+    throw e;
+  }
+}
+
+export async function fetchInstanceSettings(): Promise<IInstanceSettings> {
+  try {
+    const response: Response = await fetch(
+      `${gRuntimeConfiguration.API_ROOT}/api/v1/settings/instance`,
+      kFetchOptions_
+    );
+    throwIfError_(response);
+    return (await response.json()) as IInstanceSettings;
   } catch (e) {
     Logger.error(e);
     throw e;

@@ -36,6 +36,12 @@ const linksList = [
     icon: "wifi",
     link: "/#/networks",
   },
+  {
+    title: "Settings",
+    caption: "What WTF measures, and how",
+    icon: "settings",
+    link: "/#/settings",
+  },
 ];
 
 const leftDrawerOpen = ref(false);

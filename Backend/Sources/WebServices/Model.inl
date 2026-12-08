@@ -77,6 +77,16 @@ namespace Stroika::Foundation::Common {
                 {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind::eGateway, L"Gateway"},
                 {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind::eInternet, L"Internet"},
             }}};
+
+    template <>
+    constexpr EnumNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::InstanceSettings::Database::Kind>
+        DefaultNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::InstanceSettings::Database::Kind>::k{
+            EnumNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::InstanceSettings::Database::Kind>::BasicArrayInitializer{{
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::InstanceSettings::Database::Kind::eSQLite, L"SQLite"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::InstanceSettings::Database::Kind::eJSONFile, L"JSON-File"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::InstanceSettings::Database::Kind::eJSONDirectory,
+                 L"JSON-Directory"},
+            }}};
 }
 
 #endif /*_WhyTheFuckIsMyNetworkSoSlow_BackendApp_WebServices_Model_inl_*/

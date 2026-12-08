@@ -97,6 +97,26 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices {
 
     public:
         /**
+         *  curl  http://localhost/api/v1/settings
+         *      the settings kept in the database - the defaults, if none are stored
+         */
+        virtual Settings GetSettings () const = 0;
+
+    public:
+        /**
+         *  Stores settings, and puts them into effect - or throws ClientErrorException, saying what is wrong with them
+         */
+        virtual Settings PutSettings (const Settings& settings) const = 0;
+
+    public:
+        /**
+         *  curl  http://localhost/api/v1/settings/instance
+         *      this instance's settings, from AppSettings.json - read-only
+         */
+        virtual InstanceSettings GetInstanceSettings () const = 0;
+
+    public:
+        /**
          *  curl  http://localhost/api/v1/operations/ping
          *      return time to ping, or throw on failure
          */

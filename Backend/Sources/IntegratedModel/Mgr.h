@@ -157,6 +157,20 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel {
         nonvirtual Sequence<Measurements::Day> GetMeasurementDays (const Stroika::Foundation::Time::Date& day) const;
 
     public:
+        /**
+         *  The settings stored in the database - the defaults, if none are
+         */
+        nonvirtual WebServices::Model::Settings GetSettings () const;
+
+    public:
+        /**
+         *  Stores settings, and puts them into effect
+         *
+         *  \req settings.FindProblem () == nullopt
+         */
+        nonvirtual void SetSettings (const WebServices::Model::Settings& settings);
+
+    public:
         nonvirtual uintmax_t GetDBFileSize () const;
     };
     inline Mgr Mgr::sThe;

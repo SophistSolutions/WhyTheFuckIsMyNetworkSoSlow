@@ -18,6 +18,7 @@
 #include "Stroika/Foundation/Execution/Sleep.h"
 #include "Stroika/Foundation/Execution/Synchronized.h"
 #include "Stroika/Foundation/Execution/Thread.h"
+#include "Stroika/Foundation/Execution/WaitableEvent.h"
 #include "Stroika/Foundation/IO/Network/InternetProtocol/ICMP.h"
 #include "Stroika/Foundation/Time/Realtime.h"
 
@@ -100,6 +101,7 @@ String MeasurementInterval::ToString () const
     StringBuilder sb;
     sb << "{"sv;
     sb << "Start: "sv << fStart;
+    sb << ", Length: "sv << fLength.count () << "s"sv;
     sb << ", Tried: "sv << fTried;
     sb << ", Answered: "sv << fAnswered;
     sb << ", Min-MS: "sv << fMinMS;
@@ -117,13 +119,12 @@ String MeasurementInterval::ToString () const
  ********************************************************************************
  */
 namespace {
-    constexpr unsigned int          kProbesPerBurst_{20};
-    constexpr Time::DurationSeconds kProbeSpacing_{1s};
-    constexpr Time::DurationSeconds kProbeTimeout_{2s};
+    // the probe that finds the network holding the default route: toward a public host, with a TTL of 1
+    constexpr InternetAddress       kDefaultRouteProbeTarget_{1, 1, 1, 1};
+    constexpr Time::DurationSeconds kDefaultRouteProbeTimeout_{2s};
 
-    // three operators', so one's bad day does not look like the network's
-    constexpr InternetAddress kPublicHosts_[] = {InternetAddress{1, 1, 1, 1}, InternetAddress{8, 8, 8, 8}, InternetAddress{9, 9, 9, 9}};
-
+    Synchronized<MeasurementOptions>                                     sOptions_;
+    unique_ptr<Execution::WaitableEvent>                                 sOptionsChanged_; // while the Activator exists
     Synchronized<Sequence<pair<MeasurementSeries, MeasurementInterval>>> sFinished_;
     Thread::Ptr                                                          sMeasurementsThread_;
 
@@ -132,11 +133,11 @@ namespace {
      *  this process cannot probe at all: that needs raw ICMP sockets, so root on Linux and macOS (as the installed service
      *  is); Windows lets any process probe.
      */
-    optional<Sequence<optional<double>>> Burst_ (const InternetAddress& addr)
+    optional<Sequence<optional<double>>> Burst_ (const InternetAddress& addr, const MeasurementOptions& options)
     {
         optional<Ping::Pinger> pinger;
         try {
-            pinger.emplace (addr, Ping::Options{.fTimeout = kProbeTimeout_});
+            pinger.emplace (addr, Ping::Options{.fTimeout = options.fProbeTimeout});
         }
         catch (const Thread::AbortException&) {
             Execution::ReThrow ();
@@ -150,7 +151,7 @@ namespace {
             return nullopt;
         }
         Sequence<optional<double>> result;
-        for (unsigned int i = 0; i < kProbesPerBurst_; ++i) {
+        for (unsigned int i = 0; i < options.fProbesPerBurst; ++i) {
             Time::TimePointSeconds start = Time::GetTickCount ();
             try {
                 (void)pinger->RunOnce ();
@@ -163,7 +164,7 @@ namespace {
             catch (...) {
                 result += nullopt; // timed out, unreachable, ...
             }
-            Execution::SleepUntil (start + kProbeSpacing_);
+            Execution::SleepUntil (start + options.fProbeSpacing);
         }
         return result;
     }
@@ -173,9 +174,9 @@ namespace {
         return round (ms * 1000) / 1000;
     }
 
-    MeasurementInterval Summarize_ (const DateTime& start, const Sequence<optional<double>>& rtts)
+    MeasurementInterval Summarize_ (const DateTime& start, chrono::seconds length, const Sequence<optional<double>>& rtts)
     {
-        MeasurementInterval result{.fStart = start, .fTried = static_cast<unsigned int> (rtts.size ())};
+        MeasurementInterval result{.fStart = start, .fLength = length, .fTried = static_cast<unsigned int> (rtts.size ())};
         vector<double>      answered;
         for (const optional<double>& r : rtts) {
             if (r) {
@@ -215,7 +216,7 @@ namespace {
     optional<Network> DefaultRouteNetwork_ (const Sequence<Network>& networks)
     {
         try {
-            (void)Ping::Pinger{kPublicHosts_[0], Ping::Options{.fTimeout = kProbeTimeout_}}.RunOnce (1);
+            (void)Ping::Pinger{kDefaultRouteProbeTarget_, Ping::Options{.fTimeout = kDefaultRouteProbeTimeout_}}.RunOnce (1);
         }
         catch (const Thread::AbortException&) {
             Execution::ReThrow ();
@@ -237,9 +238,9 @@ namespace {
 
     /*
      *  What to probe now: each network's gateways, and the public hosts through the network holding the default route -
-     *  over IPv4 only, as Stroika's Ping is (v3.0d25).
+     *  as options say, and over IPv4 only, as Stroika's Ping is (v3.0d25).
      */
-    Sequence<MeasurementSeries> CurrentSeries_ ()
+    Sequence<MeasurementSeries> CurrentSeries_ (const MeasurementOptions& options)
     {
         Sequence<Network>            networks   = NetworksMgr::sThe.CollectActiveNetworks ();
         Collection<NetworkInterface> interfaces = NetworkInterfacesMgr::sThe.CollectAllNetworkInterfaces ();
@@ -258,27 +259,31 @@ namespace {
                                      .fTarget                   = target};
         };
         Sequence<MeasurementSeries> result;
-        for (const Network& n : networks) {
-            for (const InternetAddress& g : n.fGateways) {
-                if (g.GetAddressFamily () == InternetAddress::AddressFamily::V4) {
-                    result += label (MeasurementSeries::Kind::eGateway, n, g);
+        if (options.fGateways) {
+            for (const Network& n : networks) {
+                for (const InternetAddress& g : n.fGateways) {
+                    if (g.GetAddressFamily () == InternetAddress::AddressFamily::V4) {
+                        result += label (MeasurementSeries::Kind::eGateway, n, g);
+                    }
                 }
             }
         }
-        if (optional<Network> n = DefaultRouteNetwork_ (networks)) {
-            for (const InternetAddress& h : kPublicHosts_) {
-                result += label (MeasurementSeries::Kind::eInternet, *n, h);
+        if (options.fInternet and not options.fPublicHosts.empty ()) {
+            if (optional<Network> n = DefaultRouteNetwork_ (networks)) {
+                for (const InternetAddress& h : options.fPublicHosts) {
+                    result += label (MeasurementSeries::Kind::eInternet, *n, h);
+                }
             }
         }
         return result;
     }
 
-    // the next interval's start: the next multiple of kInterval since the UNIX epoch, so on UTC boundaries
-    DateTime NextIntervalStart_ (const DateTime& now)
+    // the next interval's start: the next multiple of interval since the UNIX epoch, so on UTC boundaries
+    DateTime NextIntervalStart_ (const DateTime& now, chrono::seconds interval)
     {
-        time_t t        = now.As<time_t> ();
-        time_t interval = MeasurementsMgr::kInterval.count ();
-        return DateTime{(t / interval + 1) * interval};
+        time_t t = now.As<time_t> ();
+        time_t i = interval.count ();
+        return DateTime{(t / i + 1) * i};
     }
 
     void MeasurementsLoop_ ()
@@ -286,11 +291,15 @@ namespace {
         Debug::TraceContextBumper ctx{"Discovery::MeasurementsLoop_"};
         while (true) {
             try {
-                DateTime start = NextIntervalStart_ (DateTime::NowUTC ());
+                MeasurementOptions options = sOptions_.load ();
+                DateTime           start   = NextIntervalStart_ (DateTime::NowUTC (), options.fInterval);
                 if (Time::Duration wait = start - DateTime::NowUTC (); wait > 0s) {
-                    Execution::Sleep (wait);
+                    if (sOptionsChanged_->WaitQuietly (wait) == Execution::WaitableEvent::WaitStatus::eTriggered) {
+                        sOptionsChanged_->Reset ();
+                        continue; // new options: the next interval may start sooner
+                    }
                 }
-                Sequence<MeasurementSeries> series = CurrentSeries_ ();
+                Sequence<MeasurementSeries> series = CurrentSeries_ (options);
                 // the bursts at once, so an interval's probes all come from the same moment
                 Synchronized<Sequence<pair<MeasurementSeries, MeasurementInterval>>> finished;
                 Sequence<Thread::Ptr>                                                bursts;
@@ -300,9 +309,9 @@ namespace {
                 });
                 for (const MeasurementSeries& s : series) {
                     bursts += Thread::New (
-                        [&finished, s, start] () {
-                            if (optional<Sequence<optional<double>>> rtts = Burst_ (s.fTarget)) {
-                                finished.rwget ()->Append (make_pair (s, Summarize_ (start, *rtts)));
+                        [&finished, &options, s, start] () {
+                            if (optional<Sequence<optional<double>>> rtts = Burst_ (s.fTarget, options)) {
+                                finished.rwget ()->Append (make_pair (s, Summarize_ (start, options.fInterval, *rtts)));
                             }
                         },
                         Thread::eAutoStart, "Measurement burst"sv);
@@ -327,6 +336,7 @@ Discovery::MeasurementsMgr::Activator::Activator ()
 {
     DbgTrace ("Discovery::MeasurementsMgr::Activator::Activator: starting measurements"_f);
     Require (sMeasurementsThread_ == nullptr);
+    sOptionsChanged_     = make_unique<Execution::WaitableEvent> ();
     sMeasurementsThread_ = Thread::New (MeasurementsLoop_, Thread::eAutoStart, "Measurements"sv);
 }
 
@@ -337,6 +347,7 @@ Discovery::MeasurementsMgr::Activator::~Activator ()
     Execution::Thread::SuppressInterruptionInContext suppressInterruption; // must complete this abort and wait for done - this cannot abort/throw
     sMeasurementsThread_.AbortAndWaitForDone ();
     sMeasurementsThread_ = nullptr;
+    sOptionsChanged_.reset ();
 }
 
 MeasurementsMgr MeasurementsMgr::sThe;
@@ -348,4 +359,19 @@ auto MeasurementsMgr::TakeFinishedIntervals () -> Sequence<pair<MeasurementSerie
     Sequence<pair<MeasurementSeries, MeasurementInterval>> result   = finished.cref ();
     finished.rwref ().clear ();
     return result;
+}
+
+void MeasurementsMgr::SetOptions (const MeasurementOptions& options)
+{
+    Require (sMeasurementsThread_ != nullptr);
+    Require (options.fInterval > 0s and chrono::hours{24} % options.fInterval == 0s);
+    Require (options.fProbesPerBurst >= 1);
+    Require ((options.fProbesPerBurst - 1) * options.fProbeSpacing + options.fProbeTimeout < options.fInterval);
+    sOptions_.store (options);
+    sOptionsChanged_->Set ();
+}
+
+MeasurementOptions MeasurementsMgr::GetOptions () const
+{
+    return sOptions_.load ();
 }

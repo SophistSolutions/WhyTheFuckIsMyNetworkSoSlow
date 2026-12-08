@@ -62,6 +62,7 @@ using IntegratedModel::Private_::DBAccess::NetworkInterfaceAnchor;
 using IntegratedModel::Private_::DBAccess::NetworkInterfaceIdentity;
 using IntegratedModel::Private_::DBAccess::NetworkInterfaceSnapshot;
 using IntegratedModel::Private_::DBAccess::NetworkSnapshot;
+using IntegratedModel::Private_::DBAccess::Settings;
 
 /*
  ********************************************************************************
@@ -107,15 +108,31 @@ NetworkInterfaceIdentity& NetworkInterfaceIdentity::operator+= (const NetworkInt
  ********************************************************************************
  */
 namespace {
-    // a day document's ID: a hash of its series, observer included, then the day
-    String MakeMeasurementDayID_ (const GUID& observer, const Discovery::MeasurementSeries& series, const Time::Date& day)
+    // the ID of the Settings collection's one document
+    const String kSettingsID_{"settings"sv};
+
+    Discovery::MeasurementOptions ToDiscovery_ (const Model::Settings::Measurements& m)
+    {
+        return Discovery::MeasurementOptions{
+            .fGateways       = m.fGateways,
+            .fInternet       = m.fInternet,
+            .fPublicHosts    = m.fPublicHosts,
+            .fInterval       = chrono::minutes{m.fIntervalMinutes},
+            .fProbesPerBurst = m.fProbesPerBurst,
+            .fProbeSpacing   = Time::DurationSeconds{m.fProbeSpacingSeconds},
+            .fProbeTimeout   = Time::DurationSeconds{m.fProbeTimeoutSeconds},
+        };
+    }
+
+    // a day document's ID: a hash of its series, observer included, then the day, then the interval's length (seconds)
+    String MakeMeasurementDayID_ (const GUID& observer, const Discovery::MeasurementSeries& series, const Time::Date& day, chrono::seconds interval)
     {
         string label = (observer.As<String> () + ";"sv + series.GetCanonicalText ()).AsUTF8<string> ();
         String hash =
             Cryptography::Format<String> (Cryptography::Digest::ComputeDigest<Cryptography::Digest::Algorithm::MD5> (as_bytes (span{label})));
         chrono::year_month_day ymd = day.As<chrono::year_month_day> ();
-        return "{}-{:04}{:02}{:02}"_f(hash, static_cast<int> (ymd.year ()), static_cast<unsigned int> (ymd.month ()),
-                                      static_cast<unsigned int> (ymd.day ()));
+        return "{}-{:04}{:02}{:02}-{}"_f(hash, static_cast<int> (ymd.year ()), static_cast<unsigned int> (ymd.month ()),
+                                         static_cast<unsigned int> (ymd.day ()), interval.count ());
     }
 
     Model::Measurements::Series ToModel_ (const Discovery::MeasurementSeries& s)
@@ -226,6 +243,11 @@ const LazyInitialized<ObjectVariantMapper> Mgr::kDBObjectMapper_{[] () {
         {Document::kID, &ExternalNetworkUserSettingsElt_::fNetworkID},
     });
     mapper += Model::Measurements::kMapper;
+    mapper += Model::Settings::kMapper;
+    mapper.AddClass<SettingsRecord_> ({
+        {Document::kID, &SettingsRecord_::fID},
+        {"settings"sv, &SettingsRecord_::fSettings},
+    });
 
     return mapper;
 }};
@@ -264,6 +286,23 @@ Mgr::Mgr ()
         Logger::sThe.Log (Logger::eCriticalError, "Failed to load or make this instance's ID in the db: {}"_f, current_exception ());
         Execution::ReThrow ();
     }
+
+    // settings that cannot be read, or used, are not fatal: WTF then runs with the defaults
+    fSettingsTableConnection_ = Document::ObjectCollection::New<SettingsRecord_> (conn.CreateCollection ("Settings"sv), kDBObjectMapper_);
+    try {
+        if (optional<SettingsRecord_> s = fSettingsTableConnection_.rwget ().cref ().Get (kSettingsID_)) {
+            if (optional<String> problem = s->fSettings.FindProblem ()) {
+                Logger::sThe.Log (Logger::eWarning, "Ignoring the settings stored in the database, and using the defaults: {}"_f, *problem);
+            }
+            else {
+                fSettings_.store (s->fSettings);
+            }
+        }
+    }
+    catch (...) {
+        Logger::sThe.Log (Logger::eWarning, "Failed to load the settings from the database (using the defaults): {}"_f, current_exception ());
+    }
+    Discovery::MeasurementsMgr::sThe.SetOptions (ToDiscovery_ (fSettings_.load ().fMeasurements));
 
     // Each table is read before its cache is locked: everywhere else the cache's lock is taken first, then the table's
     try {
@@ -661,7 +700,7 @@ void Mgr::StoreMeasurements_ ()
     Time::Date today = DateTime::NowUTC ().GetDate ();
     for (const auto& [series, interval] : Discovery::MeasurementsMgr::sThe.TakeFinishedIntervals ()) {
         Time::Date     day = interval.fStart.GetDate ();
-        String         id  = MakeMeasurementDayID_ (fInstance_.fID, series, day);
+        String         id  = MakeMeasurementDayID_ (fInstance_.fID, series, day, interval.fLength);
         MeasurementDay d   = [&] () {
             if (optional<MeasurementDay> o = fCurrentMeasurementDays_.Lookup (id)) {
                 return *o;
@@ -673,7 +712,7 @@ void Mgr::StoreMeasurements_ ()
                                   .fObserver        = fInstance_.fID,
                                   .fSeries          = ToModel_ (series),
                                   .fDay             = day,
-                                  .fIntervalSeconds = static_cast<unsigned int> (Discovery::MeasurementsMgr::kInterval.count ())};
+                                  .fIntervalSeconds = static_cast<unsigned int> (interval.fLength.count ())};
         }();
         SetInterval_ (&d, interval);
         fMeasurementDayTableConnection_.rwget ().cref ().AddOrUpdate (d);
@@ -688,6 +727,20 @@ Sequence<MeasurementDay> Mgr::GetMeasurementDays (const Time::Date& day) const
     namespace FE = Document::FilterElements;
     Document::Filter onDay{Sequence<FE::Operation>{FE::Equals{.fLHS = FE::FieldName{"day"sv}, .fRHS = FE::Value{VariantValue{day}.As<String> ()}}}};
     return fMeasurementDayTableConnection_.cget ().cref ().GetAll (onDay);
+}
+
+Settings Mgr::GetSettings () const
+{
+    return fSettings_.load ();
+}
+
+void Mgr::SetSettings (const Settings& settings)
+{
+    Require (settings.FindProblem () == nullopt);
+    auto lk = fSettings_.rwget (); // held throughout, so the database, fSettings_ and Discovery get the same settings
+    fSettingsTableConnection_.rwget ().cref ().AddOrUpdate (SettingsRecord_{.fID = kSettingsID_, .fSettings = settings});
+    lk.rwref () = settings;
+    Discovery::MeasurementsMgr::sThe.SetOptions (ToDiscovery_ (settings.fMeasurements));
 }
 
 void Mgr::BackupDB2_ (const filesystem::path& backupFile)

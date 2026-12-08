@@ -370,6 +370,18 @@ Sequence<Measurements::Day> IntegratedModel::Mgr::GetMeasurementDays (const Time
     return sDBAccessMgr_->GetMeasurementDays (day);
 }
 
+WebServices::Model::Settings IntegratedModel::Mgr::GetSettings () const
+{
+    AssertNotNull (sDBAccessMgr_);
+    return sDBAccessMgr_->GetSettings ();
+}
+
+void IntegratedModel::Mgr::SetSettings (const WebServices::Model::Settings& settings)
+{
+    AssertNotNull (sDBAccessMgr_);
+    sDBAccessMgr_->SetSettings (settings);
+}
+
 uintmax_t IntegratedModel::Mgr::GetDBFileSize () const
 {
     AssertNotNull (sDBAccessMgr_);
