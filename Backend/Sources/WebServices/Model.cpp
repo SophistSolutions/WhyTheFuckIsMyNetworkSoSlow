@@ -863,6 +863,45 @@ const ObjectVariantMapper History::kMapper = [] () {
 
 /*
  ********************************************************************************
+ **************************** Measurements::kMapper ******************************
+ ********************************************************************************
+ */
+const ObjectVariantMapper Measurements::kMapper = [] () {
+    ObjectVariantMapper mapper;
+    mapper += Network::kMapper; // for the sets of addresses, address ranges and strings
+    mapper.AddCommonType<Measurements::Series::Kind> ();
+    mapper.AddClass<Measurements::Series> ({
+        {"kind"sv, &Measurements::Series::fKind},
+        {"interfaces"sv, &Measurements::Series::fInterfaces},
+        {"networkAddresses"sv, &Measurements::Series::fNetworkAddresses},
+        {"gateways"sv, &Measurements::Series::fGateways},
+        {"gatewayHardwareAddresses"sv, &Measurements::Series::fGatewayHardwareAddresses},
+        {"target"sv, &Measurements::Series::fTarget},
+    });
+    mapper.AddCommonType<optional<unsigned int>> ();
+    mapper.AddCommonType<Sequence<optional<unsigned int>>> ();
+    mapper.AddCommonType<optional<double>> ();
+    mapper.AddCommonType<Sequence<optional<double>>> ();
+    mapper.AddClass<Measurements::Day> ({
+        {"id"sv, &Measurements::Day::fID}, // Database::Document::kID: names the document it is stored as
+        {"observer"sv, &Measurements::Day::fObserver},
+        {"series"sv, &Measurements::Day::fSeries},
+        {"day"sv, &Measurements::Day::fDay},
+        {"intervalSeconds"sv, &Measurements::Day::fIntervalSeconds},
+        {"tried"sv, &Measurements::Day::fTried},
+        {"answered"sv, &Measurements::Day::fAnswered},
+        {"minMS"sv, &Measurements::Day::fMinMS},
+        {"averageMS"sv, &Measurements::Day::fAverageMS},
+        {"maxMS"sv, &Measurements::Day::fMaxMS},
+        {"p95MS"sv, &Measurements::Day::fP95MS},
+        {"jitterMS"sv, &Measurements::Day::fJitterMS},
+    });
+    mapper.AddCommonType<Sequence<Measurements::Day>> ();
+    return mapper;
+}();
+
+/*
+ ********************************************************************************
  ******************* DeviceSortParameters::SearchTerm ***************************
  ********************************************************************************
  */

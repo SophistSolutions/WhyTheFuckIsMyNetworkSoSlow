@@ -236,7 +236,7 @@ Two kinds of data, handled differently:
 | IDs are anchors | Automatic anchors, in their own tables, apart from user settings: a device anchor holds the first device's MAC set, a network or interface anchor the identity it was first seen with. Each starts an empty rollup, listed once something rolls into it. No aliases: two anchors' groups never become one |
 | User overrides | User settings - names, notes, tags, merges. A network merge names the merged networks' IDs (`aggregateNetworks`; each then names the network it was merged into), gateway MACs, or the IDs of the interfaces it is seen through (`aggregateNetworkInterfaces`). No splits |
 | Aging | None: every snapshot, and every anchor, is kept |
-| Measurements | "Measurements: the first slice", commit 2: every 5 minutes, a burst of 20 probes to each network's IPv4 gateways, and to the public hosts through the network holding the default route (found by a probe with a TTL of 1), stored as day documents (`MeasurementDays`); no API yet. No IPv6: Stroika's Ping is IPv4 only. Interface link speeds and "seen" ranges too; no DNS data |
+| Measurements | "Measurements: the first slice", commits 2 and 3: every 5 minutes, a burst of 20 probes to each network's IPv4 gateways, and to the public hosts through the network holding the default route (found by a probe with a TTL of 1), stored as day documents (`MeasurementDays`), and returned as stored by `GET /api/v1/measurements?day=`. No IPv6: Stroika 3.0d25's Ping is IPv4 only (3.0d26's does IPv6). Interface link speeds and "seen" ranges too; no DNS data |
 | Peers | None. Discovery searches for and listens to SSDP; WTF does not advertise itself |
 
 ## Migration
@@ -409,10 +409,11 @@ it.
 **Commits**, each working alone:
 1. `Database::Document::SQLite` as the default database, with WAL; AGENTS.md: copying a database while WTF runs.
 2. The day documents, and the gateway and public-host probes; no API yet - checked with `sqlite3`.
-3. The ISP hop, Wi-Fi and traffic.
-4. The API: a device's and a network's measurements (5-minute rows, and the hour in memory); one chart on their
+3. The day documents through the API, as stored (`GET /api/v1/measurements?day=`), so they can be looked at.
+4. The ISP hop, Wi-Fi and traffic.
+5. The API: a device's and a network's measurements (5-minute rows, and the hour in memory); one chart on their
    detail pages.
-5. Settings: the API and a Settings page; watched devices, and more detail on request.
+6. Settings: the API and a Settings page; watched devices, and more detail on request.
 
 ## Open questions
 

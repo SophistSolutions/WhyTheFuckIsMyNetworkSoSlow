@@ -60,7 +60,8 @@ using WebServices::Model::NetworkAttachmentInfo;
 using WebServices::Model::NetworkCollection;
 using WebServices::Model::NetworkInterface;
 using WebServices::Model::NetworkInterfaceCollection;
-namespace History = WebServices::Model::History;
+namespace History      = WebServices::Model::History;
+namespace Measurements = WebServices::Model::Measurements;
 
 namespace {
     struct MyDBAccessRep_ : IntegratedModel::Private_::DBAccess::Mgr {
@@ -220,8 +221,8 @@ optional<Sequence<History::DeviceRow>> IntegratedModel::Mgr::GetDeviceHistory (c
         return nullopt;
     }
     Mapping<GUID, IntegratedModel::Private_::DBAccess::DeviceSnapshot> stored = sDBAccessMgr_->GetDeviceSnapshots ();
-    return MostRecentFirst_ (devices->Map<Sequence<History::DeviceRow>> (
-        [&] (const Device& d) { return MakeHistoryRow_ (d, stored, d.fSeen.EverSeen ()); }));
+    return MostRecentFirst_ (
+        devices->Map<Sequence<History::DeviceRow>> ([&] (const Device& d) { return MakeHistoryRow_ (d, stored, d.fSeen.EverSeen ()); }));
 }
 
 std::optional<IntegratedModel::Device::UserOverridesType> IntegratedModel::Mgr::GetDeviceUserSettings (const GUID& id) const
@@ -287,9 +288,8 @@ optional<Sequence<History::NetworkRow>> IntegratedModel::Mgr::GetNetworkHistory 
         return nullopt;
     }
     Mapping<GUID, IntegratedModel::Private_::DBAccess::NetworkSnapshot> stored = sDBAccessMgr_->GetNetworkSnapshots ();
-    return MostRecentFirst_ (networks->Map<Sequence<History::NetworkRow>> ([&] (const Network& n) {
-        return MakeHistoryRow_ (n, stored, n.fSeen.empty () ? optional<Range<DateTime>>{} : n.fSeen);
-    }));
+    return MostRecentFirst_ (networks->Map<Sequence<History::NetworkRow>> (
+        [&] (const Network& n) { return MakeHistoryRow_ (n, stored, n.fSeen.empty () ? optional<Range<DateTime>>{} : n.fSeen); }));
 }
 
 std::optional<IntegratedModel::Network::UserOverridesType> IntegratedModel::Mgr::GetNetworkUserSettings (const GUID& id) const
@@ -343,7 +343,7 @@ optional<Sequence<History::NetworkInterfaceRow>> IntegratedModel::Mgr::GetNetwor
     }
     auto deviceRollups = RollupSummary_::RolledUpDevices::GetCached (sDBAccessMgr_.get ());
     Mapping<GUID, IntegratedModel::Private_::DBAccess::NetworkInterfaceSnapshot> stored = sDBAccessMgr_->GetNetworkInterfaceSnapshots ();
-    Sequence<History::NetworkInterfaceRow>                                        result;
+    Sequence<History::NetworkInterfaceRow>                                       result;
     for (NetworkInterface ni : interfaceRollups.GetRawNetworkInterfaces (interfaceRollups.GetConcreteIDsForRollup (id))) {
         // an interface has no seen of its own: it was seen when the devices it was on were
         optional<Range<DateTime>> when;
@@ -362,6 +362,12 @@ optional<Sequence<History::NetworkInterfaceRow>> IntegratedModel::Mgr::GetNetwor
         result += MakeHistoryRow_ (ni, stored, when);
     }
     return MostRecentFirst_ (result);
+}
+
+Sequence<Measurements::Day> IntegratedModel::Mgr::GetMeasurementDays (const Time::Date& day) const
+{
+    AssertNotNull (sDBAccessMgr_);
+    return sDBAccessMgr_->GetMeasurementDays (day);
 }
 
 uintmax_t IntegratedModel::Mgr::GetDBFileSize () const

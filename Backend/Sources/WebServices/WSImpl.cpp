@@ -695,6 +695,13 @@ Sequence<History::NetworkInterfaceRow> WSImpl::GetNetworkInterfaceHistory (const
     Throw (ClientErrorException{"no such id"sv});
 }
 
+Sequence<Measurements::Day> WSImpl::GetMeasurements (const optional<Time::Date>& day) const
+{
+    Debug::TimingTrace                              ttrc{L"WSImpl::GetMeasurements", 100ms};
+    Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
+    return IntegratedModel::Mgr::sThe.GetMeasurementDays (day.value_or (DateTime::NowUTC ().GetDate ()));
+}
+
 double WSImpl::Operation_Ping (const String& address) const
 {
     Debug::TraceContextBumper                       ctx{"WSImpl::Operation_Ping", "address={}"_f, address};

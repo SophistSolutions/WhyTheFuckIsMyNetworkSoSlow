@@ -103,36 +103,55 @@ NetworkInterfaceIdentity& NetworkInterfaceIdentity::operator+= (const NetworkInt
 
 /*
  ********************************************************************************
- ************* IntegratedModel::Private_::DBAccess::MeasurementDay **************
+ ******************* IntegratedModel::Private_::DBAccess - measurements **********
  ********************************************************************************
  */
-String MeasurementDay::MakeID (const GUID& observer, const Discovery::MeasurementSeries& series, const Time::Date& day)
-{
-    string label = (observer.As<String> () + ";"sv + series.GetCanonicalText ()).AsUTF8<string> ();
-    String hash = Cryptography::Format<String> (Cryptography::Digest::ComputeDigest<Cryptography::Digest::Algorithm::MD5> (as_bytes (span{label})));
-    chrono::year_month_day ymd = day.As<chrono::year_month_day> ();
-    return "{}-{:04}{:02}{:02}"_f(hash, static_cast<int> (ymd.year ()), static_cast<unsigned int> (ymd.month ()),
-                                  static_cast<unsigned int> (ymd.day ()));
-}
+namespace {
+    // a day document's ID: a hash of its series, observer included, then the day
+    String MakeMeasurementDayID_ (const GUID& observer, const Discovery::MeasurementSeries& series, const Time::Date& day)
+    {
+        string label = (observer.As<String> () + ";"sv + series.GetCanonicalText ()).AsUTF8<string> ();
+        String hash =
+            Cryptography::Format<String> (Cryptography::Digest::ComputeDigest<Cryptography::Digest::Algorithm::MD5> (as_bytes (span{label})));
+        chrono::year_month_day ymd = day.As<chrono::year_month_day> ();
+        return "{}-{:04}{:02}{:02}"_f(hash, static_cast<int> (ymd.year ()), static_cast<unsigned int> (ymd.month ()),
+                                      static_cast<unsigned int> (ymd.day ()));
+    }
 
-void MeasurementDay::Set (const Discovery::MeasurementInterval& interval)
-{
-    Require (interval.fStart.GetDate () == fDay);
-    Require (fIntervalSeconds != 0);
-    size_t slot  = static_cast<size_t> (interval.fStart.As<time_t> () % (24 * 60 * 60) / fIntervalSeconds);
-    auto   setAt = [slot] (auto& column, const auto& value) {
-        while (column.size () <= slot) {
-            column.Append (nullopt);
-        }
-        column.SetAt (slot, value);
-    };
-    setAt (fTried, interval.fTried);
-    setAt (fAnswered, interval.fAnswered);
-    setAt (fMinMS, interval.fMinMS);
-    setAt (fAverageMS, interval.fAverageMS);
-    setAt (fMaxMS, interval.fMaxMS);
-    setAt (fP95MS, interval.fP95MS);
-    setAt (fJitterMS, interval.fJitterMS);
+    Model::Measurements::Series ToModel_ (const Discovery::MeasurementSeries& s)
+    {
+        using Kind = Model::Measurements::Series::Kind;
+        return Model::Measurements::Series{
+            .fKind                     = s.fKind == Discovery::MeasurementSeries::Kind::eGateway ? Kind::eGateway : Kind::eInternet,
+            .fInterfaces               = s.fInterfaces,
+            .fNetworkAddresses         = s.fNetworkAddresses,
+            .fGateways                 = s.fGateways,
+            .fGatewayHardwareAddresses = s.fGatewayHardwareAddresses,
+            .fTarget                   = s.fTarget,
+        };
+    }
+
+    // \req interval.fStart is on d's day
+    void SetInterval_ (MeasurementDay* d, const Discovery::MeasurementInterval& interval)
+    {
+        RequireNotNull (d);
+        Require (interval.fStart.GetDate () == d->fDay);
+        Require (d->fIntervalSeconds != 0);
+        size_t slot  = static_cast<size_t> (interval.fStart.As<time_t> () % (24 * 60 * 60) / d->fIntervalSeconds);
+        auto   setAt = [slot] (auto& column, const auto& value) {
+            while (column.size () <= slot) {
+                column.Append (nullopt);
+            }
+            column.SetAt (slot, value);
+        };
+        setAt (d->fTried, interval.fTried);
+        setAt (d->fAnswered, interval.fAnswered);
+        setAt (d->fMinMS, interval.fMinMS);
+        setAt (d->fAverageMS, interval.fAverageMS);
+        setAt (d->fMaxMS, interval.fMaxMS);
+        setAt (d->fP95MS, interval.fP95MS);
+        setAt (d->fJitterMS, interval.fJitterMS);
+    }
 }
 
 /*
@@ -206,33 +225,7 @@ const LazyInitialized<ObjectVariantMapper> Mgr::kDBObjectMapper_{[] () {
         {"UserSettings"sv, &ExternalNetworkUserSettingsElt_::fUserSettings},
         {Document::kID, &ExternalNetworkUserSettingsElt_::fNetworkID},
     });
-    mapper.AddCommonType<Discovery::MeasurementSeries::Kind> ();
-    mapper.AddClass<Discovery::MeasurementSeries> ({
-        {"kind"sv, &Discovery::MeasurementSeries::fKind},
-        {"interfaces"sv, &Discovery::MeasurementSeries::fInterfaces},
-        {"networkAddresses"sv, &Discovery::MeasurementSeries::fNetworkAddresses},
-        {"gateways"sv, &Discovery::MeasurementSeries::fGateways},
-        {"gatewayHardwareAddresses"sv, &Discovery::MeasurementSeries::fGatewayHardwareAddresses},
-        {"target"sv, &Discovery::MeasurementSeries::fTarget},
-    });
-    mapper.AddCommonType<optional<unsigned int>> ();
-    mapper.AddCommonType<Sequence<optional<unsigned int>>> ();
-    mapper.AddCommonType<optional<double>> ();
-    mapper.AddCommonType<Sequence<optional<double>>> ();
-    mapper.AddClass<MeasurementDay> ({
-        {Document::kID, &MeasurementDay::fID},
-        {"observer"sv, &MeasurementDay::fObserver},
-        {"series"sv, &MeasurementDay::fSeries},
-        {"day"sv, &MeasurementDay::fDay},
-        {"intervalSeconds"sv, &MeasurementDay::fIntervalSeconds},
-        {"tried"sv, &MeasurementDay::fTried},
-        {"answered"sv, &MeasurementDay::fAnswered},
-        {"minMS"sv, &MeasurementDay::fMinMS},
-        {"averageMS"sv, &MeasurementDay::fAverageMS},
-        {"maxMS"sv, &MeasurementDay::fMaxMS},
-        {"p95MS"sv, &MeasurementDay::fP95MS},
-        {"jitterMS"sv, &MeasurementDay::fJitterMS},
-    });
+    mapper += Model::Measurements::kMapper;
 
     return mapper;
 }};
@@ -668,25 +661,33 @@ void Mgr::StoreMeasurements_ ()
     Time::Date today = DateTime::NowUTC ().GetDate ();
     for (const auto& [series, interval] : Discovery::MeasurementsMgr::sThe.TakeFinishedIntervals ()) {
         Time::Date     day = interval.fStart.GetDate ();
-        String         id  = MeasurementDay::MakeID (fInstance_.fID, series, day);
+        String         id  = MakeMeasurementDayID_ (fInstance_.fID, series, day);
         MeasurementDay d   = [&] () {
             if (optional<MeasurementDay> o = fCurrentMeasurementDays_.Lookup (id)) {
                 return *o;
             }
-            if (optional<MeasurementDay> o = fMeasurementDayTableConnection_.Get (id)) {
+            if (optional<MeasurementDay> o = fMeasurementDayTableConnection_.cget ().cref ().Get (id)) {
                 return *o; // a day begun before a restart
             }
             return MeasurementDay{.fID              = id,
                                   .fObserver        = fInstance_.fID,
-                                  .fSeries          = series,
+                                  .fSeries          = ToModel_ (series),
                                   .fDay             = day,
                                   .fIntervalSeconds = static_cast<unsigned int> (Discovery::MeasurementsMgr::kInterval.count ())};
         }();
-        d.Set (interval);
-        fMeasurementDayTableConnection_.AddOrUpdate (d);
+        SetInterval_ (&d, interval);
+        fMeasurementDayTableConnection_.rwget ().cref ().AddOrUpdate (d);
         fCurrentMeasurementDays_.Add (id, d);
     }
     fCurrentMeasurementDays_.RemoveAll ([&] (const KeyValuePair<String, MeasurementDay>& kv) { return kv.fValue.fDay < today; });
+}
+
+Sequence<MeasurementDay> Mgr::GetMeasurementDays (const Time::Date& day) const
+{
+    // the day as stored: a string, compared as such in SQL (SQLite) or JSON (the directory database)
+    namespace FE = Document::FilterElements;
+    Document::Filter onDay{Sequence<FE::Operation>{FE::Equals{.fLHS = FE::FieldName{"day"sv}, .fRHS = FE::Value{VariantValue{day}.As<String> ()}}}};
+    return fMeasurementDayTableConnection_.cget ().cref ().GetAll (onDay);
 }
 
 void Mgr::BackupDB2_ (const filesystem::path& backupFile)

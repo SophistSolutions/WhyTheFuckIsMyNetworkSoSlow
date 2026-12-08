@@ -69,6 +69,14 @@ namespace Stroika::Foundation::Common {
                  L"Address-Range-And-Interface"},
                 {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Network::IdentifiedBy::eInterface, L"Interface"},
             }}};
+
+    template <>
+    constexpr EnumNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind>
+        DefaultNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind>::k{
+            EnumNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind>::BasicArrayInitializer{{
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind::eGateway, L"Gateway"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Series::Kind::eInternet, L"Internet"},
+            }}};
 }
 
 #endif /*_WhyTheFuckIsMyNetworkSoSlow_BackendApp_WebServices_Model_inl_*/

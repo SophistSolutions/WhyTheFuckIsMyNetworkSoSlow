@@ -191,6 +191,7 @@ public:
     static const WebServiceMethodDescription kDevices_;
     static const WebServiceMethodDescription kNetworks_;
     static const WebServiceMethodDescription kNetworkInterfaces_;
+    static const WebServiceMethodDescription kMeasurements_;
     static const WebServiceMethodDescription kOperations_;
 
 private:
@@ -409,6 +410,19 @@ public:
                   }},
 
               Route{
+                  "api/v1/measurements(/?)"_RegEx,
+                  [this] (Message& m) {
+                      ActiveCallCounter_                          acc{*this};
+                      Mapping<String, DataExchange::VariantValue> args = PickoutParamValues (m.rwRequest ());
+                      optional<Time::Date>                        day;
+                      if (auto o = args.Lookup ("day"sv)) {
+                          day = ClientErrorException::TreatExceptionsAsClientError (
+                              [&] () { return Time::Date::Parse (o->As<String> (), locale::classic (), String{Time::Date::kISO8601Format}); });
+                      }
+                      WriteResponse (m.rwResponse (), kMeasurements_, Measurements::kMapper.FromObject (fWSAPI_->GetMeasurements (day)));
+                  }},
+
+              Route{
                   "api/v1/operations/ping"_RegEx,
                   [this] (Message& m) {
                       ActiveCallCounter_                          acc{*this};
@@ -553,6 +567,7 @@ public:
                            kDevices_,
                            kNetworkInterfaces_,
                            kNetworks_,
+                           kMeasurements_,
                            kOperations_,
                        },
                        DocsOptions{"Web Methods"sv});
@@ -629,8 +644,8 @@ const WebServiceMethodDescription WebServer::Rep_::kNetworks_{
     InternetMediaTypes::kJSON,
     {},
     Sequence<String>{
-        "curl http://localhost/api/v1/networks"sv, "curl http://localhost/api/v1/networks?recurse=true"sv,
-        "curl http://localhost/api/v1/networks/{ID}"sv, "curl http://localhost/api/v1/networks/{ID}/history"sv, "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/name\",\"value\":\"34churchst\"}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/notes\",\"value\":\"## Note1\\n##Note2\"}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/tags\",\"value\":[\"tag1\",\"tag2\"]}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"remove\",\"path\":\"/userOverrides/tags\"}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/aggregateNetworks\",\"value\":[\"449b7f39-0cba-6cf6-dc7d-1b1998566098\",\"27ea14ab-04c8-e8f5-ddff-a3bd24503497\"]}]' http://localhost/api/v1/networks/4b0103ed-5dfc-8639-0fb4-7dbcd62fb9fb",
+        "curl http://localhost/api/v1/networks"sv, "curl http://localhost/api/v1/networks?recurse=true"sv, "curl http://localhost/api/v1/networks/{ID}"sv,
+        "curl http://localhost/api/v1/networks/{ID}/history"sv, "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/name\",\"value\":\"34churchst\"}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/notes\",\"value\":\"## Note1\\n##Note2\"}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/tags\",\"value\":[\"tag1\",\"tag2\"]}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"remove\",\"path\":\"/userOverrides/tags\"}]' http://localhost/api/v1/networks/d4a16729-ba16-5c2f-6187-0925a2f7025d", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/aggregateNetworks\",\"value\":[\"449b7f39-0cba-6cf6-dc7d-1b1998566098\",\"27ea14ab-04c8-e8f5-ddff-a3bd24503497\"]}]' http://localhost/api/v1/networks/4b0103ed-5dfc-8639-0fb4-7dbcd62fb9fb",
         "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d "
         "'[{\"op\":\"remove\",\"path\":\"/userOverrides/aggregateNetworks\"}]' "
         "http://localhost/api/v1/networks/4b0103ed-5dfc-8639-0fb4-7dbcd62fb9fb",
@@ -659,6 +674,15 @@ const WebServiceMethodDescription WebServer::Rep_::kNetworkInterfaces_{
                      "curl http://localhost/api/v1/network-interfaces/{ID}/history"sv},
     Sequence<String>{"Fetch the list of known Network Interfaces."sv, "[recurse=true|false]?"sv,
                      "GET /network-interfaces/{ID}/history: as GET /devices/{ID}/history, for an interface: its when is its devices'"sv},
+};
+const WebServiceMethodDescription WebServer::Rep_::kMeasurements_{
+    "api/v1/measurements"sv,
+    Set<String>{IO::Network::HTTP::Methods::kGet},
+    InternetMediaTypes::kJSON,
+    {},
+    Sequence<String>{"curl http://localhost/api/v1/measurements"sv, "curl http://localhost/api/v1/measurements?day=2026-12-07"sv},
+    Sequence<String>{"Fetch one day's measurements (UTC): a document per series - what it measures (its kind, the network as seen, its target), and its 5-minute intervals' values by column, the Nth the interval starting N intervals after midnight UTC; null where none was measured. Round-trip times are in milliseconds."sv,
+                     "[day=YYYY-MM-DD]? - today (UTC) if omitted"sv},
 };
 const WebServiceMethodDescription WebServer::Rep_::kOperations_{
     "api/v1/operations"sv,

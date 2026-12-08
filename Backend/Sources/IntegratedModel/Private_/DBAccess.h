@@ -141,32 +141,9 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
     using NetworkInterfaceSnapshot = Snapshot<NetworkInterface>;
 
     /**
-     *  One day of one measurement series (Documentation/Design.md, "Measurements: the first slice" - MongoDB's "bucket
-     *  pattern"): its intervals' values by column, the Nth of each the interval starting N intervals after midnight UTC, and
-     *  missing where none was measured (the min, average... also where no probe was answered). Its ID is a hash of its
-     *  series, observer included, then the day: so the same series makes the same ID on every peer, and IDs sort by time.
+     *  One day of one measurement series, stored as the API returns it
      */
-    struct MeasurementDay {
-        String                           fID;
-        GUID                             fObserver; ///< the WTF instance that measured it
-        Discovery::MeasurementSeries     fSeries;
-        Time::Date                       fDay{Time::Date::kMin}; ///< UTC
-        unsigned int                     fIntervalSeconds{};
-        Sequence<optional<unsigned int>> fTried;
-        Sequence<optional<unsigned int>> fAnswered;
-        Sequence<optional<double>>       fMinMS;
-        Sequence<optional<double>>       fAverageMS;
-        Sequence<optional<double>>       fMaxMS;
-        Sequence<optional<double>>       fP95MS;
-        Sequence<optional<double>>       fJitterMS;
-
-        static String MakeID (const GUID& observer, const Discovery::MeasurementSeries& series, const Time::Date& day);
-
-        /**
-         *  \req interval.fStart is on this day
-         */
-        nonvirtual void Set (const Discovery::MeasurementInterval& interval);
-    };
+    using MeasurementDay = WebServices::Model::Measurements::Day;
 
     /**
      *  The objects these snapshots hold, without their observer and run - as the rollups read them
@@ -310,6 +287,13 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
 
     public:
         /**
+         *  The day documents of every measurement series measured on this day (UTC), as stored - this day's in progress, up to
+         *  the last store (every 30 seconds)
+         */
+        nonvirtual Sequence<MeasurementDay> GetMeasurementDays (const Time::Date& day) const;
+
+    public:
+        /**
          *  Throw if dbload/setup not yet completed.
          */
         virtual void CheckDatabaseLoadCompleted () = 0;
@@ -442,14 +426,14 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         InstanceRecord_                                                                fInstance_; // set in the constructor, then constant
         const GUID                                                                     fRunID_{GUID::GenerateNew ()};
         Document::ObjectCollection::Ptr<DeviceSnapshot>  fDeviceSnapshotTableConnection_; // only accessed from a background database thread
-        Document::ObjectCollection::Ptr<NetworkSnapshot> fNetworkSnapshotTableConnection_;                   // ''
-        Document::ObjectCollection::Ptr<NetworkInterfaceSnapshot> fNetworkInterfaceSnapshotTableConnection_; // ''
-        Synchronized<Mapping<GUID, DeviceSnapshot>>               fDBDeviceSnapshots_;           // mirror database contents in RAM
-        Synchronized<Mapping<GUID, NetworkSnapshot>>              fDBNetworkSnapshots_;          // ''
-        Synchronized<Mapping<GUID, NetworkInterfaceSnapshot>>     fDBNetworkInterfaceSnapshots_; // ''
-        Synchronized<CurrentSnapshots_>                           fCurrentSnapshots_;
-        Document::ObjectCollection::Ptr<MeasurementDay> fMeasurementDayTableConnection_; // only accessed from the background database thread
-        Mapping<String, MeasurementDay> fCurrentMeasurementDays_;                        // '' - today's, as stored
+        Document::ObjectCollection::Ptr<NetworkSnapshot> fNetworkSnapshotTableConnection_;                       // ''
+        Document::ObjectCollection::Ptr<NetworkInterfaceSnapshot>     fNetworkInterfaceSnapshotTableConnection_; // ''
+        Synchronized<Mapping<GUID, DeviceSnapshot>>                   fDBDeviceSnapshots_;           // mirror database contents in RAM
+        Synchronized<Mapping<GUID, NetworkSnapshot>>                  fDBNetworkSnapshots_;          // ''
+        Synchronized<Mapping<GUID, NetworkInterfaceSnapshot>>         fDBNetworkInterfaceSnapshots_; // ''
+        Synchronized<CurrentSnapshots_>                               fCurrentSnapshots_;
+        Synchronized<Document::ObjectCollection::Ptr<MeasurementDay>> fMeasurementDayTableConnection_;
+        Mapping<String, MeasurementDay> fCurrentMeasurementDays_; // only accessed from the background database thread - today's, as stored
 
     protected:
         void _StartBackgroundThread ();

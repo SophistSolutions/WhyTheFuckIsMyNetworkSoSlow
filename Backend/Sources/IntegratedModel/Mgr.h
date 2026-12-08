@@ -31,7 +31,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel {
     using WebServices::Model::NetworkCollection;
     using WebServices::Model::NetworkInterface;
     using WebServices::Model::NetworkInterfaceCollection;
-    namespace History = WebServices::Model::History;
+    namespace History      = WebServices::Model::History;
+    namespace Measurements = WebServices::Model::Measurements;
 
     /**
      *  Wrapper on the discovered devices and networks, as well as persistence. It adds its own IDs, separate
@@ -147,6 +148,13 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel {
          *  As GetDeviceHistory, for a network interface
          */
         nonvirtual optional<Sequence<History::NetworkInterfaceRow>> GetNetworkInterfaceHistory (const Common::GUID& id) const;
+
+    public:
+        /**
+         *  The day documents of every measurement series measured on this day (UTC) - today's up to the last store, every
+         *  30 seconds
+         */
+        nonvirtual Sequence<Measurements::Day> GetMeasurementDays (const Stroika::Foundation::Time::Date& day) const;
 
     public:
         nonvirtual uintmax_t GetDBFileSize () const;

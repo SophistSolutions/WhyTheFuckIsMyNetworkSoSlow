@@ -695,6 +695,53 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
         extern const DataExchange::ObjectVariantMapper kMapper;
     }
 
+    namespace Measurements {
+        /**
+         *  What a measurement series measures (Documentation/Design.md, "Measurements: the first slice"), labeled by what was
+         *  seen, as a snapshot is: rollup will decide which device or network it belongs to
+         */
+        struct Series {
+            enum class Kind {
+                eGateway,  ///< round-trip time to a network's gateway
+                eInternet, ///< round-trip time to a public host, through the network holding the default route
+
+                Stroika_Define_Enum_Bounds (eGateway, eInternet)
+            };
+            Kind                 fKind{};
+            Set<String>          fInterfaces;               ///< the network's interfaces, by the IDs the OS gives them
+            Set<CIDR>            fNetworkAddresses;         ///< the network as seen: its address ranges,
+            Set<InternetAddress> fGateways;                 ///< its gateways,
+            Set<String>          fGatewayHardwareAddresses; ///< and their hardware addresses
+            InternetAddress      fTarget;
+        };
+
+        /**
+         *  One day of one measurement series (MongoDB's "bucket pattern"): its intervals' values by column, the Nth of each the
+         *  interval starting N intervals after midnight UTC, and missing where none was measured (the min, average... also
+         *  where no probe was answered). Round-trip times are in milliseconds. Its ID is a hash of its series, observer
+         *  included, then the day: so the same series makes the same ID on every peer, and IDs sort by time.
+         */
+        struct Day {
+            String                           fID;
+            GUID                             fObserver; ///< the WTF instance that measured it
+            Series                           fSeries;
+            Time::Date                       fDay{Time::Date::kMin}; ///< UTC
+            unsigned int                     fIntervalSeconds{};
+            Sequence<optional<unsigned int>> fTried;
+            Sequence<optional<unsigned int>> fAnswered;
+            Sequence<optional<double>>       fMinMS;
+            Sequence<optional<double>>       fAverageMS;
+            Sequence<optional<double>>       fMaxMS;
+            Sequence<optional<double>>       fP95MS;
+            Sequence<optional<double>>       fJitterMS; ///< the average change between successive round-trip times
+        };
+
+        /**
+         *  Maps Day and Sequence<Day> - as the API returns them, and the database stores them
+         */
+        extern const DataExchange::ObjectVariantMapper kMapper;
+    }
+
     /**
      */
     struct DeviceSortParameters {

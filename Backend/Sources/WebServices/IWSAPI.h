@@ -61,7 +61,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices {
          */
         virtual Sequence<String> GetDevices (const optional<Set<GUID>>& ids = nullopt, const optional<DeviceSortParameters>& sort = {}) const = 0;
         virtual Sequence<Device> GetDevices_Recurse (const optional<Set<GUID>>& ids = nullopt, const optional<DeviceSortParameters>& sort = {}) const = 0;
-        virtual tuple<Device, Duration> GetDevice (const String& id) const                                               = 0;
+        virtual tuple<Device, Duration>      GetDevice (const String& id) const                                          = 0;
         virtual Sequence<History::DeviceRow> GetDeviceHistory (const String& id) const                                   = 0;
         virtual void PatchDevice (const String& id, const DataExchange::JSON::Patch::OperationItemsType& patchDoc) const = 0;
 
@@ -71,9 +71,9 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices {
          * 
          *      GetNetwork(id) API second value in tuple is TTL
          */
-        virtual Sequence<String>         GetNetworks (const optional<Set<GUID>>& ids = nullopt) const                     = 0;
-        virtual Sequence<Network>        GetNetworks_Recurse (const optional<Set<GUID>>& ids = nullopt) const             = 0;
-        virtual tuple<Network, Duration> GetNetwork (const String& id) const                                              = 0;
+        virtual Sequence<String>              GetNetworks (const optional<Set<GUID>>& ids = nullopt) const                = 0;
+        virtual Sequence<Network>             GetNetworks_Recurse (const optional<Set<GUID>>& ids = nullopt) const        = 0;
+        virtual tuple<Network, Duration>      GetNetwork (const String& id) const                                         = 0;
         virtual Sequence<History::NetworkRow> GetNetworkHistory (const String& id) const                                  = 0;
         virtual void PatchNetwork (const String& id, const DataExchange::JSON::Patch::OperationItemsType& patchDoc) const = 0;
 
@@ -83,10 +83,17 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices {
          * 
          *      GetNetworkInterface(id) API second value in tuple is TTL
          */
-        virtual Collection<String>                GetNetworkInterfaces () const                = 0;
-        virtual Collection<NetworkInterface>      GetNetworkInterfaces_Recurse () const        = 0;
-        virtual tuple<NetworkInterface, Duration> GetNetworkInterface (const String& id) const = 0;
+        virtual Collection<String>                     GetNetworkInterfaces () const                       = 0;
+        virtual Collection<NetworkInterface>           GetNetworkInterfaces_Recurse () const               = 0;
+        virtual tuple<NetworkInterface, Duration>      GetNetworkInterface (const String& id) const        = 0;
         virtual Sequence<History::NetworkInterfaceRow> GetNetworkInterfaceHistory (const String& id) const = 0;
+
+    public:
+        /**
+         *  The day documents of every measurement series measured on day (UTC; today if omitted) - today's up to the last
+         *  store, every 30 seconds
+         */
+        virtual Sequence<Measurements::Day> GetMeasurements (const optional<Time::Date>& day) const = 0;
 
     public:
         /**
