@@ -7,6 +7,7 @@ import {
 } from '../models/device/SearchSpecification';
 import { IAbout } from '../models/IAbout';
 import { IInstanceSettings, ISettings } from '../models/ISettings';
+import { IMeasurementDay } from '../models/IMeasurements';
 import { INetwork, INetworkHistoryRow } from '../models/network/INetwork';
 import {
   INetworkInterface,
@@ -239,6 +240,27 @@ export async function rescanDevice(deviceID: string): Promise<void> {
       kFetchOptions_
     );
     throwIfError_(response);
+  } catch (e) {
+    Logger.error(e);
+    throw e;
+  }
+}
+
+// the measurement day documents of day (UTC, YYYY-MM-DD) - one per series and interval length
+export async function fetchMeasurements(
+  day: string
+): Promise<IMeasurementDay[]> {
+  try {
+    const response: Response = await fetch(
+      `${gRuntimeConfiguration.API_ROOT}/api/v1/measurements?day=${day}`,
+      kFetchOptions_
+    );
+    throwIfError_(response);
+    const data = (await response.json()) as IMeasurementDay[];
+    if (!Array.isArray(data)) {
+      throw new Error('Server Data Format Error');
+    }
+    return data;
   } catch (e) {
     Logger.error(e);
     throw e;

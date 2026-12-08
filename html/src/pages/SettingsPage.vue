@@ -14,6 +14,11 @@ import {
   putSettings,
 } from 'src/proxy/API';
 import { PluralizeNoun } from 'src/utils/Linguistics';
+import {
+  kDefaultPublicHosts,
+  kDefaultPublicHostsIPv6,
+  kPublicHostOperators,
+} from 'src/utils/PublicHosts';
 
 const $q = useQuasar();
 
@@ -69,19 +74,6 @@ const kReadFromOS_: IMeasurementKind_[] = [
     explanation:
       "This host's bytes in and out, errors and drops, and TCP retransmits. Windows and Linux, for now.",
   },
-];
-
-// as the backend's defaults (Model.h)
-const kDefaultPublicHosts_ = ['1.1.1.1', '8.8.8.8', '9.9.9.9'];
-const kPublicHostOperators_: Record<string, string> = {
-  '1.1.1.1': 'Cloudflare',
-  '8.8.8.8': 'Google',
-  '9.9.9.9': 'Quad9',
-};
-const kDefaultPublicHostsIPv6_ = [
-  '2606:4700:4700::1111',
-  '2001:4860:4860::8888',
-  '2620:fe::fe',
 ];
 
 // the divisors of an hour, so intervals start on UTC boundaries
@@ -194,12 +186,12 @@ function removePublicHost(h: string) {
 const publicHostsAreTheDefaults = computed(
   () =>
     m.value !== undefined &&
-    m.value.publicHosts.length === kDefaultPublicHosts_.length &&
-    m.value.publicHosts.every((h, i) => h === kDefaultPublicHosts_[i])
+    m.value.publicHosts.length === kDefaultPublicHosts.length &&
+    m.value.publicHosts.every((h, i) => h === kDefaultPublicHosts[i])
 );
 function restoreDefaultPublicHosts() {
   if (m.value !== undefined) {
-    m.value.publicHosts = [...kDefaultPublicHosts_];
+    m.value.publicHosts = [...kDefaultPublicHosts];
   }
 }
 
@@ -417,7 +409,7 @@ const display = reactive({
                   <q-item-label class="mono">{{ h }}</q-item-label>
                 </q-item-section>
                 <q-item-section side>
-                  {{ kPublicHostOperators_[h] }}
+                  {{ kPublicHostOperators[h] }}
                 </q-item-section>
                 <q-item-section side>
                   <q-btn
@@ -471,9 +463,7 @@ const display = reactive({
               <q-badge outline color="deep-orange-9" label="Planned" /> Host
               names, and on a network with IPv6 the default hosts' IPv6
               addresses too -
-              <span class="mono">{{
-                kDefaultPublicHostsIPv6_.join(', ')
-              }}</span>
+              <span class="mono">{{ kDefaultPublicHostsIPv6.join(', ') }}</span>
               - as IPv6 often takes another path.
             </div>
             <div class="note">

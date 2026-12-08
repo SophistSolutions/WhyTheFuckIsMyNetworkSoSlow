@@ -43,8 +43,8 @@ version only when one is needed, a compiler bug say (LGP, 2026-10-23). On Window
     Discovery's measurements as day documents.
   - `WebServices/` - `Model.h` (the data model), `IWSAPI`/`WSImpl` (the API), `WebServer` (routes: `/api/v1/...`,
     `/config.json`, and the html files).
-- `html/` - the web UI: Vue 3, Quasar (app-vite), pinia, TypeScript. `src/proxy/API.ts` calls the API; `src/models/`
-  mirrors `Model.h`.
+- `html/` - the web UI: Vue 3, Quasar (app-vite), pinia, TypeScript; charts with ECharts (`src/components/EChart.vue`,
+  which imports only the parts used). `src/proxy/API.ts` calls the API; `src/models/` mirrors `Model.h`.
 - `Installers/` - .deb and .rpm (each with a systemd unit), and the WiX .msi. `Installers/Docker/` makes a Docker image
   for Linux from the Release .deb; CI publishes it (`:dev` from `v1-Dev`, `:<VERSION>` from `v1-Release`).
 - `ThirdPartyComponents/` - Stroika (git submodule, at `StroikaRoot`) and `EthernetMACAddressOUIPrefixes` (nmap's

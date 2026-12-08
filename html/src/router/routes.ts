@@ -28,6 +28,24 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/measurements',
+    name: 'Measurements',
+    component: () => import('layouts/MainLayout.vue'),
+    children: [
+      {
+        path: '/measurements',
+        component: () => import('pages/MeasurementsPage.vue'),
+      },
+    ],
+    meta: {
+      breadcrumbs: [
+        { text: 'Home', href: '/#/' },
+        { text: 'Measurements', disabled: true },
+      ],
+      showInDotDotDotMenu: true,
+    },
+  },
+  {
     path: '/settings',
     name: 'Settings',
     component: () => import('layouts/MainLayout.vue'),

@@ -946,7 +946,7 @@ const ObjectVariantMapper Settings::kMapper = [] () {
     ObjectVariantMapper mapper;
     mapper.AddCommonType<InternetAddress> ();
     // read by replacing what the field holds - its default - where AddCommonType's container mapper would add to it, and
-    // so Requires it empty (Stroika v3.0d25)
+    // so Requires it empty (Stroika v3.0d25): https://github.com/SophistSolutions/Stroika/issues/1333
     mapper.Add<Sequence<InternetAddress>> (
         [] (const ObjectVariantMapper& m, const Sequence<InternetAddress>* obj) -> VariantValue {
             return VariantValue{obj->Map<Sequence<VariantValue>> ([&] (const InternetAddress& a) { return m.FromObject (a); })};

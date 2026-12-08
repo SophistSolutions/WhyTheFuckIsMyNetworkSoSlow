@@ -236,7 +236,7 @@ Two kinds of data, handled differently:
 | IDs are anchors | Automatic anchors, in their own tables, apart from user settings: a device anchor holds the first device's MAC set, a network or interface anchor the identity it was first seen with. Each starts an empty rollup, listed once something rolls into it. No aliases: two anchors' groups never become one |
 | User overrides | User settings - names, notes, tags, merges. A network merge names the merged networks' IDs (`aggregateNetworks`; each then names the network it was merged into), gateway MACs, or the IDs of the interfaces it is seen through (`aggregateNetworkInterfaces`). No splits |
 | Aging | None: every snapshot, and every anchor, is kept |
-| Measurements | "Measurements: the first slice", commits 2 to 4: every 5 minutes, a burst of 20 probes to each network's IPv4 gateways, and to the public hosts through the network holding the default route (found by a probe with a TTL of 1), stored as day documents (`MeasurementDays`), and returned as stored by `GET /api/v1/measurements?day=`; the kinds, hosts and schedule are settings (`Settings`, the Settings page). No IPv6: Stroika 3.0d25's Ping is IPv4 only (3.0d26's does IPv6). Interface link speeds and "seen" ranges too; no DNS data |
+| Measurements | "Measurements: the first slice", commits 2 to 5: every 5 minutes, a burst of 20 probes to each network's IPv4 gateways, and to the public hosts through the network holding the default route (found by a probe with a TTL of 1), stored as day documents (`MeasurementDays`), returned as stored by `GET /api/v1/measurements?day=`, and charted on the Measurements page; the kinds, hosts and schedule are settings (`Settings`, the Settings page). No IPv6: Stroika 3.0d25's Ping is IPv4 only (3.0d26's does IPv6). Interface link speeds and "seen" ranges too; no DNS data |
 | Peers | None. Discovery searches for and listens to SSDP; WTF does not advertise itself |
 
 ## Migration
@@ -416,10 +416,12 @@ port, which a reverse proxy or a container also names), stays in AppSettings.jso
 2. The day documents, and the gateway and public-host probes; no API yet - checked with `sqlite3`.
 3. The day documents through the API, as stored (`GET /api/v1/measurements?day=`), so they can be looked at.
 4. Settings: the API and a Settings page, for what is built; the rest shown, marked Planned.
-5. The ISP hop, Wi-Fi and traffic.
-6. The API: a device's and a network's measurements (5-minute rows, and the hour in memory); one chart on their
+5. A Measurements page: a day's round-trip times and loss, charted from `GET /api/v1/measurements?day=` - so what the
+   settings change can be seen.
+6. The ISP hop, Wi-Fi and traffic.
+7. The API: a device's and a network's measurements (5-minute rows, and the hour in memory); one chart on their
    detail pages.
-7. Watched devices, and more detail on request.
+8. Watched devices, and more detail on request.
 
 ## Open questions
 

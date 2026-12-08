@@ -37,6 +37,12 @@ const linksList = [
     link: "/#/networks",
   },
   {
+    title: "Measurements",
+    caption: "Round-trip times and loss",
+    icon: "show_chart",
+    link: "/#/measurements",
+  },
+  {
     title: "Settings",
     caption: "What WTF measures, and how",
     icon: "settings",
