@@ -177,7 +177,6 @@ function webServerMsg_(info: IWebServerStats, showShort: boolean): string {
       <q-card class="pageCard col-11">
         <q-card-section class="text-h6">
           <span>Vision</span>
-          <span style="font-style: italic; font-weight: normal">(much not yet implemented)</span>
         </q-card-section>
         <q-card-section style="margin-left: 2em">
           Why The Fuck is My Network So Slow monitors your local network, and tracks over
