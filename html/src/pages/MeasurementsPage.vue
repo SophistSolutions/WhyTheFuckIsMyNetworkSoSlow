@@ -61,7 +61,7 @@ interface IPoint_ {
 
 // One series: the intervals of its day documents in the day shown, in time order
 interface ISeries_ {
-  key: string; // its hash
+  id: string; // for the charts and tables
   kind: MeasurementKind;
   name: string;
   detail: string;
@@ -70,14 +70,33 @@ interface ISeries_ {
   points: IPoint_[];
 }
 
+// The page's tabs - one per section, and All for every section at once
+type Tab_ = 'roundTrip' | 'wifi' | 'traffic' | 'bySeries' | 'all';
+const kTabs_: { name: Tab_; label: string }[] = [
+  { name: 'roundTrip', label: 'Round-trip time and loss' },
+  { name: 'wifi', label: 'Wi-Fi' },
+  { name: 'traffic', label: 'Traffic' },
+  { name: 'bySeries', label: 'By series' },
+  { name: 'all', label: 'All' },
+];
+
 const day = ref(DateTime.local().startOf('day'));
-// The statistic last charted - kept in this browser (the day shown starts at today)
+// The tab and the statistic last shown - kept in this browser (the day shown starts at today)
 const pageUserOptions = useViewOptions('Measurements-Page-User-Options', {
+  Tab: 'roundTrip' as Tab_,
   Statistic: 'average' as Statistic_,
 });
 // one stored that is no longer a choice ('averageMS', before WTF 1.0d22) is the default
+if (!kTabs_.some((t) => t.name === pageUserOptions.value.Tab)) {
+  pageUserOptions.value.Tab = 'roundTrip';
+}
 if (!kStatistics_.some((s) => s.value === pageUserOptions.value.Statistic)) {
   pageUserOptions.value.Statistic = 'average';
+}
+function shows_(tab: Tab_): boolean {
+  return (
+    pageUserOptions.value.Tab === tab || pageUserOptions.value.Tab === 'all'
+  );
 }
 const statistic = computed(() => pageUserOptions.value.Statistic);
 const documents = ref<IMeasurementDay[]>([]);
@@ -199,15 +218,31 @@ function valueAt_(column: (number | null)[] | undefined, i: number) {
   return column?.[i] ?? undefined;
 }
 
+// What is drawn as one line: what a stored series is, but a probed one by its network's addresses and gateways, not
+// the interfaces it was seen through - so an interface joining that network (Wi-Fi beside Ethernet) does not start a new
+// line, as it starts a new stored series
+function chartKey_(d: IMeasurementDay): string {
+  const s = d.series;
+  const set = (values?: string[]) => [...(values ?? [])].sort().join(',');
+  return [
+    s.kind,
+    s.target ?? '',
+    s.targetHardwareAddress ?? '',
+    s.ssid ?? '',
+    set(s.networkAddresses),
+    set(s.gateways),
+    kProbedKinds_.includes(s.kind) ? '' : set(s.interfaces),
+  ].join('|');
+}
+
 const allSeries = computed((): ISeries_[] => {
   const start = day.value.toMillis();
   const end = dayEnd.value.toMillis();
   const byKey = new Map<string, ISeries_>();
   for (const d of documents.value) {
-    // the ID is the series' hash, then the day, then the interval's length: the hash names the series
-    const key = d.id.split('-')[0];
+    const key = chartKey_(d);
     const s: ISeries_ = byKey.get(key) ?? {
-      key,
+      id: `s${byKey.size}`,
       kind: d.series.kind,
       ...seriesLabel_(d),
       onGatewayNetwork: (d.series.gateways ?? []).length > 0,
@@ -234,11 +269,16 @@ const allSeries = computed((): ISeries_[] => {
     });
   }
   const result = [...byKey.values()];
-  result.forEach((s) => s.points.sort((a, b) => a.t - b.t));
+  for (const s of result) {
+    // in time order - and of two stored series drawn as one with an interval at the same time (the interfaces changed in
+    // it), the one tried more
+    s.points.sort((a, b) => a.t - b.t || b.tried - a.tried);
+    s.points = s.points.filter((p, i, all) => i === 0 || all[i - 1].t !== p.t);
+  }
   return result;
 });
-const seriesByKey = computed(
-  () => new Map(allSeries.value.map((s) => [s.key, s]))
+const seriesById = computed(
+  () => new Map(allSeries.value.map((s) => [s.id, s]))
 );
 
 // the series of kinds, in kinds' order, then by name
@@ -272,6 +312,29 @@ const readFromOS = computed(() =>
 const hasTroubleSeries = computed(() =>
   allSeries.value.some((s) => kTroubleKinds_.includes(s.kind))
 );
+
+// why the tab shown has nothing, on a day with measurements (one with none says so for every tab)
+const emptyTabMessage = computed((): string | undefined => {
+  if (loading.value || allSeries.value.length === 0) {
+    return undefined;
+  }
+  switch (pageUserOptions.value.Tab) {
+    case 'roundTrip':
+      return probed.value.length > 0
+        ? undefined
+        : 'Nothing probed on this day. On Linux and macOS, probing needs WTF running as root; what is probed is in Settings.';
+    case 'wifi':
+      return wifiSignal.value.length > 0
+        ? undefined
+        : "No Wi-Fi read on this day: WTF reads a connected Wi-Fi interface's signal quality and link rates - on Windows only, for now.";
+    case 'traffic':
+      return traffic.value.length > 0 || hasTroubleSeries.value
+        ? undefined
+        : 'No traffic read on this day: WTF reads it on Windows and Linux, unless Traffic is off in Settings.';
+    default:
+      return undefined;
+  }
+});
 
 function color_(i: number): string {
   return kSeriesColors_[i] ?? kOtherColor_;
@@ -388,8 +451,8 @@ function tooltip_(params: unknown): string {
     `<b>${DateTime.fromMillis(t).toLocaleString(DateTime.TIME_SIMPLE)}</b>`,
   ];
   for (const param of list) {
-    // a series' ID is its key: the loss chart's are suffixed
-    const s = seriesByKey.value.get(param.seriesId.split(':')[0]);
+    // a chart series' ID is its series' - the loss chart's suffixed
+    const s = seriesById.value.get(param.seriesId.split('-')[0]);
     const p = s?.points.find((x) => x.t === param.value[0]);
     if (s !== undefined && p !== undefined) {
       lines.push(`${param.marker}${escapeHTML_(s.name)}: ${describe_(s, p)}`);
@@ -419,7 +482,7 @@ function showSymbol_(s: ISeries_): boolean {
 // a line per series, of its average (or as given), in its charted unit
 function lines_(list: ISeries_[], value?: (p: IPoint_) => number | undefined) {
   return list.map((s, i) => ({
-    id: s.key,
+    id: s.id,
     name: s.name,
     type: 'line',
     showSymbol: showSymbol_(s),
@@ -455,7 +518,7 @@ const lossOption = computed(() => ({
     { type: 'slider', filterMode: 'none', bottom: 8 },
   ],
   series: probed.value.map((s, i) => ({
-    id: `${s.key}:loss`,
+    id: `${s.id}-loss`,
     name: s.name,
     type: 'line',
     step: 'start',
@@ -484,7 +547,7 @@ const wifiRatesOption = computed(() => {
     series: wifiRates.value.map((s) => {
       const c = color_(names.indexOf(s.name));
       return {
-        id: s.key,
+        id: s.id,
         name: s.name,
         type: 'line',
         showSymbol: showSymbol_(s),
@@ -518,7 +581,7 @@ const trafficOption = computed(() => {
       const c = color_(names.indexOf(s.name));
       const sign = s.kind === 'Bytes-Sent' ? -1 : 1;
       return {
-        id: s.key,
+        id: s.id,
         name: s.name,
         type: 'line',
         showSymbol: showSymbol_(s),
@@ -570,7 +633,7 @@ const probedSummaries = computed(() =>
     const answered = s.points.reduce((sum, p) => sum + p.answered, 0);
     const f = (v: number | undefined) => format_(s.kind, v);
     return {
-      key: s.key,
+      id: s.id,
       name: s.name,
       detail: s.detail,
       intervals: s.points.length,
@@ -594,7 +657,7 @@ const readSummaries = computed(() =>
       const averages = defined_(s.points.map((p) => p.average));
       const f = (v: number | undefined) => format_(s.kind, v);
       return {
-        key: s.key,
+        id: s.id,
         name: s.name,
         detail: s.detail,
         what: kKindNames_[s.kind],
@@ -644,6 +707,23 @@ const readSummaries = computed(() =>
         />
         <q-spinner v-if="loading" size="1.4em" />
       </div>
+      <q-tabs
+        v-model="pageUserOptions.Tab"
+        dense
+        no-caps
+        align="left"
+        active-color="primary"
+        indicator-color="primary"
+        class="pageTabs text-grey-8"
+      >
+        <q-tab
+          v-for="t in kTabs_"
+          :key="t.name"
+          :name="t.name"
+          :label="t.label"
+        />
+      </q-tabs>
+      <q-separator class="pageTabs tabsSeparator" />
 
       <q-banner v-if="loadError" rounded class="errorBanner">
         <template v-slot:avatar>
@@ -661,8 +741,13 @@ const readSummaries = computed(() =>
           Settings); on Linux and macOS, probing needs WTF running as root.
         </q-card-section>
       </q-card>
+      <q-card v-if="emptyTabMessage" class="pageCard chartCard">
+        <q-card-section class="emptyState">{{
+          emptyTabMessage
+        }}</q-card-section>
+      </q-card>
 
-      <template v-if="probed.length > 0">
+      <template v-if="shows_('roundTrip') && probed.length > 0">
         <q-card class="pageCard chartCard">
           <q-card-section class="row items-center q-pb-none">
             <div class="text-h6">Round-trip time</div>
@@ -700,7 +785,7 @@ const readSummaries = computed(() =>
             The share of each burst's probes not answered. The ISP's router
             answers such probes last, so its loss alone, not seen at the public
             hosts, is not real loss. Zoom with the wheel, or the slider below;
-            every chart follows.
+            the other charts shown follow.
           </q-card-section>
           <q-card-section class="q-pt-none">
             <div class="lossChart">
@@ -710,7 +795,10 @@ const readSummaries = computed(() =>
         </q-card>
       </template>
 
-      <q-card v-if="wifiSignal.length > 0" class="pageCard chartCard">
+      <q-card
+        v-if="shows_('wifi') && wifiSignal.length > 0"
+        class="pageCard chartCard"
+      >
         <q-card-section class="q-pb-none">
           <div class="text-h6">Wi-Fi</div>
         </q-card-section>
@@ -735,7 +823,7 @@ const readSummaries = computed(() =>
       </q-card>
 
       <q-card
-        v-if="traffic.length > 0 || hasTroubleSeries"
+        v-if="shows_('traffic') && (traffic.length > 0 || hasTroubleSeries)"
         class="pageCard chartCard"
       >
         <q-card-section class="q-pb-none">
@@ -766,7 +854,10 @@ const readSummaries = computed(() =>
         </q-card-section>
       </q-card>
 
-      <q-card v-if="allSeries.length > 0" class="pageCard chartCard">
+      <q-card
+        v-if="shows_('bySeries') && allSeries.length > 0"
+        class="pageCard chartCard"
+      >
         <q-card-section class="q-pb-none">
           <div class="text-h6">The day, by series</div>
         </q-card-section>
@@ -784,7 +875,7 @@ const readSummaries = computed(() =>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="s in probedSummaries" :key="s.key">
+              <tr v-for="s in probedSummaries" :key="s.id">
                 <td class="text-left">
                   <div>{{ s.name }}</div>
                   <div class="caption">{{ s.detail }}</div>
@@ -821,7 +912,7 @@ const readSummaries = computed(() =>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="s in readSummaries" :key="s.key">
+              <tr v-for="s in readSummaries" :key="s.id">
                 <td class="text-left">
                   <div>{{ s.name }}</div>
                   <div class="caption">{{ s.detail }}</div>
@@ -851,10 +942,15 @@ const readSummaries = computed(() =>
 }
 
 .titleRow,
+.pageTabs,
 .errorBanner,
 .chartCard {
   width: 100%;
   max-width: 1400px;
+}
+
+.tabsSeparator {
+  margin-bottom: 1.2em;
 }
 
 .titleRow {

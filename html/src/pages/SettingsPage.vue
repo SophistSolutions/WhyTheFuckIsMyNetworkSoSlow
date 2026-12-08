@@ -14,6 +14,7 @@ import {
   putSettings,
 } from 'src/proxy/API';
 import { PluralizeNoun } from 'src/utils/Linguistics';
+import { useViewOptions } from 'src/utils/ViewOptions';
 import {
   kDefaultPublicHosts,
   kDefaultPublicHostsIPv6,
@@ -315,6 +316,35 @@ const measurementsSizeSummary = computed(() => {
 });
 
 const sharing = reactive({ findOnLAN: true });
+// The page's tabs - one per card, and All for every card at once
+type Tab_ =
+  | 'measurements'
+  | 'aging'
+  | 'sharing'
+  | 'instance'
+  | 'display'
+  | 'all';
+const kTabs_: { name: Tab_; label: string }[] = [
+  { name: 'measurements', label: 'Measurements' },
+  { name: 'aging', label: 'Aging' },
+  { name: 'sharing', label: 'Sharing' },
+  { name: 'instance', label: 'This instance' },
+  { name: 'display', label: 'Display' },
+  { name: 'all', label: 'All' },
+];
+// The tab last shown - kept in this browser
+const pageUserOptions = useViewOptions('Settings-Page-User-Options', {
+  Tab: 'measurements' as Tab_,
+});
+if (!kTabs_.some((t) => t.name === pageUserOptions.value.Tab)) {
+  pageUserOptions.value.Tab = 'measurements';
+}
+function shows_(tab: Tab_): boolean {
+  return (
+    pageUserOptions.value.Tab === tab || pageUserOptions.value.Tab === 'all'
+  );
+}
+
 // What each page remembers of how it was last viewed (useViewOptions)
 const kRememberedViews_: { page: string; what: string }[] = [
   {
@@ -327,7 +357,8 @@ const kRememberedViews_: { page: string; what: string }[] = [
   },
   { page: 'Networks', what: 'Columns, sort and search' },
   { page: 'Device', what: 'Its Show checkboxes, for every device' },
-  { page: 'Measurements', what: 'The statistic charted' },
+  { page: 'Measurements', what: 'The tab shown, and the statistic charted' },
+  { page: 'Settings', what: 'The tab shown' },
 ];
 </script>
 
@@ -335,6 +366,23 @@ const kRememberedViews_: { page: string; what: string }[] = [
   <q-page class="q-pa-md">
     <div class="settingsColumn">
       <div class="pageTitle text-h5">Settings</div>
+      <q-tabs
+        v-model="pageUserOptions.Tab"
+        dense
+        no-caps
+        align="left"
+        active-color="primary"
+        indicator-color="primary"
+        class="pageTabs text-grey-8"
+      >
+        <q-tab
+          v-for="t in kTabs_"
+          :key="t.name"
+          :name="t.name"
+          :label="t.label"
+        />
+      </q-tabs>
+      <q-separator class="pageTabs tabsSeparator" />
 
       <q-banner v-if="loadError" rounded class="errorBanner">
         <template v-slot:avatar>
@@ -348,7 +396,7 @@ const kRememberedViews_: { page: string; what: string }[] = [
 
       <template v-if="m">
         <!--Measurements-->
-        <q-card class="pageCard settingsCard">
+        <q-card v-if="shows_('measurements')" class="pageCard settingsCard">
           <q-card-section class="q-pb-sm">
             <div class="text-h6">Measurements</div>
             <div class="keptIn">
@@ -598,13 +646,13 @@ const kRememberedViews_: { page: string; what: string }[] = [
             </div>
             <div class="para">
               About {{ Math.round(measurementKBPerDay) }} KB a day on a typical
-              host - all of it kept until aging (below) is built.
+              host - all of it kept until aging (the Aging tab) is built.
             </div>
           </q-card-section>
         </q-card>
 
         <!--Aging-->
-        <q-card class="pageCard settingsCard">
+        <q-card v-if="shows_('aging')" class="pageCard settingsCard">
           <q-card-section class="q-pb-sm">
             <div class="row items-center">
               <div class="text-h6">Aging - how long data is kept</div>
@@ -728,7 +776,7 @@ const kRememberedViews_: { page: string; what: string }[] = [
         </q-card>
 
         <!--Sharing-->
-        <q-card class="pageCard settingsCard">
+        <q-card v-if="shows_('sharing')" class="pageCard settingsCard">
           <q-card-section class="q-pb-sm">
             <div class="row items-center">
               <div class="text-h6">Sharing with other WTF instances</div>
@@ -791,7 +839,10 @@ const kRememberedViews_: { page: string; what: string }[] = [
         </q-card>
 
         <!--This instance-->
-        <q-card v-if="instance" class="pageCard settingsCard">
+        <q-card
+          v-if="instance && shows_('instance')"
+          class="pageCard settingsCard"
+        >
           <q-card-section class="q-pb-sm">
             <div class="text-h6">This instance</div>
             <div class="keptIn">
@@ -871,7 +922,7 @@ const kRememberedViews_: { page: string; what: string }[] = [
         </q-card>
 
         <!--Display-->
-        <q-card class="pageCard settingsCard">
+        <q-card v-if="shows_('display')" class="pageCard settingsCard">
           <q-card-section class="q-pb-sm">
             <div class="text-h6">Display</div>
             <div class="keptIn">
@@ -936,6 +987,15 @@ const kRememberedViews_: { page: string; what: string }[] = [
 
 .pageTitle {
   margin-bottom: 0.4em;
+}
+
+.pageTabs {
+  width: 100%;
+  max-width: 880px;
+}
+
+.tabsSeparator {
+  margin-bottom: 1.2em;
 }
 
 .errorBanner {
