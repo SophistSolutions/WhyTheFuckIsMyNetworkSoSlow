@@ -8,6 +8,7 @@ import { useQuasar } from "quasar";
 // Components
 import DeviceDetails from "../components/DeviceDetails.vue";
 import MeasurementsCard from "../components/MeasurementsCard.vue";
+import PageOptions from "../components/PageOptions.vue";
 
 import { useNetStateStore } from "../stores/Net-State-store";
 import { useViewOptions } from "src/utils/ViewOptions";
@@ -38,8 +39,6 @@ onMounted(() => {
     store.fetchDevice(route.params.id as string);
     store.fetchAvailableNetworks();
   }, kRefreshFrequencyInSeconds_ * 1000);
-
-  addHeaderSectionBugWorkaround.value = true;
 });
 
 onUnmounted(() => {
@@ -97,9 +96,6 @@ watch(
 
 const deviceDetails: Ref<any> = ref(null);
 
-// See https://github.com/storybookjs/storybook/issues/17954 for why we need this hack
-var addHeaderSectionBugWorkaround = ref(false);
-
 // The page's tabs: its details, its measurements, its history, and All for the whole page
 // (its history then among the details)
 type Tab_ = "details" | "measurements" | "history" | "all";
@@ -116,6 +112,7 @@ const pageUserOptions = useViewOptions("Device-Page-User-Options", {
   ShowInactiveInterfaces: false,
   ShowSeenDetails: false,
   Tab: "details" as Tab_,
+  OptionsPinned: false, // its options stay open (PageOptions)
 });
 if (!kTabs_.some((t) => t.name === pageUserOptions.value.Tab)) {
   pageUserOptions.value.Tab = "details";
@@ -131,8 +128,10 @@ const detailsPart = computed(() =>
 </script>
 
 <template>
-  <Teleport to="#CHILD_HEADER_SECTION" v-if="addHeaderSectionBugWorkaround">
-    <q-toolbar class="justify-between secondary-toolbar">
+  <!-- how the device's details are shown: what they hide by default is not "filtered" - the reminder would be there
+    for nearly every device -->
+  <PageOptions v-model:pinned="pageUserOptions.OptionsPinned">
+    <template #shown>
       <q-checkbox
         dense
         v-model="pageUserOptions.ShowOldNetworks"
@@ -148,8 +147,8 @@ const detailsPart = computed(() =>
         v-model="pageUserOptions.ShowSeenDetails"
         label="Show Seen Details"
       />
-    </q-toolbar>
-  </Teleport>
+    </template>
+  </PageOptions>
   <q-page padding class="justify-center row content-start">
     <q-tabs
       v-model="pageUserOptions.Tab"

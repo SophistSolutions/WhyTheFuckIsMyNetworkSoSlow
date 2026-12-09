@@ -108,6 +108,8 @@ onMounted(() => {
         <q-btn flat dense round icon="menu" aria-label="Menu" @click="toggleLeftDrawer" />
         <q-toolbar-title> WhyTheFuckIsMyNetworkSoSlow </q-toolbar-title>
         <ToolbarBreadcrumbs v-model:breadcrumbs="breadcrumbs" />
+        <!-- a page's own controls in this bar: the button that shows its options (CHILD_HEADER_SECTION) -->
+        <div class="row no-wrap items-center q-ml-lg" id="HEADER_BAR_PAGE_SECTION" />
         <q-btn
           flat
           dense

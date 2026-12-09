@@ -23,11 +23,10 @@ import { useViewOptions } from 'src/utils/ViewOptions';
 
 // Components
 import Search from 'src/components/Search.vue';
-import ClearButton from 'src/components/ClearButton.vue';
+import PageOptions from 'src/components/PageOptions.vue';
 import DeviceDetails from 'src/components/DeviceDetails.vue';
 import ReadOnlyTextWithHover from 'src/components/ReadOnlyTextWithHover.vue';
 import Link2DetailsPage from 'src/components/Link2DetailsPage.vue';
-import FilterSummaryMessage from 'src/components/FilterSummaryMessage.vue';
 
 import { useNetStateStore } from 'src/stores/Net-State-store';
 const $q = useQuasar();
@@ -93,6 +92,7 @@ const pageUserOptions = useViewOptions('Devices-Page-User-Options', {
   WatchedOnly: false, // only the devices watched (probed with every measurement burst)
   WithServices: selectableServices.value.map((x) => x.value),
   Search: '',
+  OptionsPinned: false, // its options stay open (PageOptions)
 });
 
 const filterIsSetToAllowAllServices = computed<boolean>(() => {
@@ -403,8 +403,6 @@ onMounted(() => {
     store.fetchActiveDevices();
     store.fetchAvailableNetworks();
   }, kRefreshFrequencyInSeconds_ * 1000);
-
-  addHeaderSectionBugWorkaround.value = true;
 });
 
 onUnmounted(() => {
@@ -412,9 +410,6 @@ onUnmounted(() => {
     clearInterval(polling);
   }
 });
-
-// See https://github.com/storybookjs/storybook/issues/17954 for why we need this hack
-var addHeaderSectionBugWorkaround = ref(false);
 
 // no pages (rowsPerPage 0 shows every row); the sort is remembered
 const pagination = computed({
@@ -432,8 +427,10 @@ const pagination = computed({
 </script>
 
 <template>
-  <Teleport to="#CHILD_HEADER_SECTION" v-if="addHeaderSectionBugWorkaround">
-    <q-toolbar class="justify-between secondary-toolbar">
+  <PageOptions v-model:pinned="pageUserOptions.OptionsPinned" :filtered="filtered"
+    :nItemsSelected="filteredExtendedDevices.length" :nTotalItems="allDevices.length" itemsName="devices"
+    @clearFilter="clearFilter">
+    <template #filters>
       <q-select dense hide-details="true" :options="selectableNetworks" v-model="pageUserOptions.OnNetwork" emit-value
         map-options label="On network" style="min-width: 150px" dark :options-dark="false" />
       <q-select dense hide-details="true" :options="selectableTimeframes" v-model="pageUserOptions.Seen" label="Seen"
@@ -480,16 +477,13 @@ const pagination = computed({
         </template>
       </q-select>
       <Search v-model:searchFor="pageUserOptions.Search" />
-      <FilterSummaryMessage dense :filtered="filtered" :nItemsSelected="filteredExtendedDevices.length"
-        :nTotalItems="allDevices?.length" itemsName="devices" />
-      <ClearButton v-if="filtered" @click="clearFilter" />
-    </q-toolbar>
-    <q-toolbar class="justify-between secondary-toolbar">
+    </template>
+    <template #shown>
       <q-select v-model="pageUserOptions.VisibleColumns" multiple dense options-dense
         :display-value="$q.lang.table.columns" emit-value map-options :options="tableHeaders" option-value="name"
         style="min-width: 150px" label="Shown" dark :options-dark="false" />
-    </q-toolbar>
-  </Teleport>
+    </template>
+  </PageOptions>
   <q-page padding class="justify-center row">
     <q-card class="pageCard listCard col-11">
       <q-card-section style="border: none">
@@ -571,12 +565,6 @@ const pagination = computed({
 </template>
 
 <style lang="scss" scoped>
-// Based on .q-layout__section--marginal
-.secondary-toolbar {
-  background-color: var(--q-primary);
-  color: #fff;
-}
-
 .detailsSection {
   margin-top: -6pt;
   margin-left: -6pt;

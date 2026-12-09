@@ -27,11 +27,10 @@ import { useViewOptions } from 'src/utils/ViewOptions';
 
 // Components
 import Search from 'src/components/Search.vue';
-import ClearButton from 'src/components/ClearButton.vue';
+import PageOptions from 'src/components/PageOptions.vue';
 import NetworkDetails from 'src/components/NetworkDetails.vue';
 import ReadOnlyTextWithHover from 'src/components/ReadOnlyTextWithHover.vue';
 import Link2DetailsPage from 'src/components/Link2DetailsPage.vue';
-import FilterSummaryMessage from 'src/components/FilterSummaryMessage.vue';
 
 import { useNetStateStore } from 'src/stores/Net-State-store';
 const $q = useQuasar();
@@ -60,6 +59,7 @@ const pageUserOptions = useViewOptions('Networks-Page-User-Options', {
   SortBy: null as string | null,
   SortDescending: false,
   Search: '',
+  OptionsPinned: false, // its options stay open (PageOptions)
 });
 
 function filterAllowAllServices() {
@@ -307,9 +307,6 @@ let filteredExtendedNetworks: ComputedRef<object[]> = computed(() => {
   return result;
 });
 
-// See https://github.com/storybookjs/storybook/issues/17954 for why we need this hack
-var addHeaderSectionBugWorkaround = ref(false);
-
 onMounted(() => {
   // @see https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/14
   // This works, but maybe cleaner to do within the router, but wasn't able to get
@@ -333,8 +330,6 @@ onMounted(() => {
     store.fetchActiveDevices();
     store.fetchAvailableNetworks();
   }, 15 * 1000);
-
-  addHeaderSectionBugWorkaround.value = true;
 });
 
 onUnmounted(() => {
@@ -357,19 +352,18 @@ const pagination = computed({
 </script>
 
 <template>
-  <Teleport to="#CHILD_HEADER_SECTION" v-if="addHeaderSectionBugWorkaround">
-    <q-toolbar class="justify-between secondary-toolbar">
+  <PageOptions v-model:pinned="pageUserOptions.OptionsPinned" :filtered="filtered"
+    :nItemsSelected="filteredExtendedNetworks.length" :nTotalItems="allNetworks.length" itemsName="networks"
+    @clearFilter="clearFilter">
+    <template #filters>
       <Search v-model:searchFor="pageUserOptions.Search" />
-      <FilterSummaryMessage dense :filtered="filtered" :nItemsSelected="filteredExtendedNetworks.length"
-        :nTotalItems="allNetworks?.length" itemsName="networks" />
-      <ClearButton v-if="filtered" @click="clearFilter" />
-    </q-toolbar>
-    <q-toolbar class="justify-between secondary-toolbar">
+    </template>
+    <template #shown>
       <q-select v-model="pageUserOptions.VisibleColumns" multiple dense options-dense
         :display-value="$q.lang.table.columns" emit-value map-options :options="headers" option-value="name"
         style="min-width: 150px" label="Shown" dark :options-dark="false" />
-    </q-toolbar>
-  </Teleport>
+    </template>
+  </PageOptions>
   <q-page padding class="justify-center row">
     <q-card class="pageCard listCard col-11">
       <q-card-section>
@@ -428,12 +422,6 @@ const pagination = computed({
 </template>
 
 <style lang="scss" scoped>
-// Based on .q-layout__section--marginal
-.secondary-toolbar {
-  background-color: var(--q-primary);
-  color: #fff;
-}
-
 .detailsSection {
   margin-top: -6pt;
   margin-left: -6pt;
