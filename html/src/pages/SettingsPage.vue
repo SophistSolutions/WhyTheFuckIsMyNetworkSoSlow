@@ -8,7 +8,9 @@ import { useQuasar } from 'quasar';
 import { computed, onMounted, reactive, ref } from 'vue';
 
 import { IInstanceSettings, ISettings } from 'src/models/ISettings';
+import { IDevice } from 'src/models/device/IDevice';
 import {
+  fetchAllDevices,
   fetchInstanceSettings,
   fetchSettings,
   putSettings,
@@ -40,7 +42,13 @@ const kKeptIn_: Record<KeptIn_, { icon: string; text: string }> = {
 interface IMeasurementKind_ {
   name: string;
   explanation: string;
-  field?: 'gateways' | 'isp' | 'internet' | 'wifi' | 'traffic'; // none: planned
+  field?:
+    | 'gateways'
+    | 'isp'
+    | 'internet'
+    | 'watchedDevices'
+    | 'wifi'
+    | 'traffic'; // none: planned
 }
 const kProbes_: IMeasurementKind_[] = [
   {
@@ -61,8 +69,10 @@ const kProbes_: IMeasurementKind_[] = [
     field: 'internet',
   },
   {
-    name: 'LAN devices',
-    explanation: 'Only the devices you mark to watch.',
+    name: 'Watched devices',
+    explanation:
+      'The devices you watch, each from its own page (its Details tab) - at the addresses each has now.',
+    field: 'watchedDevices',
   },
 ];
 const kReadFromOS_: IMeasurementKind_[] = [
@@ -89,6 +99,8 @@ const edited = ref<ISettings | undefined>();
 const instance = ref<IInstanceSettings | undefined>();
 const loadError = ref<string | undefined>();
 const saving = ref(false);
+// the devices watched - none until all the devices are fetched (not cheap: after the settings)
+const watchedDevices = ref<IDevice[] | undefined>();
 
 function copy_<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
@@ -105,6 +117,13 @@ onMounted(async () => {
     instance.value = i;
   } catch (e) {
     loadError.value = e instanceof Error ? e.message : String(e);
+  }
+  try {
+    watchedDevices.value = (await fetchAllDevices())
+      .filter((d) => d.userOverrides?.watch)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  } catch {
+    watchedDevices.value = [];
   }
 });
 
@@ -627,15 +646,27 @@ const kRememberedViews_: { page: string; what: string }[] = [
             </div>
           </q-card-section>
 
-          <q-card-section class="faded">
-            <div class="subHeading">
-              Watched devices
-              <q-badge outline color="deep-orange-9" label="Planned" />
+          <q-card-section>
+            <div class="subHeading">Watched devices</div>
+            <div v-if="watchedDevices === undefined" class="emptyState">
+              <q-spinner size="1.2em" />
             </div>
-            <div class="emptyState">
-              None. A device is watched from its own page; each watched device
-              is probed with every burst.
+            <div v-else-if="watchedDevices.length === 0" class="emptyState">
+              None. A device is watched from its own page (its Details tab);
+              each watched device is probed with every burst.
             </div>
+            <template v-else>
+              <div class="para">
+                <template v-for="(d, i) in watchedDevices" :key="d.id">
+                  <span v-if="i > 0">, </span>
+                  <a :href="`/#/device/${d.id}`">{{ d.name }}</a>
+                </template>
+              </div>
+              <div class="note">
+                Probed with every burst, at the addresses each has now. A device
+                is watched from its own page (its Details tab).
+              </div>
+            </template>
           </q-card-section>
 
           <q-card-section>

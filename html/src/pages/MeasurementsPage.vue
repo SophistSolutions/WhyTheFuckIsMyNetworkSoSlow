@@ -24,6 +24,7 @@ import {
   chartValue,
   colored,
   color,
+  fetchDeviceNames,
   fetchInterfaceNames,
   formatValue,
   IPoint,
@@ -167,6 +168,16 @@ async function loadInterfaceNames() {
   interfaceNames.value = await fetchInterfaceNames();
 }
 
+// the watched devices' names - fetched once one's series is shown, as all the devices are fetched for them
+const deviceNames = ref(new Map<string, string>());
+let deviceNamesFetched_ = false;
+watch(documents, (docs) => {
+  if (!deviceNamesFetched_ && docs.some((d) => d.series.kind === 'Device')) {
+    deviceNamesFetched_ = true;
+    void fetchDeviceNames().then((names) => (deviceNames.value = names));
+  }
+});
+
 function previousDay() {
   day.value = day.value.minus({ days: 1 });
 }
@@ -200,7 +211,13 @@ watch(measuredOf, () => {
 });
 
 const allSeries = computed(() =>
-  seriesOfDays(documents.value, day.value, dayEnd.value, interfaceNames.value)
+  seriesOfDays(
+    documents.value,
+    day.value,
+    dayEnd.value,
+    interfaceNames.value,
+    deviceNames.value
+  )
 );
 const seriesById = computed(
   () => new Map(allSeries.value.map((s) => [s.id, s]))
@@ -693,9 +710,10 @@ const readSummaries = computed(() =>
         <q-card-section class="emptyState">
           <template v-if="measuredOf">
             Nothing measured of {{ measuredOfText }} on this day. WTF probes
-            each network's gateways, and the ISP and public hosts through the
-            network holding the default route; it reads Wi-Fi and traffic from
-            this host.
+            each network's gateways, the devices you watch (on a device's
+            Details tab), and the ISP and public hosts through the network
+            holding the default route; it reads Wi-Fi and traffic from this
+            host.
           </template>
           <template v-else>
             Nothing measured on this day. WTF measures every few minutes (see

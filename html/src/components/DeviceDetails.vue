@@ -28,6 +28,7 @@ import {
   patchDeviceUserProps_name,
   patchDeviceUserProps_notes,
   patchDeviceUserProps_tags,
+  patchDeviceUserProps_watch,
 } from 'src/proxy/API';
 
 // Components
@@ -133,7 +134,7 @@ async function notifyOfDeviceNameEdit_(v: string | null) {
   if (currentDevice.value?.id) {
     try {
       await patchDeviceUserProps_name(currentDevice.value?.id, v);
-      store.fetchDevices([currentDevice.value?.id]);
+      void store.refetchDevice(currentDevice.value?.id);
       Notify.create('updated');
     } catch (e) {
       Notify.create(`Failed updating device name: ${(e as any)?.message}!`);
@@ -145,7 +146,7 @@ async function notifyOfDeviceNotesEdit_(v: string | null) {
   if (currentDevice.value?.id) {
     try {
       await patchDeviceUserProps_notes(currentDevice.value?.id, v);
-      store.fetchDevices([currentDevice.value?.id]);
+      void store.refetchDevice(currentDevice.value?.id);
       Notify.create('updated');
     } catch (e) {
       Notify.create(`Failed updating device notes: ${(e as any)?.message}!`);
@@ -157,10 +158,24 @@ async function notifyOfDeviceTagsEdit_(v: string[] | null) {
   if (currentDevice.value?.id) {
     try {
       await patchDeviceUserProps_tags(currentDevice.value?.id, v);
-      store.fetchDevices([currentDevice.value?.id]);
+      void store.refetchDevice(currentDevice.value?.id);
       Notify.create('updated');
     } catch (e) {
       Notify.create(`Failed updating device tags: ${(e as any)?.message}!`);
+    }
+  }
+}
+
+async function notifyOfDeviceWatchEdit_(v: boolean) {
+  if (currentDevice.value?.id) {
+    watchPending.value = v;
+    try {
+      await patchDeviceUserProps_watch(currentDevice.value?.id, v);
+      void store.refetchDevice(currentDevice.value?.id);
+      Notify.create(v ? 'watched: probed from the next burst' : 'no longer watched');
+    } catch (e) {
+      watchPending.value = undefined;
+      Notify.create(`Failed updating device watch: ${(e as any)?.message}!`);
     }
   }
 }
@@ -203,6 +218,18 @@ defineExpose({
 
 const currentDevice = computed<IDevice | undefined>(
   () => props.device ?? store.getDevice(props.deviceId as string)
+);
+
+// The Watch switch: while a change to it is on its way, its new value - until the device fetched says the same
+const watchPending = ref<boolean | undefined>();
+const watched = computed(() => watchPending.value ?? currentDevice.value?.userOverrides?.watch ?? false);
+watch(
+  () => currentDevice.value?.userOverrides?.watch ?? false,
+  (w) => {
+    if (w === watchPending.value) {
+      watchPending.value = undefined;
+    }
+  }
 );
 
 // the device's history (shown with the extra details): the snapshots rolled into it
@@ -356,6 +383,17 @@ const aliases = computed<string[] | undefined>(() => {
         <PopupEditTagsListField ref="editTagsPopup" v-if="props.allowEdit" :defaultValue="[]"
           :initialValue="currentDevice?.userOverrides?.tags" @update:userSetValue="notifyOfDeviceTagsEdit_"
           thingBeingEdited="Tags" />
+      </div>
+    </div>
+    <div class="row items-center" v-if="props.allowEdit || currentDevice?.userOverrides?.watch">
+      <div class="col-3">Watch</div>
+      <div class="col">
+        <q-toggle v-if="props.allowEdit" dense :model-value="watched" @update:model-value="notifyOfDeviceWatchEdit_" />
+        <span class="text-grey-8 q-ml-sm">{{
+          watched
+            ? 'Probed with every measurement burst: its round-trip time and loss are among its measurements'
+            : 'Probe it with every measurement burst, as a gateway is, to chart its round-trip time and loss'
+        }}</span>
       </div>
     </div>
     <div class="row" v-if="currentDevice.type">

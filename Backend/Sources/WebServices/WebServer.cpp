@@ -673,6 +673,9 @@ const WebServiceMethodDescription WebServer::Rep_::kDevices_{
         "curl http://localhost/api/v1/devices/60c59f9c-9a69-c89e-9d99-99c7976869c5"sv,
         "curl http://localhost/api/v1/devices/60c59f9c-9a69-c89e-9d99-99c7976869c5/history"sv, "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/name\",\"value\":\"PROTY\"}]' http://localhost/api/v1/devices/a1fe525c-6bb7-271a-0f57-70d50f889dd3", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/notes\",\"value\":\"## Note1\\n##Note2\"}]' http://localhost/api/v1/devices/a1fe525c-6bb7-271a-0f57-70d50f889dd3", "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"add\",\"path\":\"/userOverrides/tags\",\"value\":[\"tag1\",\"tag2\"]}]' http://localhost/api/v1/devices/a1fe525c-6bb7-271a-0f57-70d50f889dd3",
         "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d '[{\"op\":\"remove\",\"path\":\"/userOverrides/tags\"}]' "
+        "http://localhost/api/v1/devices/a1fe525c-6bb7-271a-0f57-70d50f889dd3",
+        "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d "
+        "'[{\"op\":\"add\",\"path\":\"/userOverrides/watch\",\"value\":true}]' "
         "http://localhost/api/v1/devices/a1fe525c-6bb7-271a-0f57-70d50f889dd3"},
     Sequence<String>{
         "Fetch the list of known devices for the currently connected network. By default, this list is sorted so the most interesting devices come first (like this machine is first)"sv,
@@ -682,7 +685,9 @@ const WebServiceMethodDescription WebServer::Rep_::kDevices_{
         "Note: sorts are stable, so they can be combined one after the other. To get a GroupBy, just do the grouping as the final 'sort'."sv,
         "GET /devices/{ID}/history: the snapshots rolled into that device, most recently seen first - each the device as one "
         "observer (a WTF instance) saw it in one run, with when; the networks and interfaces it names are rollups"sv,
-        "For PATCH API, only supported operations are 'add /userSettings/name' and 'delete /userSettings/name' (and /userSettings/tags, /userSettings/notes)"sv},
+        "For PATCH API, only supported operations are 'add /userSettings/name' and 'delete /userSettings/name' (and /userSettings/tags, /userSettings/notes)"sv,
+        "PATCH /userOverrides/watch: true probes the device with every measurement burst, at the addresses it has now (its "
+        "series are then among its measurements); remove, or false, stops that"sv},
 };
 const WebServiceMethodDescription WebServer::Rep_::kNetworks_{
     "api/v1/networks"sv,

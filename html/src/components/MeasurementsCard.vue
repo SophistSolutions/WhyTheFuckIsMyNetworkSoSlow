@@ -13,6 +13,7 @@ import { fetchMeasurements, MeasurementsOf } from 'src/proxy/API';
 import {
   chartValue,
   color,
+  fetchDeviceNames,
   fetchInterfaceNames,
   formatValue,
   IReadoutParam,
@@ -86,13 +87,24 @@ watch(
   }
 );
 
+// the watched devices' names - fetched once one's series is shown, as all the devices are fetched for them
+const deviceNames = ref(new Map<string, string>());
+let deviceNamesFetched_ = false;
+watch(documents, (docs) => {
+  if (!deviceNamesFetched_ && docs.some((d) => d.series.kind === 'Device')) {
+    deviceNamesFetched_ = true;
+    void fetchDeviceNames().then((names) => (deviceNames.value = names));
+  }
+});
+
 // each section's series with intervals in the last 24 hours
 const bySection = computed((): Record<Section_, ISeries[]> => {
   const all = seriesOfDays(
     documents.value,
     start.value,
     end.value,
-    interfaceNames.value
+    interfaceNames.value,
+    deviceNames.value
   ).filter((s) => s.points.length > 0);
   const traffic = seriesOfKinds(all, kTrafficKinds);
   const onGatewayNetworks = traffic.filter((s) => s.onGatewayNetwork);
@@ -234,8 +246,9 @@ const option = computed(() => {
       </div>
       <div v-else class="emptyState">
         Nothing measured of {{ ofWhat }} in the last 24 hours. WTF probes each
-        network's gateways, and the ISP and public hosts through the network
-        holding the default route; it reads Wi-Fi and traffic from this host.
+        network's gateways, the devices you watch (on a device's Details tab),
+        and the ISP and public hosts through the network holding the default
+        route; it reads Wi-Fi and traffic from this host.
       </div>
     </q-card-section>
   </q-card>

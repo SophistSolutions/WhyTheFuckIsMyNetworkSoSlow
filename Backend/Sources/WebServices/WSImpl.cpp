@@ -468,6 +468,9 @@ void WSImpl::PatchDevice (const String& id, const DataExchange::JSON::Patch::Ope
                     updateVal.fTags =
                         op.value->As<Sequence<VariantValue>> ().Map<Set<String>> ([] (const VariantValue& vv) { return vv.As<String> (); });
                 }
+                else if (op.path == "/userOverrides/watch"sv) {
+                    updateVal.fWatch = op.value->As<bool> () ? optional<bool>{true} : nullopt; // stored only when true
+                }
                 else {
                     Throw (ClientErrorException{"JSON-Patch add of unsupported op.path"_k});
                 }
@@ -490,6 +493,9 @@ void WSImpl::PatchDevice (const String& id, const DataExchange::JSON::Patch::Ope
                 else if (op.path == L"/userOverrides/tags") {
                     // for now only support replacing the whole array at a time
                     updateVal.fTags = optional<Set<String>>{};
+                }
+                else if (op.path == "/userOverrides/watch"sv) {
+                    updateVal.fWatch = nullopt;
                 }
                 else {
                     Throw (ClientErrorException{"JSON-Patch remove of unsupported op.path"_k});

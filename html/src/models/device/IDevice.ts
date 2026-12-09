@@ -18,6 +18,7 @@ export interface IDevice_UserOverridesType {
   name?: string;
   tags?: string[];
   notes?: string;
+  watch?: boolean; // probed with every measurement burst (Settings' watchedDevices): true, or missing
   aggregateDevices?: string[];
   aggregateDeviceHardwareAddresses?: string[];
 }

@@ -206,8 +206,9 @@ export const useNetStateStore = defineStore('Net-State-Store', {
       // exlse express interest in that id, and fetch it --LGP 2023-03-02
       this.fetchDevicesQueued(devices); // after reset numberOutstanding...
     },
-    // storeInBatch: store a change with the other queued fetches' (kQueuedDeviceUpdatesInterval_), not at once
-    async fetchDevice(i: string, storeInBatch = false) {
+    // storeInBatch: store a change with the other queued fetches' (kQueuedDeviceUpdatesInterval_), not at once;
+    // fresh: past the browser's cache (fetchDevice)
+    async fetchDevice(i: string, storeInBatch = false, fresh = false) {
       if (this.loadingDeviceDetailsForID.has(i)) {
         console.log(
           `Suppressing fetchDevice ${i} since in progress (throttling)`
@@ -217,7 +218,7 @@ export const useNetStateStore = defineStore('Net-State-Store', {
         try {
           // Suprising and disapointing that Equals optimization helps so much
           // I would have expected Pinia to do this check
-          const r = await fetchDevice(i);
+          const r = await fetchDevice(i, fresh);
           if (
             !Equals(r, pendingDeviceUpdates_.get(i) ?? this.deviceDetails[i])
           ) {
@@ -242,6 +243,10 @@ export const useNetStateStore = defineStore('Net-State-Store', {
           this.loadingDeviceDetailsForID.delete(i);
         }
       }
+    },
+    // after a change to device i (its user settings): fetched past the browser's cache, and stored at once
+    async refetchDevice(i: string) {
+      return this.fetchDevice(i, false, true);
     },
     async fetchDevices(ids: Array<string>) {
       ids.forEach(async (i) => this.fetchDevice(i));

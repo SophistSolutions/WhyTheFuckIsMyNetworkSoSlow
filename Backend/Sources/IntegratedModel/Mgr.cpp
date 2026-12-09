@@ -20,6 +20,7 @@
 #include "../Common/DB.h"
 
 #include "../Discovery/Devices.h"
+#include "../Discovery/Measurements.h"
 #include "../Discovery/NetworkInterfaces.h"
 #include "../Discovery/Networks.h"
 
@@ -160,6 +161,33 @@ namespace {
         using IntegratedModel::Private_::RolledUpNetworks;
 
     }
+
+    /*
+     *  The addresses of the devices the user watches, for Discovery's Measurements to probe: those each has now - in its
+     *  current snapshot - not every one its rollup has seen, which another device may have now (DHCP)
+     */
+    Set<InternetAddress> WatchedDeviceAddresses_ ()
+    {
+        AssertNotNull (sDBAccessMgr_);
+        auto      deviceRollups = RollupSummary_::RolledUpDevices::GetCached (sDBAccessMgr_.get ());
+        Set<GUID> watched;
+        for (const Device& d : deviceRollups.GetDevices ()) {
+            if (d.fUserOverrides and d.fUserOverrides->fWatch.value_or (false)) {
+                watched += d.fID;
+            }
+        }
+        Set<InternetAddress> result;
+        if (not watched.empty ()) {
+            for (const Device& s : sDBAccessMgr_->GetCurrentDeviceSnapshots ()) {
+                if (optional<GUID> rollupID = deviceRollups.MapAggregatedID2ItsRollupID (s.fID); rollupID and watched.Contains (*rollupID)) {
+                    for (const auto& [networkID, attachment] : s.fAttachedNetworks) {
+                        result += attachment.localAddresses;
+                    }
+                }
+            }
+        }
+        return result;
+    }
 }
 
 /*
@@ -172,12 +200,14 @@ IntegratedModel::Mgr::Activator::Activator ()
     Debug::TraceContextBumper ctx{"IntegratedModel::Mgr::Activator::Activator"};
     Require (sDBAccessMgr_ == nullptr);
     sDBAccessMgr_ = make_unique<MyDBAccessRep_> ();
+    Discovery::MeasurementsMgr::sThe.SetWatchedDeviceAddresses (WatchedDeviceAddresses_);
 }
 
 IntegratedModel::Mgr::Activator::~Activator ()
 {
     Debug::TraceContextBumper ctx{"IntegratedModel::Mgr::Activator::~Activator"};
     Execution::Thread::SuppressInterruptionInContext suppressInterruption; // must complete this abort and wait for done - this cannot abort/throw
+    Discovery::MeasurementsMgr::sThe.SetWatchedDeviceAddresses (nullptr); // first: it calls into what follows
     sDBAccessMgr_.reset ();
 }
 

@@ -119,6 +119,7 @@ namespace {
             .fInternet       = m.fInternet,
             .fWiFi           = m.fWiFi,
             .fTraffic        = m.fTraffic,
+            .fWatchedDevices = m.fWatchedDevices,
             .fPublicHosts    = m.fPublicHosts,
             .fInterval       = chrono::minutes{m.fIntervalMinutes},
             .fProbesPerBurst = m.fProbesPerBurst,

@@ -5,11 +5,16 @@
 import { DateTime } from 'luxon';
 
 import { IMeasurementDay, MeasurementKind } from 'src/models/IMeasurements';
-import { fetchNetworkInterfaces } from 'src/proxy/API';
+import { fetchAllDevices, fetchNetworkInterfaces } from 'src/proxy/API';
 import { kPublicHostOperators } from 'src/utils/PublicHosts';
 
 // The kinds charted together, in the order listed
-export const kProbedKinds: MeasurementKind[] = ['Gateway', 'ISP', 'Internet'];
+export const kProbedKinds: MeasurementKind[] = [
+  'Gateway',
+  'Device',
+  'ISP',
+  'Internet',
+];
 export const kTrafficKinds: MeasurementKind[] = [
   'Bytes-Received',
   'Bytes-Sent',
@@ -90,9 +95,27 @@ export async function fetchInterfaceNames(): Promise<Map<string, string>> {
   return names;
 }
 
+// The devices' names, by each address they have, for the series probing a watched device: without, its address is shown
+export async function fetchDeviceNames(): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  try {
+    for (const d of await fetchAllDevices()) {
+      for (const a of Object.values(d.attachedNetworks ?? {})) {
+        for (const address of a.localAddresses ?? []) {
+          names.set(address, d.name);
+        }
+      }
+    }
+  } catch {
+    // shown by address
+  }
+  return names;
+}
+
 function seriesLabel_(
   d: IMeasurementDay,
-  interfaceNames: Map<string, string>
+  interfaceNames: Map<string, string>,
+  deviceNames: Map<string, string>
 ): Pick<ISeries, 'name' | 'detail' | 'interfaceName'> {
   const s = d.series;
   const network = (s.networkAddresses ?? []).join(', ');
@@ -104,6 +127,14 @@ function seriesLabel_(
   switch (s.kind) {
     case 'Gateway':
       return { name: `Gateway ${s.target ?? ''}`, detail: network };
+    case 'Device': {
+      const target = s.target ?? '';
+      const name = deviceNames.get(target);
+      return {
+        name: name ? `${name} (${target})` : target,
+        detail: `watched, on ${network}`,
+      };
+    }
     case 'ISP':
       return {
         name: `ISP router ${s.target ?? ''}`,
@@ -160,7 +191,8 @@ export function seriesOfDays(
   documents: IMeasurementDay[],
   start: DateTime,
   end: DateTime,
-  interfaceNames: Map<string, string>
+  interfaceNames: Map<string, string>,
+  deviceNames: Map<string, string>
 ): ISeries[] {
   const startMS = start.toMillis();
   const endMS = end.toMillis();
@@ -170,7 +202,7 @@ export function seriesOfDays(
     const s: ISeries = byKey.get(key) ?? {
       id: `s${byKey.size}`,
       kind: d.series.kind,
-      ...seriesLabel_(d, interfaceNames),
+      ...seriesLabel_(d, interfaceNames, deviceNames),
       onGatewayNetwork: (d.series.gateways ?? []).length > 0,
       points: [],
     };
@@ -268,6 +300,7 @@ export function formatValue(
   const c = chartValue(kind, v);
   switch (kind) {
     case 'Gateway':
+    case 'Device':
     case 'ISP':
     case 'Internet':
       return `${c.toFixed(1)} ms`;
@@ -285,6 +318,7 @@ export function formatValue(
 }
 export const kKindNames: Record<MeasurementKind, string> = {
   Gateway: 'Round-trip time',
+  Device: 'Round-trip time',
   ISP: 'Round-trip time',
   Internet: 'Round-trip time',
   'WiFi-Signal-Quality': 'Wi-Fi signal quality',

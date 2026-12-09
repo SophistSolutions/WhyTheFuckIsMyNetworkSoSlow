@@ -7,6 +7,7 @@ export interface IMeasurementSettings {
   internet: boolean;
   wifi: boolean;
   traffic: boolean;
+  watchedDevices: boolean; // probe the devices watched (each device's own setting), at the addresses each has now
   publicHosts: string[];
   intervalMinutes: number;
   probesPerBurst: number;

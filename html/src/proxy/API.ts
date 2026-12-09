@@ -418,6 +418,20 @@ export async function patchDeviceUserProps_tags(
   );
 }
 
+// watched: probed with every measurement burst - stored only while true
+export async function patchDeviceUserProps_watch(
+  id: string,
+  watch: boolean
+): Promise<void> {
+  const ops = watch
+    ? [{ op: 'add', path: '/userOverrides/watch', value: true }]
+    : [{ op: 'remove', path: '/userOverrides/watch' }];
+  return await patchCallHelper_(
+    `${gRuntimeConfiguration.API_ROOT}/api/v1/devices/${id}`,
+    ops
+  );
+}
+
 export async function patchNetworkUserProps_name(
   id: string,
   newName: string | null
@@ -486,11 +500,32 @@ export async function fetchDevices(
   }
 }
 
-export async function fetchDevice(id: string): Promise<IDevice> {
+// every device, with its details (GET /api/v1/devices?recurse=true)
+export async function fetchAllDevices(): Promise<IDevice[]> {
+  try {
+    const response: Response = await fetch(
+      `${gRuntimeConfiguration.API_ROOT}/api/v1/devices?recurse=true`,
+      kFetchOptions_
+    );
+    throwIfError_(response);
+    const data = (await response.json()) as IDevice[];
+    if (!Array.isArray(data)) {
+      throw new Error('Server Data Format Error');
+    }
+    data.forEach(jsonPatch2IDevice_);
+    return data;
+  } catch (e) {
+    Logger.error(e);
+    throw e;
+  }
+}
+
+// fresh: past the browser's cache, which the API lets keep a device for seconds - as after a change to it
+export async function fetchDevice(id: string, fresh = false): Promise<IDevice> {
   try {
     const response: Response = await fetch(
       `${gRuntimeConfiguration.API_ROOT}/api/v1/devices/${id}`,
-      kFetchOptions_
+      fresh ? { ...kFetchOptions_, cache: 'no-cache' } : kFetchOptions_
     );
     throwIfError_(response);
     const data = (await response.json()) as IDevice; // could embellish validation here

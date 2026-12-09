@@ -6,6 +6,7 @@
 
 #include "Stroika/Frameworks/StroikaPreComp.h"
 
+#include <functional>
 #include <optional>
 
 #include "Stroika/Foundation/Characters/String.h"
@@ -47,6 +48,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
             eGateway,           ///< round-trip time to a network's gateway, ms
             eISP,               ///< round-trip time to the ISP's first router: the first public address past the gateway, ms
             eInternet,          ///< round-trip time to a public host, through the network holding the default route, ms
+            eDevice,            ///< round-trip time to a device the user watches, at an address it has now, ms
             eWiFiSignalQuality, ///< a Wi-Fi interface's signal quality, % (0 is -100 dBm, 100 is -50 dBm)
             eWiFiReceiveRate,   ///< a Wi-Fi interface's receive link rate, bit/s
             eWiFiTransmitRate,  ///< a Wi-Fi interface's transmit link rate, bit/s
@@ -110,11 +112,12 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
      *  What to measure, and how often - the defaults are what is measured until SetOptions says otherwise
      */
     struct MeasurementOptions {
-        bool fGateways{true}; ///< each network's (IPv4) gateways
-        bool fISP{true};      ///< the ISP's first router, past the gateway of the network holding the default route
-        bool fInternet{true}; ///< fPublicHosts, through the network holding the default route
-        bool fWiFi{true};     ///< each Wi-Fi interface's signal quality and link rates, read from the OS
-        bool fTraffic{true};  ///< each interface's bytes, errors and drops, and this host's TCP retransmits, read from the OS
+        bool fGateways{true};       ///< each network's (IPv4) gateways
+        bool fISP{true};            ///< the ISP's first router, past the gateway of the network holding the default route
+        bool fInternet{true};       ///< fPublicHosts, through the network holding the default route
+        bool fWiFi{true};           ///< each Wi-Fi interface's signal quality and link rates, read from the OS
+        bool fTraffic{true};        ///< each interface's bytes, errors and drops, and this host's TCP retransmits, read from the OS
+        bool fWatchedDevices{true}; ///< the devices the user watches, at the addresses each has now (SetWatchedDeviceAddresses)
         Sequence<InternetAddress> fPublicHosts{InternetAddress{1, 1, 1, 1}, InternetAddress{8, 8, 8, 8}, InternetAddress{9, 9, 9, 9}};
         chrono::seconds           fInterval{5min}; ///< how often a burst starts, on UTC boundaries; each is summarized as one interval
         unsigned int              fProbesPerBurst{20};
@@ -162,6 +165,15 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
          *  The options set last (the defaults, until SetOptions is first called)
          */
         nonvirtual MeasurementOptions GetOptions () const;
+
+    public:
+        /**
+         *  Where the addresses of the devices the user watches come from - called at each burst; none while it is nullptr,
+         *  as it starts. Discovery has no user settings: IntegratedModel, which has, sets it, and clears it before what it
+         *  calls goes away - this waits for a call in progress. A call that throws gives none that time. Legal whether or
+         *  not the Activator exists.
+         */
+        nonvirtual void SetWatchedDeviceAddresses (const std::function<Set<InternetAddress> ()>& addresses);
 
     public:
         static MeasurementsMgr sThe;

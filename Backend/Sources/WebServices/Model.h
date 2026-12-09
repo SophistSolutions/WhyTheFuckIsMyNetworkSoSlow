@@ -600,6 +600,12 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
              */
             optional<String> fNotes;
 
+            /**
+             *  Probed with every burst, as a gateway is (Settings' watchedDevices), at the addresses it has now: true, or
+             *  missing
+             */
+            optional<bool> fWatch;
+
             // /AddID/RemoveID optional<set<guid>>> here so user can customize what gets rolled into this device.
             optional<Set<GUID>> fAggregateDevices;
 
@@ -708,6 +714,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
                 eGateway,           ///< round-trip time to a network's gateway, ms
                 eISP,               ///< round-trip time to the ISP's first router: the first public address past the gateway, ms
                 eInternet,          ///< round-trip time to a public host, through the network holding the default route, ms
+                eDevice,            ///< round-trip time to a device the user watches (Device's fWatch), at an address it has now, ms
                 eWiFiSignalQuality, ///< a Wi-Fi interface's signal quality, % (0 is -100 dBm, 100 is -50 dBm)
                 eWiFiReceiveRate,   ///< a Wi-Fi interface's receive link rate, bit/s
                 eWiFiTransmitRate,  ///< a Wi-Fi interface's transmit link rate, bit/s
@@ -769,11 +776,12 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
          *  What to measure, and how often (Documentation/Design.md, "Measurements: the first slice")
          */
         struct Measurements {
-            bool fGateways{true}; ///< probe each network's gateways
-            bool fISP{true};      ///< probe the ISP's first router, past the gateway of the network holding the default route
-            bool fInternet{true}; ///< probe fPublicHosts, through the network holding the default route
-            bool fWiFi{true};     ///< read each Wi-Fi interface's signal quality and link rates
-            bool fTraffic{true};  ///< read each interface's bytes, errors and drops, and this host's TCP retransmits
+            bool fGateways{true};       ///< probe each network's gateways
+            bool fISP{true};            ///< probe the ISP's first router, past the gateway of the network holding the default route
+            bool fInternet{true};       ///< probe fPublicHosts, through the network holding the default route
+            bool fWiFi{true};           ///< read each Wi-Fi interface's signal quality and link rates
+            bool fTraffic{true};        ///< read each interface's bytes, errors and drops, and this host's TCP retransmits
+            bool fWatchedDevices{true}; ///< probe the devices the user watches (Device's fWatch), at the addresses each has now
             Sequence<InternetAddress> fPublicHosts{InternetAddress{1, 1, 1, 1}, InternetAddress{8, 8, 8, 8}, InternetAddress{9, 9, 9, 9}};
             unsigned int              fIntervalMinutes{5}; ///< a divisor of 60, so the intervals start on UTC boundaries
             unsigned int              fProbesPerBurst{20};

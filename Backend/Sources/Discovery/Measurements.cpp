@@ -58,7 +58,7 @@ namespace NetworkInstrument = Stroika::Frameworks::SystemPerformance::Instrument
  */
 bool MeasurementSeries::IsProbed () const
 {
-    return fKind == Kind::eGateway or fKind == Kind::eISP or fKind == Kind::eInternet;
+    return fKind == Kind::eGateway or fKind == Kind::eISP or fKind == Kind::eInternet or fKind == Kind::eDevice;
 }
 
 String MeasurementSeries::GetCanonicalText () const
@@ -146,7 +146,8 @@ namespace {
     constexpr Time::DurationSeconds kISPHopRetry_{1h};
 
     Synchronized<MeasurementOptions>                                     sOptions_;
-    unique_ptr<Execution::WaitableEvent>                                 sOptionsChanged_; // while the Activator exists
+    Synchronized<function<Set<InternetAddress> ()>>                      sWatchedDeviceAddresses_; // SetWatchedDeviceAddresses
+    unique_ptr<Execution::WaitableEvent>                                 sOptionsChanged_;         // while the Activator exists
     Synchronized<Sequence<pair<MeasurementSeries, MeasurementInterval>>> sFinished_;
     Thread::Ptr                                                          sProbesThread_;
     Thread::Ptr                                                          sSamplesThread_;
@@ -361,9 +362,28 @@ namespace {
                                  .fGatewayHardwareAddresses = n.fGatewayHardwareAddresses};
     }
 
+    // the addresses of the devices the user watches, now - none if none are, or if they cannot be had now
+    Set<InternetAddress> WatchedDeviceAddresses_ ()
+    {
+        try {
+            auto addresses = sWatchedDeviceAddresses_.cget (); // held through the call: SetWatchedDeviceAddresses waits for it
+            if (addresses.cref ()) {
+                return addresses.cref () ();
+            }
+        }
+        catch (const Thread::AbortException&) {
+            Execution::ReThrow ();
+        }
+        catch (...) {
+            DbgTrace ("Measurements: no watched devices this time: {}"_f, current_exception ());
+        }
+        return Set<InternetAddress>{};
+    }
+
     /*
-     *  What to probe now: each network's gateways, and through the network holding the default route the ISP's first
-     *  router and the public hosts - as options say, and over IPv4 only, as Stroika's Ping is (v3.0d25).
+     *  What to probe now: each network's gateways, the devices the user watches, and through the network holding the
+     *  default route the ISP's first router and the public hosts - as options say, and over IPv4 only, as Stroika's Ping
+     *  is (v3.0d25).
      */
     Sequence<Probe_> CurrentProbes_ (const MeasurementOptions& options, optional<ISPHop_>* ispHop)
     {
@@ -387,6 +407,21 @@ namespace {
                     if (g.GetAddressFamily () == InternetAddress::AddressFamily::V4) {
                         result += Probe_{.fSeries = label (MeasurementSeries::Kind::eGateway, n, g), .fPingTarget = g};
                     }
+                }
+            }
+        }
+        if (options.fWatchedDevices) {
+            for (const InternetAddress& a : WatchedDeviceAddresses_ ()) {
+                // a gateway's address is probed as the gateway already (and so its device has that series)
+                if (a.GetAddressFamily () != InternetAddress::AddressFamily::V4 or
+                    (options.fGateways and networks.Any ([&] (const Network& n) { return n.fGateways.Contains (a); }))) {
+                    continue;
+                }
+                // labeled by the active network it is in - and not probed while it is in none
+                if (optional<Network> n = networks.First ([&] (const Network& n) {
+                        return n.fNetworkAddresses.Any ([&] (const CIDR& c) { return c.GetRange ().Contains (a); });
+                    })) {
+                    result += Probe_{.fSeries = label (MeasurementSeries::Kind::eDevice, *n, a), .fPingTarget = a};
                 }
             }
         }
@@ -669,4 +704,9 @@ void MeasurementsMgr::SetOptions (const MeasurementOptions& options)
 MeasurementOptions MeasurementsMgr::GetOptions () const
 {
     return sOptions_.load ();
+}
+
+void MeasurementsMgr::SetWatchedDeviceAddresses (const function<Set<InternetAddress> ()>& addresses)
+{
+    sWatchedDeviceAddresses_.store (addresses);
 }

@@ -90,6 +90,7 @@ const pageUserOptions = useViewOptions('Devices-Page-User-Options', {
   SortDescending: false,
   OnNetwork: null as string | null,
   Seen: null as string | null, // an ISO duration: seen within it, or (if negative) not seen within it
+  WatchedOnly: false, // only the devices watched (probed with every measurement burst)
   WithServices: selectableServices.value.map((x) => x.value),
   Search: '',
 });
@@ -262,6 +263,7 @@ let filtered: ComputedRef<boolean> = computed(
   () =>
     pageUserOptions.value.OnNetwork != null ||
     pageUserOptions.value.Seen !== null ||
+    pageUserOptions.value.WatchedOnly ||
     pageUserOptions.value.Search != '' ||
     !filterIsSetToAllowAllServices.value
 );
@@ -269,6 +271,7 @@ let filtered: ComputedRef<boolean> = computed(
 function clearFilter() {
   pageUserOptions.value.OnNetwork = null;
   pageUserOptions.value.Seen = null;
+  pageUserOptions.value.WatchedOnly = false;
   pageUserOptions.value.WithServices = selectableServices.value.map(
     (x) => x.value
   );
@@ -300,6 +303,9 @@ let filteredExtendedDevices: ComputedRef<object[]> = computed(() => {
         Object.prototype.hasOwnProperty.call(i.attachedNetworks, onNetwork)
       )
     ) {
+      passedFilter = false;
+    }
+    if (passedFilter && pageUserOptions.value.WatchedOnly && !i.userOverrides?.watch) {
       passedFilter = false;
     }
     if (passedFilter && seen !== null) {
@@ -432,6 +438,8 @@ const pagination = computed({
         map-options label="On network" style="min-width: 150px" dark :options-dark="false" />
       <q-select dense hide-details="true" :options="selectableTimeframes" v-model="pageUserOptions.Seen" label="Seen"
         emit-value map-options style="min-width: 150px" dark :options-dark="false" />
+      <q-checkbox dense dark v-model="pageUserOptions.WatchedOnly" label="Watched"
+        title="Only the devices watched: probed with every measurement burst" />
       <q-select dense small multiple hide-details="true" hint="Any=>no filter; multiple=>OR" hide-hint
         :options="selectableServices" emit-value map-options v-model="pageUserOptions.WithServices"
         label="With services" style="min-width: 150px" dark :options-dark="false">
@@ -495,6 +503,8 @@ const pagination = computed({
             <q-tr :props="props">
               <q-td :props="props" key="name">
                 <ReadOnlyTextWithHover :message="props.row.name" :link="'/#/device/' + props.row.id" />
+                <q-icon v-if="props.row.userOverrides?.watch" name="mdi-eye-outline" size="xs" class="q-ml-xs"
+                  title="Watched: probed with every measurement burst" />
               </q-td>
               <q-td :props="props" key="type">
                 <span v-for="(t, i) in ComputeDeviceTypeIconURLs(props.row.type)" :key="i">

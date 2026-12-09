@@ -18,6 +18,7 @@ namespace Stroika::Foundation::Common {
                 {WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery::MeasurementSeries::Kind::eGateway, L"Gateway"},
                 {WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery::MeasurementSeries::Kind::eISP, L"ISP"},
                 {WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery::MeasurementSeries::Kind::eInternet, L"Internet"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery::MeasurementSeries::Kind::eDevice, L"Device"},
                 {WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery::MeasurementSeries::Kind::eWiFiSignalQuality, L"WiFi-Signal-Quality"},
                 {WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery::MeasurementSeries::Kind::eWiFiReceiveRate, L"WiFi-Receive-Rate"},
                 {WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery::MeasurementSeries::Kind::eWiFiTransmitRate, L"WiFi-Transmit-Rate"},
