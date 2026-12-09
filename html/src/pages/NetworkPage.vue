@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, computed, ComputedRef, ref, Ref } from 'vue';
+import {
+  onMounted,
+  onUnmounted,
+  computed,
+  ComputedRef,
+  nextTick,
+  ref,
+  Ref,
+} from 'vue';
 import { useRoute } from 'vue-router';
 import { useQuasar } from 'quasar';
 import { watch } from 'vue';
@@ -10,6 +18,7 @@ import MeasurementsCard from '../components/MeasurementsCard.vue';
 import NetworkDetails from '../components/NetworkDetails.vue';
 
 import { useNetStateStore } from '../stores/Net-State-store';
+import { useViewOptions } from 'src/utils/ViewOptions';
 
 const $q = useQuasar();
 const store = useNetStateStore();
@@ -40,11 +49,45 @@ let network: ComputedRef<INetwork> = computed(() => {
   return store.getNetwork(route.params.id as string);
 });
 
+// The page's tabs: its details, its measurements, its history, and All for the whole page
+// (its history then among the details)
+type Tab_ = 'details' | 'measurements' | 'history' | 'all';
+const kTabs_: { name: Tab_; label: string }[] = [
+  { name: 'details', label: 'Details' },
+  { name: 'measurements', label: 'Measurements' },
+  { name: 'history', label: 'History' },
+  { name: 'all', label: 'All' },
+];
+
+// What this page last showed, for any network - kept in this browser
+const pageUserOptions = useViewOptions('Network-Page-User-Options', {
+  Tab: 'details' as Tab_,
+});
+if (!kTabs_.some((t) => t.name === pageUserOptions.value.Tab)) {
+  pageUserOptions.value.Tab = 'details';
+}
+function shows_(tab: Tab_): boolean {
+  return (
+    pageUserOptions.value.Tab === tab || pageUserOptions.value.Tab === 'all'
+  );
+}
+const detailsPart = computed(() =>
+  pageUserOptions.value.Tab === 'all' ? 'all' : 'details'
+);
+
+// an action of the details (its popups are in them): on the Details tab, if this one does not show them
+async function onDetails_(action: (details: any) => void) {
+  if (!shows_('details')) {
+    pageUserOptions.value.Tab = 'details';
+    await nextTick();
+  }
+  action(networkDetails.value);
+}
 function doEditName() {
-  networkDetails.value?.editName();
+  void onDetails_((d) => d?.editName());
 }
 function doEditNotes() {
-  networkDetails.value?.editNotes();
+  void onDetails_((d) => d?.editNotes());
 }
 
 watch(
@@ -69,8 +112,25 @@ watch(
 </script>
 
 <template>
-  <q-page padding class="justify-center row">
-    <q-card class="pageCard col-11">
+  <q-page padding class="justify-center row content-start">
+    <q-tabs
+      v-model="pageUserOptions.Tab"
+      dense
+      no-caps
+      align="left"
+      active-color="primary"
+      indicator-color="primary"
+      class="col-11 text-grey-8"
+    >
+      <q-tab
+        v-for="t in kTabs_"
+        :key="t.name"
+        :name="t.name"
+        :label="t.label"
+      />
+    </q-tabs>
+    <q-separator class="col-11 tabsSeparator" />
+    <q-card v-if="shows_('details')" class="pageCard col-11">
       <q-card-section class="text-subtitle2" style="padding-bottom: 0">
         Network
         {{
@@ -82,15 +142,39 @@ watch(
           ref="networkDetails"
           :network="network"
           v-if="network"
+          :part="detailsPart"
           :showExtraDetails="true"
           :allowEdit="true"
         />
       </q-card-section>
     </q-card>
     <MeasurementsCard
-      v-if="network"
-      class="col-11 q-mt-md"
+      v-if="network && shows_('measurements')"
+      class="col-11"
+      :class="{ 'q-mt-md': shows_('details') }"
       :of="{ network: network.id }"
     />
+    <q-card v-if="pageUserOptions.Tab === 'history'" class="pageCard col-11">
+      <q-card-section class="text-subtitle2" style="padding-bottom: 0">
+        History of
+        {{
+          network == null ? 'loading...' : '"' + GetNetworkName(network) + '"'
+        }}
+      </q-card-section>
+      <q-card-section style="margin-top: 0">
+        <NetworkDetails
+          :network="network"
+          v-if="network"
+          part="history"
+          :showExtraDetails="true"
+        />
+      </q-card-section>
+    </q-card>
   </q-page>
 </template>
+
+<style scoped lang="scss">
+.tabsSeparator {
+  margin-bottom: 1.2em;
+}
+</style>

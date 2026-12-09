@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, computed, ComputedRef, ref, watch } from "vue";
+import { onMounted, onUnmounted, computed, ComputedRef, PropType, ref, watch } from "vue";
 import { Notify } from "quasar";
 import JsonViewer from "vue-json-viewer";
 
@@ -41,7 +41,18 @@ const props = defineProps({
   includeLinkToDetailsPage: { type: Boolean, required: false, default: false },
   showExtraDetails: { type: Boolean, required: false, default: false },
   allowEdit: { type: Boolean, required: false, default: false },
+  // which part to show: all of it, the details without the history, or the history alone (with showExtraDetails)
+  part: {
+    type: String as PropType<"all" | "details" | "history">,
+    required: false,
+    default: "all",
+  },
 });
+
+// whether this shows the history - so fetches it
+const showsHistory_ = computed(
+  () => props.showExtraDetails && props.part !== "details"
+);
 
 // const emit = defineEmits(["update:userOverrides"]);
 
@@ -74,7 +85,7 @@ function doFetches() {
     store.fetchNetworks([props.networkId]);
   }
   store.fetchActiveDevices();
-  if (currentNetwork.value != null && props.showExtraDetails) {
+  if (currentNetwork.value != null && showsHistory_.value) {
     fetchHistory_(currentNetwork.value.id);
   }
 }
@@ -97,10 +108,10 @@ async function fetchHistory_(id: string) {
 }
 
 watch(
-  () => currentNetwork.value?.id,
+  () => (showsHistory_.value ? currentNetwork.value?.id : undefined),
   (id) => {
     history.value = undefined;
-    if (id && props.showExtraDetails) {
+    if (id) {
       fetchHistory_(id);
     }
   },
@@ -200,7 +211,7 @@ const aliases = computed<string[] | undefined>(() => {
 </script>
 
 <template>
-  <div v-if="currentNetwork" class="q-pa-sm">
+  <div v-if="currentNetwork && props.part !== 'history'" class="q-pa-sm">
     <Link2DetailsPage
       :link="'/#/network/' + currentNetwork.id"
       v-if="props.includeLinkToDetailsPage"
@@ -343,7 +354,7 @@ const aliases = computed<string[] | undefined>(() => {
       </div>
       <div class="col">{{ currentNetwork.DNSServers.join(", ") }}</div>
     </div>
-    <div class="row" v-if="props.showExtraDetails && history && history.length">
+    <div class="row" v-if="showsHistory_ && history && history.length">
       <div class="col-3">History</div>
       <div class="col">
         <HistoryTable :rows="history" :columns="historyColumns_" />
@@ -383,6 +394,17 @@ const aliases = computed<string[] | undefined>(() => {
           class="debugInfoJSONViewers"
         />
       </div>
+    </div>
+  </div>
+  <div v-else-if="currentNetwork && props.part === 'history'" class="q-pa-sm">
+    <HistoryTable
+      v-if="history?.length"
+      :rows="history"
+      :columns="historyColumns_"
+    />
+    <div v-else-if="history" class="text-grey-8">No history.</div>
+    <div v-else class="row justify-center q-pa-md">
+      <q-spinner size="2em" />
     </div>
   </div>
 </template>

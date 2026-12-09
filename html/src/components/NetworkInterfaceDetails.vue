@@ -29,12 +29,20 @@ interface Props {
   includeLinkToDetailsPage?: boolean;
   showExtraDetails?: boolean;
   showInactiveInterfaces?: boolean;
+  // which part to show: all of it, the details without the history, or the history alone (with showExtraDetails)
+  part?: 'all' | 'details' | 'history';
 }
 const props = withDefaults(defineProps<Props>(), {
   includeLinkToDetailsPage: false,
   showExtraDetails: false,
   showInactiveInterfaces: true,
+  part: 'all',
 });
+
+// whether this shows the history - so fetches it
+const showsHistory_ = computed(
+  () => props.showExtraDetails && props.part !== 'details'
+);
 
 let polling: undefined | NodeJS.Timeout;
 
@@ -52,7 +60,7 @@ function doFetches() {
     if (currentNetworkInterface.value.attachedToDevices) {
       store.fetchDevices(currentNetworkInterface.value.attachedToDevices);
     }
-    if (props.showExtraDetails) {
+    if (showsHistory_.value) {
       fetchHistory_(currentNetworkInterface.value.id);
     }
   }
@@ -76,10 +84,10 @@ async function fetchHistory_(id: string) {
 }
 
 watch(
-  () => currentNetworkInterface.value?.id,
+  () => (showsHistory_.value ? currentNetworkInterface.value?.id : undefined),
   (id) => {
     history.value = undefined;
-    if (id && props.showExtraDetails) {
+    if (id) {
       fetchHistory_(id);
     }
   },
@@ -154,7 +162,10 @@ function isShown() {
 </script>
 
 <template>
-  <div v-if="currentNetworkInterface && isShown()" class="q-pa-sm">
+  <div
+    v-if="currentNetworkInterface && isShown() && props.part !== 'history'"
+    class="q-pa-sm"
+  >
     <div class="row" v-if="currentNetworkInterface?.friendlyName">
       <div class="col-3">Friendly Name</div>
       <div class="col">
@@ -253,7 +264,7 @@ function isShown() {
         </span>
       </div>
     </div>
-    <div class="row" v-if="props.showExtraDetails && history && history.length">
+    <div class="row" v-if="showsHistory_ && history && history.length">
       <div class="col-3">History</div>
       <div class="col">
         <HistoryTable :rows="history" :columns="historyColumns_" />
@@ -382,6 +393,20 @@ function isShown() {
           class="debugInfoJSONViewers"
         />
       </div>
+    </div>
+  </div>
+  <div
+    v-else-if="currentNetworkInterface && props.part === 'history'"
+    class="q-pa-sm"
+  >
+    <HistoryTable
+      v-if="history?.length"
+      :rows="history"
+      :columns="historyColumns_"
+    />
+    <div v-else-if="history" class="text-grey-8">No history.</div>
+    <div v-else class="row justify-center q-pa-md">
+      <q-spinner size="2em" />
     </div>
   </div>
 </template>

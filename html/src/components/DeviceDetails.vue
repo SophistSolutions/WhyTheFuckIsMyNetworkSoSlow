@@ -50,6 +50,8 @@ interface Props {
   showInactiveInterfaces?: boolean;
   showSeenDetails?: boolean;
   allowEdit?: boolean;
+  // which part to show: all of it, the details without the history, or the history alone (with showExtraDetails)
+  part?: 'all' | 'details' | 'history';
 }
 const props = withDefaults(defineProps<Props>(), {
   includeLinkToDetailsPage: false,
@@ -58,7 +60,13 @@ const props = withDefaults(defineProps<Props>(), {
   showInactiveInterfaces: true,
   showSeenDetails: false,
   allowEdit: false,
+  part: 'all',
 });
+
+// whether this shows the history - so fetches it
+const showsHistory_ = computed(
+  () => props.showExtraDetails && props.part !== 'details'
+);
 
 let polling: undefined | NodeJS.Timeout;
 var isRescanning: Ref<boolean> = ref(false);
@@ -96,7 +104,7 @@ function doFetches() {
   }
   if (currentDevice.value) {
     store.fetchNetworks(Object.keys(currentDevice.value.attachedNetworks));
-    if (props.showExtraDetails) {
+    if (showsHistory_.value) {
       fetchHistory_(currentDevice.value.id);
     }
   }
@@ -215,10 +223,10 @@ async function fetchHistory_(id: string) {
 }
 
 watch(
-  () => currentDevice.value?.id,
+  () => (showsHistory_.value ? currentDevice.value?.id : undefined),
   (id) => {
     history.value = undefined;
-    if (id && props.showExtraDetails) {
+    if (id) {
       fetchHistory_(id);
     }
   },
@@ -302,7 +310,7 @@ const aliases = computed<string[] | undefined>(() => {
 </script>
 
 <template>
-  <div v-if="currentDevice" class="q-pa-sm">
+  <div v-if="currentDevice && props.part !== 'history'" class="q-pa-sm">
     <div class="row">
       <div class="col-3">Name</div>
       <div class="col">
@@ -513,7 +521,7 @@ const aliases = computed<string[] | undefined>(() => {
         }}</span>
       </div>
     </div>
-    <div class="row" v-if="props.showExtraDetails && history && history.length">
+    <div class="row" v-if="showsHistory_ && history && history.length">
       <div class="col-3">History</div>
       <div class="col">
         <HistoryTable :rows="history" :columns="historyColumns_" />
@@ -545,6 +553,17 @@ const aliases = computed<string[] | undefined>(() => {
       <div class="col">
         <json-viewer :value="currentDevice.debugProps" :expand-depth="0" copyable sort class="debugInfoJSONViewers" />
       </div>
+    </div>
+  </div>
+  <div v-else-if="currentDevice && props.part === 'history'" class="q-pa-sm">
+    <HistoryTable
+      v-if="history?.length"
+      :rows="history"
+      :columns="historyColumns_"
+    />
+    <div v-else-if="history" class="text-grey-8">No history.</div>
+    <div v-else class="row justify-center q-pa-md">
+      <q-spinner size="2em" />
     </div>
   </div>
 </template>

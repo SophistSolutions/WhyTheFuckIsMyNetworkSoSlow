@@ -9,6 +9,7 @@ import { INetworkInterface } from '../models/network/INetworkInterface';
 import NetworkInterfaceDetails from '../components/NetworkInterfaceDetails.vue';
 
 import { useNetStateStore } from '../stores/Net-State-store';
+import { useViewOptions } from 'src/utils/ViewOptions';
 
 const $q = useQuasar();
 const store = useNetStateStore();
@@ -32,6 +33,31 @@ onMounted(() => {
 onUnmounted(() => {
   clearInterval(polling);
 });
+
+// The page's tabs: its details, its history, and All for the whole page
+// (its history then among the details)
+type Tab_ = 'details' | 'history' | 'all';
+const kTabs_: { name: Tab_; label: string }[] = [
+  { name: 'details', label: 'Details' },
+  { name: 'history', label: 'History' },
+  { name: 'all', label: 'All' },
+];
+
+// What this page last showed, for any network interface - kept in this browser
+const pageUserOptions = useViewOptions('Network-Interface-Page-User-Options', {
+  Tab: 'details' as Tab_,
+});
+if (!kTabs_.some((t) => t.name === pageUserOptions.value.Tab)) {
+  pageUserOptions.value.Tab = 'details';
+}
+function shows_(tab: Tab_): boolean {
+  return (
+    pageUserOptions.value.Tab === tab || pageUserOptions.value.Tab === 'all'
+  );
+}
+const detailsPart = computed(() =>
+  pageUserOptions.value.Tab === 'all' ? 'all' : 'details'
+);
 
 let networkInterface: ComputedRef<INetworkInterface | undefined> = computed(
   () => {
@@ -76,8 +102,25 @@ watch(
 </script>
 
 <template>
-  <q-page padding class="justify-center row">
-    <q-card class="pageCard col-11">
+  <q-page padding class="justify-center row content-start">
+    <q-tabs
+      v-model="pageUserOptions.Tab"
+      dense
+      no-caps
+      align="left"
+      active-color="primary"
+      indicator-color="primary"
+      class="col-11 text-grey-8"
+    >
+      <q-tab
+        v-for="t in kTabs_"
+        :key="t.name"
+        :name="t.name"
+        :label="t.label"
+      />
+    </q-tabs>
+    <q-separator class="col-11 tabsSeparator" />
+    <q-card v-if="shows_('details')" class="pageCard col-11">
       <q-card-section class="text-subtitle2" style="padding-bottom: 0">
         Network Interface
         {{
@@ -90,9 +133,34 @@ watch(
         <NetworkInterfaceDetails
           :networkInterface="networkInterface"
           v-if="networkInterface"
+          :part="detailsPart"
+          :showExtraDetails="true"
+        />
+      </q-card-section>
+    </q-card>
+    <q-card v-if="pageUserOptions.Tab === 'history'" class="pageCard col-11">
+      <q-card-section class="text-subtitle2" style="padding-bottom: 0">
+        History of
+        {{
+          networkInterface == null
+            ? 'loading...'
+            : '"' + networkInterface.friendlyName + '"'
+        }}
+      </q-card-section>
+      <q-card-section style="margin-top: 0">
+        <NetworkInterfaceDetails
+          :networkInterface="networkInterface"
+          v-if="networkInterface"
+          part="history"
           :showExtraDetails="true"
         />
       </q-card-section>
     </q-card>
   </q-page>
 </template>
+
+<style scoped lang="scss">
+.tabsSeparator {
+  margin-bottom: 1.2em;
+}
+</style>
