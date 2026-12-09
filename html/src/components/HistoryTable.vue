@@ -1,6 +1,7 @@
 <script setup lang="ts" generic="ROW extends IHistoryRowFields">
 import { computed } from 'vue';
 
+import { IDateTimeRange } from 'src/models/common/IDateTimeRange';
 import {
   IHistoryCellItem,
   IHistoryColumn,
@@ -12,8 +13,10 @@ import {
 } from 'src/models/network/Utils';
 
 // A rollup's history: one line per snapshot rolled into it (rows come most recently seen first), its When column, then
-// columns, then who saw it and in which run. A cell the same as the one above it shows a ditto mark (its title gives the
-// value), so what changed from row to row stands out - except When, and an empty cell.
+// columns, then who saw it and in which run. Consecutive snapshots of one observer that differ only in their run (each
+// start of WTF begins a run) share a line: When spans them all, and its title lists each run's. A cell the same as the
+// one above it shows a ditto mark (its title gives the value), so what changed from line to line stands out - except
+// When, and an empty cell.
 const props = defineProps<{
   rows: ROW[];
   columns: IHistoryColumn<ROW>[];
@@ -28,7 +31,8 @@ interface ICell_ {
 }
 
 interface IRowView_ {
-  row: ROW;
+  rows: ROW[]; // the snapshots on this line (at least one), most recently seen first
+  when?: IDateTimeRange; // from the earliest's start to the latest's end
   cells: ICell_[];
   observerDitto: boolean;
   runDitto: boolean;
@@ -45,29 +49,76 @@ function cellText_(items: IHistoryCellItem[]): string {
   return items.map((x) => x.text).join(', ');
 }
 
+function spanOf_(rows: ROW[]): IDateTimeRange | undefined {
+  const times = (f: (r: IDateTimeRange) => Date | undefined) =>
+    rows.flatMap((r) => {
+      const d = r.when ? f(r.when) : undefined;
+      return d ? [d.getTime()] : [];
+    });
+  const lowers = times((r) => r.lowerBound);
+  const uppers = times((r) => r.upperBound);
+  if (lowers.length === 0 && uppers.length === 0) {
+    return undefined;
+  }
+  return {
+    lowerBound: lowers.length > 0 ? new Date(Math.min(...lowers)) : undefined,
+    upperBound: uppers.length > 0 ? new Date(Math.max(...uppers)) : undefined,
+  };
+}
+
 const rowViews_ = computed<IRowView_[]>(() => {
+  // the lines: consecutive rows of one observer, with the same cells
+  const lines: { rows: ROW[]; items: IHistoryCellItem[][] }[] = [];
+  for (const row of props.rows) {
+    const items = props.columns.map((c) => c.cell(row));
+    const last = lines[lines.length - 1];
+    if (
+      last !== undefined &&
+      last.rows[0].observer === row.observer &&
+      items.every((x, ci) => sameItems_(x, last.items[ci]))
+    ) {
+      last.rows.push(row);
+    } else {
+      lines.push({ rows: [row], items });
+    }
+  }
   let above: IRowView_ | undefined;
-  return props.rows.map((row) => {
-    const cells = props.columns.map((c, ci) => {
-      const items = c.cell(row);
-      return {
+  return lines.map((line) => {
+    const result: IRowView_ = {
+      rows: line.rows,
+      when: line.rows.length > 1 ? spanOf_(line.rows) : line.rows[0].when,
+      cells: line.items.map((items, ci) => ({
         items,
         ditto:
           above !== undefined &&
           items.length > 0 &&
           sameItems_(items, above.cells[ci].items),
-      };
-    });
-    const result: IRowView_ = {
-      row,
-      cells,
-      observerDitto: above?.row.observer === row.observer,
-      runDitto: above?.row.run === row.run,
+      })),
+      observerDitto: above?.rows[0].observer === line.rows[0].observer,
+      runDitto:
+        above !== undefined &&
+        above.rows.length === 1 &&
+        line.rows.length === 1 &&
+        above.rows[0].run === line.rows[0].run,
     };
     above = result;
     return result;
   });
 });
+
+// the Observer / Run cell's title: the observer, and each run with when it saw the object
+function observerRunTitle_(v: IRowView_): string {
+  const observer = 'observer ' + v.rows[0].observer;
+  if (v.rows.length === 1) {
+    return observer + ', run ' + v.rows[0].run;
+  }
+  return [
+    `${observer}, ${v.rows.length} runs:`,
+    ...v.rows.map(
+      (r) => `run ${r.run}: ${FormatIDateTimeRangeAsTimes(r.when) ?? '?'}`
+    ),
+  ].join('\n');
+}
 
 function shortID_(id: string): string {
   return id.substring(0, 8);
@@ -86,9 +137,9 @@ function shortID_(id: string): string {
       </tr>
     </thead>
     <tbody>
-      <tr v-for="v in rowViews_" :key="v.row.id">
-        <td :title="FormatIDateTimeRange(v.row.when)">
-          {{ FormatIDateTimeRangeAsTimes(v.row.when) ?? '?' }}
+      <tr v-for="v in rowViews_" :key="v.rows[0].id">
+        <td :title="FormatIDateTimeRange(v.when)">
+          {{ FormatIDateTimeRangeAsTimes(v.when) ?? '?' }}
         </td>
         <template v-for="(cell, ci) in v.cells" :key="props.columns[ci].label">
           <td
@@ -106,15 +157,13 @@ function shortID_(id: string): string {
             </template>
           </td>
         </template>
-        <td
-          class="text-no-wrap"
-          :title="'observer ' + v.row.observer + ', run ' + v.row.run"
-        >
+        <td class="text-no-wrap" :title="observerRunTitle_(v)">
           <span v-if="v.observerDitto" class="idDitto">{{ kDitto_ }}</span>
-          <span v-else>{{ shortID_(v.row.observer) }}</span>
+          <span v-else>{{ shortID_(v.rows[0].observer) }}</span>
           /
-          <span v-if="v.runDitto" class="idDitto">{{ kDitto_ }}</span>
-          <span v-else>{{ shortID_(v.row.run) }}</span>
+          <span v-if="v.rows.length > 1">{{ v.rows.length }} runs</span>
+          <span v-else-if="v.runDitto" class="idDitto">{{ kDitto_ }}</span>
+          <span v-else>{{ shortID_(v.rows[0].run) }}</span>
         </td>
       </tr>
     </tbody>
