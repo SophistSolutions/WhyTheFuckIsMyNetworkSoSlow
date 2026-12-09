@@ -502,9 +502,13 @@ const pagination = computed({
           <template v-slot:body="props">
             <q-tr :props="props">
               <q-td :props="props" key="name">
-                <ReadOnlyTextWithHover :message="props.row.name" :link="'/#/device/' + props.row.id" />
-                <q-icon v-if="props.row.userOverrides?.watch" name="mdi-eye-outline" size="xs" class="q-ml-xs"
-                  title="Watched: probed with every measurement burst" />
+                <!-- a long name is cut short, never the mark after it -->
+                <div class="row no-wrap items-center">
+                  <ReadOnlyTextWithHover class="truncateWithElipsis" style="min-width: 0" :message="props.row.name"
+                    :link="'/#/device/' + props.row.id" />
+                  <q-icon v-if="props.row.userOverrides?.watch" name="mdi-eye-outline" size="xs" class="q-ml-xs"
+                    style="flex: none" title="Watched: probed with every measurement burst" />
+                </div>
               </q-td>
               <q-td :props="props" key="type">
                 <span v-for="(t, i) in ComputeDeviceTypeIconURLs(props.row.type)" :key="i">
