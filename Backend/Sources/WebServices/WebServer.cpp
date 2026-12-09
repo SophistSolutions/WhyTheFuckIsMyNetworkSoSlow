@@ -156,6 +156,19 @@ namespace {
 }
 
 namespace {
+    // the measurement routes' day argument (YYYY-MM-DD, UTC), if given
+    optional<Time::Date> DayArgument_ (Message& m)
+    {
+        Mapping<String, DataExchange::VariantValue> args = PickoutParamValues (m.rwRequest ());
+        if (auto o = args.Lookup ("day"sv)) {
+            return ClientErrorException::TreatExceptionsAsClientError (
+                [&] () { return Time::Date::Parse (o->As<String> (), locale::classic (), String{Time::Date::kISO8601Format}); });
+        }
+        return nullopt;
+    }
+}
+
+namespace {
     const FileSystemRequestHandler::Options kStaticSiteHandlerOptions_{[] () {
         Sequence<pair<RegularExpression, CacheControl>> kFSCacheControlSettings_{
             /*
@@ -318,6 +331,13 @@ public:
                       WriteResponse (m.rwResponse (), kDevices_, History::kMapper.FromObject (fWSAPI_->GetDeviceHistory (id)));
                   }},
               Route{
+                  "api/v1/devices/([^/]+)/measurements"_RegEx,
+                  [this] (Message& m, const String& id) {
+                      ActiveCallCounter_ acc{*this};
+                      WriteResponse (m.rwResponse (), kMeasurements_,
+                                     Measurements::kMapper.FromObject (fWSAPI_->GetDeviceMeasurements (id, DayArgument_ (m))));
+                  }},
+              Route{
                   "api/v1/devices/(.+)"_RegEx,
                   [this] (Message& m, const String& id) {
                       ActiveCallCounter_ acc{*this};
@@ -390,6 +410,13 @@ public:
                       WriteResponse (m.rwResponse (), kNetworks_, History::kMapper.FromObject (fWSAPI_->GetNetworkHistory (id)));
                   }},
               Route{
+                  "api/v1/networks/([^/]+)/measurements"_RegEx,
+                  [this] (Message& m, const String& id) {
+                      ActiveCallCounter_ acc{*this};
+                      WriteResponse (m.rwResponse (), kMeasurements_,
+                                     Measurements::kMapper.FromObject (fWSAPI_->GetNetworkMeasurements (id, DayArgument_ (m))));
+                  }},
+              Route{
                   "api/v1/networks/(.+)"_RegEx,
                   [this] (Message& m, const String& id) {
                       ActiveCallCounter_ acc{*this};
@@ -413,14 +440,8 @@ public:
               Route{
                   "api/v1/measurements(/?)"_RegEx,
                   [this] (Message& m) {
-                      ActiveCallCounter_                          acc{*this};
-                      Mapping<String, DataExchange::VariantValue> args = PickoutParamValues (m.rwRequest ());
-                      optional<Time::Date>                        day;
-                      if (auto o = args.Lookup ("day"sv)) {
-                          day = ClientErrorException::TreatExceptionsAsClientError (
-                              [&] () { return Time::Date::Parse (o->As<String> (), locale::classic (), String{Time::Date::kISO8601Format}); });
-                      }
-                      WriteResponse (m.rwResponse (), kMeasurements_, Measurements::kMapper.FromObject (fWSAPI_->GetMeasurements (day)));
+                      ActiveCallCounter_ acc{*this};
+                      WriteResponse (m.rwResponse (), kMeasurements_, Measurements::kMapper.FromObject (fWSAPI_->GetMeasurements (DayArgument_ (m))));
                   }},
 
               Route{
@@ -705,8 +726,11 @@ const WebServiceMethodDescription WebServer::Rep_::kMeasurements_{
     Set<String>{IO::Network::HTTP::Methods::kGet},
     InternetMediaTypes::kJSON,
     {},
-    Sequence<String>{"curl http://localhost/api/v1/measurements"sv, "curl http://localhost/api/v1/measurements?day=2026-12-07"sv},
+    Sequence<String>{"curl http://localhost/api/v1/measurements"sv, "curl http://localhost/api/v1/measurements?day=2026-12-07"sv,
+                     "curl http://localhost/api/v1/devices/{ID}/measurements?day=2026-12-07"sv,
+                     "curl http://localhost/api/v1/networks/{ID}/measurements?day=2026-12-07"sv},
     Sequence<String>{"Fetch one day's measurements (UTC): a document per series and interval length - what it measures (its kind, the network as seen, its target), and its intervals' values by column (5-minute intervals, unless the settings say otherwise), the Nth the interval starting N intervals after midnight UTC; null where none was measured. Round-trip times are in milliseconds."sv,
+                     "devices/{ID}/measurements: those of the series measuring that device - probing it, and for this host's device, what is read from its OS (Wi-Fi, traffic). networks/{ID}/measurements: those of the series measured on that network. Rollup decides which device or network a series belongs to."sv,
                      "[day=YYYY-MM-DD]? - today (UTC) if omitted"sv},
 };
 const WebServiceMethodDescription WebServer::Rep_::kSettings_{

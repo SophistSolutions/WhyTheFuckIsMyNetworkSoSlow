@@ -265,13 +265,24 @@ export async function rescanDevice(deviceID: string): Promise<void> {
   }
 }
 
-// the measurement day documents of day (UTC, YYYY-MM-DD) - one per series and interval length
+// a device or a network, by ID, whose measurements to fetch
+export type MeasurementsOf = { device: string } | { network: string };
+
+// the measurement day documents of day (UTC, YYYY-MM-DD) - one per series and interval length; of a device or network,
+// those of the series measuring it
 export async function fetchMeasurements(
-  day: string
+  day: string,
+  of?: MeasurementsOf
 ): Promise<IMeasurementDay[]> {
+  const path =
+    of === undefined
+      ? 'measurements'
+      : 'device' in of
+      ? `devices/${of.device}/measurements`
+      : `networks/${of.network}/measurements`;
   try {
     const response: Response = await fetch(
-      `${gRuntimeConfiguration.API_ROOT}/api/v1/measurements?day=${day}`,
+      `${gRuntimeConfiguration.API_ROOT}/api/v1/${path}?day=${day}`,
       kFetchOptions_
     );
     throwIfError_(response);

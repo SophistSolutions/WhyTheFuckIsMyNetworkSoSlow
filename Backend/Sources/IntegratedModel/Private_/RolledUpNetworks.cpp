@@ -291,6 +291,27 @@ optional<Sequence<Network>> RolledUpNetworks::GetAggregatedNetworks (const GUID&
     return result;
 }
 
+optional<GUID> RolledUpNetworks::FindMeasuredNetworkID (const WebServices::Model::Measurements::Series& series) const
+{
+    // the network as the series saw it, unaggregated - as one merged in is - seen through the interfaces with the IDs it names
+    Network seenAs;
+    seenAs.fNetworkAddresses         = series.fNetworkAddresses;
+    seenAs.fGateways                 = series.fGateways;
+    seenAs.fGatewayHardwareAddresses = series.fGatewayHardwareAddresses;
+    for (const NetworkInterface& i : fUseNetworkInterfaceRollups.GetRawNetworkInterfaces ()) {
+        if (series.fInterfaces.Contains (i.fInternalInterfaceID)) {
+            seenAs.fAttachedInterfaces += i.fID;
+        }
+    }
+    if (seenAs.fNetworkAddresses.empty () and seenAs.fGateways.empty () and seenAs.fAttachedInterfaces.empty ()) {
+        return nullopt;
+    }
+    if (optional<Network> rollup = FindRollup_ (seenAs, GetIdentity_ (seenAs))) {
+        return GetMergeTarget_ (*rollup).fID;
+    }
+    return nullopt;
+}
+
 Network RolledUpNetworks::GetMergeTarget_ (const Network& rollup) const
 {
     GUID targetID = ResolveMergedID (rollup.fID);

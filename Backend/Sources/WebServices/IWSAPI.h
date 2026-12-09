@@ -97,6 +97,20 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices {
 
     public:
         /**
+         *  Of GetMeasurements (day), those of the series that measure the device id names
+         *  (IntegratedModel::Mgr::GetDeviceMeasurementDays)
+         */
+        virtual Sequence<Measurements::Day> GetDeviceMeasurements (const String& id, const optional<Time::Date>& day) const = 0;
+
+    public:
+        /**
+         *  Of GetMeasurements (day), those of the series measured on the network id names
+         *  (IntegratedModel::Mgr::GetNetworkMeasurementDays)
+         */
+        virtual Sequence<Measurements::Day> GetNetworkMeasurements (const String& id, const optional<Time::Date>& day) const = 0;
+
+    public:
+        /**
          *  curl  http://localhost/api/v1/settings
          *      the settings kept in the database - the defaults, if none are stored
          */

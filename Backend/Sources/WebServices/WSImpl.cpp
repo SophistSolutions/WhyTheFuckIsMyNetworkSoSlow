@@ -703,6 +703,28 @@ Sequence<Measurements::Day> WSImpl::GetMeasurements (const optional<Time::Date>&
     return IntegratedModel::Mgr::sThe.GetMeasurementDays (day.value_or (DateTime::NowUTC ().GetDate ()));
 }
 
+Sequence<Measurements::Day> WSImpl::GetDeviceMeasurements (const String& id, const optional<Time::Date>& day) const
+{
+    Debug::TimingTrace                              ttrc{L"WSImpl::GetDeviceMeasurements", 100ms};
+    Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
+    GUID deviceID = ClientErrorException::TreatExceptionsAsClientError ([&] () { return GUID{id}; });
+    if (auto r = IntegratedModel::Mgr::sThe.GetDeviceMeasurementDays (deviceID, day.value_or (DateTime::NowUTC ().GetDate ()))) {
+        return *r;
+    }
+    Throw (ClientErrorException{"no such id"sv});
+}
+
+Sequence<Measurements::Day> WSImpl::GetNetworkMeasurements (const String& id, const optional<Time::Date>& day) const
+{
+    Debug::TimingTrace                              ttrc{L"WSImpl::GetNetworkMeasurements", 100ms};
+    Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
+    GUID networkID = ClientErrorException::TreatExceptionsAsClientError ([&] () { return GUID{id}; });
+    if (auto r = IntegratedModel::Mgr::sThe.GetNetworkMeasurementDays (networkID, day.value_or (DateTime::NowUTC ().GetDate ()))) {
+        return *r;
+    }
+    Throw (ClientErrorException{"no such id"sv});
+}
+
 Settings WSImpl::GetSettings () const
 {
     Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;

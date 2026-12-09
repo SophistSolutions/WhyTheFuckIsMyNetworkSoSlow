@@ -6,6 +6,7 @@ import { watch } from 'vue';
 import { INetwork } from '../models/network/INetwork';
 import { GetNetworkName } from '../models/network/Utils';
 
+import MeasurementsCard from '../components/MeasurementsCard.vue';
 import NetworkDetails from '../components/NetworkDetails.vue';
 
 import { useNetStateStore } from '../stores/Net-State-store';
@@ -86,5 +87,10 @@ watch(
         />
       </q-card-section>
     </q-card>
+    <MeasurementsCard
+      v-if="network"
+      class="col-11 q-mt-md"
+      :of="{ network: network.id }"
+    />
   </q-page>
 </template>

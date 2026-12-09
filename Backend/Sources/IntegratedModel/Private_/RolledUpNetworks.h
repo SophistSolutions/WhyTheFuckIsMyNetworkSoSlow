@@ -99,6 +99,16 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
 
     public:
         /**
+         *  The ID of the rolled up network a measurement series was measured on: where a network seen as the series labels it
+         *  (its address ranges, gateways and their hardware addresses, the interfaces with the IDs it names) would be rolled
+         *  up - by user settings, then the Matching rules (Documentation/Design.md) - the user's merges followed. So a merge,
+         *  or a change of the rules, regroups measurements as it regroups networks. nullopt if no rollup would take it (MergeIn
+         *  would make it a new one), or the series was measured on no network (this host's TCP retransmits).
+         */
+        nonvirtual optional<GUID> FindMeasuredNetworkID (const WebServices::Model::Measurements::Series& series) const;
+
+    public:
+        /**
          *  Modify this set of rolled up networks with this net2MergeIn. If we've seen this network before (by ID)
          *  possibly remove it from some rollup, and possibly even remove that (if now empty) rollup.
          *

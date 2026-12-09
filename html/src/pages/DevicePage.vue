@@ -7,6 +7,7 @@ import { useQuasar } from "quasar";
 
 // Components
 import DeviceDetails from "../components/DeviceDetails.vue";
+import MeasurementsCard from "../components/MeasurementsCard.vue";
 
 import { useNetStateStore } from "../stores/Net-State-store";
 import { useViewOptions } from "src/utils/ViewOptions";
@@ -137,5 +138,10 @@ const pageUserOptions = useViewOptions("Device-Page-User-Options", {
         />
       </q-card-section>
     </q-card>
+    <MeasurementsCard
+      v-if="device"
+      class="col-11 q-mt-md"
+      :of="{ device: device.id }"
+    />
   </q-page>
 </template>

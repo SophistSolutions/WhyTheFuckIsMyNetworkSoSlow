@@ -158,6 +158,24 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel {
 
     public:
         /**
+         *  Of GetMeasurementDays (day), those of the series that measure the device GetDevice (id) returns: a series probing
+         *  it - at an address it has on the network the series was measured on - and, for this host's device, what is read
+         *  from its OS (Wi-Fi, traffic). Rollup decides, as it decides the device itself, so a merge regroups them too.
+         *  nullopt if there is no such device.
+         */
+        nonvirtual optional<Sequence<Measurements::Day>> GetDeviceMeasurementDays (const Common::GUID&                    id,
+                                                                                   const Stroika::Foundation::Time::Date& day) const;
+
+    public:
+        /**
+         *  As GetDeviceMeasurementDays, those of the series measured on the network GetNetwork (id) returns - probing its
+         *  gateways, and the ISP and public hosts through it; and read from this host's interfaces on it
+         */
+        nonvirtual optional<Sequence<Measurements::Day>> GetNetworkMeasurementDays (const Common::GUID&                    id,
+                                                                                    const Stroika::Foundation::Time::Date& day) const;
+
+    public:
+        /**
          *  The settings stored in the database - the defaults, if none are
          */
         nonvirtual WebServices::Model::Settings GetSettings () const;
