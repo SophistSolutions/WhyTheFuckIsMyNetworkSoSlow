@@ -47,6 +47,16 @@ onUnmounted(() => {
 
 const route = useRoute();
 
+// the router keeps this page when the route moves to another device: fetch that one at once, not at the next poll
+watch(
+  () => route.params.id,
+  (id) => {
+    if (typeof id === "string") {
+      store.fetchDevice(id);
+    }
+  }
+);
+
 let device: ComputedRef<IDevice | null> = computed(() => {
   return store.getDevice(route.params.id as string);
 });

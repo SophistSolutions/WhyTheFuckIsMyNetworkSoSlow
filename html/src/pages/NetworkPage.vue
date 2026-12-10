@@ -39,6 +39,16 @@ onMounted(() => {
   }, 15 * 1000);
 });
 
+// the router keeps this page when the route moves to another network: fetch that one at once, not at the next poll
+watch(
+  () => route.params.id,
+  (id) => {
+    if (typeof id === 'string') {
+      store.fetchNetworks([id]);
+    }
+  }
+);
+
 const networkDetails: Ref<any> = ref(null);
 
 onUnmounted(() => {
