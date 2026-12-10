@@ -6,6 +6,7 @@ export interface IComponent {
   version: string;
 }
 export interface ICurrentMachine {
+  device?: string; // its device's ID (GET /api/v1/devices/{id}) - none until WTF's database has loaded
   operatingSystem: OperatingSystem;
   machineUptime?: string;
   runQLength?: number;

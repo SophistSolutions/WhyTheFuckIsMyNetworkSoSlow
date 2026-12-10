@@ -188,6 +188,18 @@ namespace {
         }
         return result;
     }
+
+    /*
+     *  This host's device - the machine WTF runs on - as rolled up: the rollup that merged in its current snapshot, under
+     *  the snapshot's ID
+     */
+    optional<GUID> ThisHostRollupID_ (const RollupSummary_::RolledUpDevices& deviceRollups)
+    {
+        AssertNotNull (sDBAccessMgr_);
+        optional<GUID> thisDeviceID = Discovery::DevicesMgr::sThe.GetThisDeviceID ();
+        optional<GUID> snapshotID   = thisDeviceID ? sDBAccessMgr_->GetCurrentDeviceSnapshotID (*thisDeviceID) : nullopt;
+        return snapshotID ? deviceRollups.MapAggregatedID2ItsRollupID (*snapshotID) : nullopt;
+    }
 }
 
 /*
@@ -253,6 +265,15 @@ optional<Sequence<History::DeviceRow>> IntegratedModel::Mgr::GetDeviceHistory (c
     Mapping<GUID, IntegratedModel::Private_::DBAccess::DeviceSnapshot> stored = sDBAccessMgr_->GetDeviceSnapshots ();
     return MostRecentFirst_ (
         devices->Map<Sequence<History::DeviceRow>> ([&] (const Device& d) { return MakeHistoryRow_ (d, stored, d.fSeen.EverSeen ()); }));
+}
+
+optional<GUID> IntegratedModel::Mgr::GetThisDeviceID () const
+{
+    AssertNotNull (sDBAccessMgr_);
+    if (not sDBAccessMgr_->GetFinishedInitialDBLoad ()) {
+        return nullopt; // no rollup IDs till then (CheckDatabaseLoadCompleted)
+    }
+    return ThisHostRollupID_ (RollupSummary_::RolledUpDevices::GetCached (sDBAccessMgr_.get ()));
 }
 
 std::optional<IntegratedModel::Device::UserOverridesType> IntegratedModel::Mgr::GetDeviceUserSettings (const GUID& id) const
@@ -417,10 +438,7 @@ namespace {
         }
         auto networkRollups = RollupSummary_::RolledUpNetworks::GetCached (sDBAccessMgr_.get ());
         // what is read from the OS is this host's: WTF stores only what it measured itself (Documentation/Design.md, Peers)
-        optional<GUID> thisDeviceID = Discovery::DevicesMgr::sThe.GetThisDeviceID ();
-        // the rollup merged in its snapshot, under the snapshot's ID
-        optional<GUID> thisDeviceSnapshotID = thisDeviceID ? sDBAccessMgr_->GetCurrentDeviceSnapshotID (*thisDeviceID) : nullopt;
-        bool isThisHost = thisDeviceSnapshotID and deviceRollups.MapAggregatedID2ItsRollupID (*thisDeviceSnapshotID) == device->fID;
+        bool isThisHost = ThisHostRollupID_ (deviceRollups) == device->fID;
         return [=] (const Measurements::Series& s) {
             if (not s.fTarget) {
                 return isThisHost;

@@ -917,6 +917,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
             Sequence<ComponentInfo> fComponentVersions;
 
             struct CurrentMachine {
+                optional<GUID>     fDevice; ///< its device (GET /api/v1/devices/{id}) - none until WTF's database has loaded
                 OperatingSystem    fOperatingSystem;
                 optional<Duration> fMachineUptime;
                 optional<double>   fTotalCPUUsage{};

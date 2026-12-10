@@ -1123,7 +1123,8 @@ String About::APIServerInfo::CurrentMachine::ToString () const
 {
     StringBuilder sb;
     sb << "{";
-    sb << "Operating-System: " << fOperatingSystem;
+    sb << "Device: " << fDevice;
+    sb << ", Operating-System: " << fOperatingSystem;
     sb << ", machine-Uptime: " << fMachineUptime;
     sb << ", total-CPU-Usage: " << fTotalCPUUsage;
     sb << ", run-Q-Length: " << fRunQLength;
@@ -1235,7 +1236,9 @@ const ObjectVariantMapper About::kMapper = [] () {
     });
     mapper.AddCommonType<Sequence<About::APIServerInfo::ComponentInfo>> ();
 
+    mapper.AddCommonType<optional<GUID>> ();
     mapper.AddClass<About::APIServerInfo::CurrentMachine> ({
+        {"device"sv, &About::APIServerInfo::CurrentMachine::fDevice},
         {"operatingSystem"sv, &About::APIServerInfo::CurrentMachine::fOperatingSystem},
         {"machineUptime"sv, &About::APIServerInfo::CurrentMachine::fMachineUptime},
         {"totalCPUUsage"sv, &About::APIServerInfo::CurrentMachine::fTotalCPUUsage},

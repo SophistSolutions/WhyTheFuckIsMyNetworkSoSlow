@@ -77,6 +77,13 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel {
 
     public:
         /**
+         *  The rolled up device of the machine WTF runs on, which every measurement is from - nullopt until the database
+         *  has loaded, and until Discovery has found it
+         */
+        nonvirtual optional<Common::GUID> GetThisDeviceID () const;
+
+    public:
+        /**
          *  The history of the rolled up device with this ID (History::Row), most recently seen first - nullopt if there is no
          *  such device
          */

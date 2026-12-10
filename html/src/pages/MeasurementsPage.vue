@@ -26,8 +26,11 @@ import {
   colored,
   color,
   fetchDeviceNames,
+  fetchHost,
   fetchInterfaceNames,
+  fetchNetworkNames,
   formatValue,
+  INames,
   IPoint,
   IReadoutParam,
   ISeries,
@@ -178,9 +181,20 @@ async function load() {
   }
 }
 
-async function loadInterfaceNames() {
-  interfaceNames.value = await fetchInterfaceNames();
+// what the series are named by (INames), and the machine they are measured from
+const networkNames = ref(new Map<string, string>());
+const host = ref<{ id: string; name: string } | undefined>();
+function loadNames() {
+  void fetchInterfaceNames().then((names) => (interfaceNames.value = names));
+  void fetchNetworkNames().then((names) => (networkNames.value = names));
+  void loadHost();
 }
+async function loadHost() {
+  host.value = await fetchHost();
+}
+const hosts = computed(() =>
+  host.value === undefined ? "This host's" : `${host.value.name}'s`
+);
 
 // the watched devices' names - fetched once one's series is shown, as all the devices are fetched for them
 const deviceNames = ref(new Map<string, string>());
@@ -191,6 +205,14 @@ watch(documents, (docs) => {
     void fetchDeviceNames().then((names) => (deviceNames.value = names));
   }
 });
+const names = computed(
+  (): INames => ({
+    interfaces: interfaceNames.value,
+    devices: deviceNames.value,
+    networks: networkNames.value,
+    host: host.value?.name,
+  })
+);
 
 function previousDay() {
   day.value = day.value.minus({ days: 1 });
@@ -206,11 +228,14 @@ function today() {
 let refreshTimer: ReturnType<typeof setInterval> | undefined;
 onMounted(() => {
   void load();
-  void loadInterfaceNames();
+  loadNames();
   void loadMeasuredOfName();
   refreshTimer = setInterval(() => {
     if (isToday.value) {
       void load();
+    }
+    if (host.value === undefined) {
+      void loadHost(); // till WTF's database has loaded, its device has no ID
     }
   }, kRefreshInterval_);
 });
@@ -226,13 +251,7 @@ watch(measuredOf, () => {
 });
 
 const allSeries = computed(() =>
-  seriesOfDays(
-    documents.value,
-    day.value,
-    dayEnd.value,
-    interfaceNames.value,
-    deviceNames.value
-  )
+  seriesOfDays(documents.value, day.value, dayEnd.value, names.value)
 );
 const seriesById = computed(
   () => new Map(allSeries.value.map((s) => [s.id, s]))
@@ -700,6 +719,13 @@ const readSummaries = computed(() =>
         />
         <q-spinner v-if="loading && !lastHour" size="1.4em" />
       </div>
+      <div class="hostLine text-grey-8">
+        Measured from
+        <router-link v-if="host" :to="`/device/${host.id}`">{{
+          host.name
+        }}</router-link
+        ><template v-else>this host</template>, the machine WTF runs on
+      </div>
       <q-tabs
         v-model="pageUserOptions.Tab"
         dense
@@ -839,7 +865,7 @@ const readSummaries = computed(() =>
           <div class="text-h6">Wi-Fi</div>
         </q-card-section>
         <q-card-section class="caption q-pt-xs">
-          This host's Wi-Fi, read from its OS: each interval's average. Signal
+          {{ hosts }} Wi-Fi, read from its OS: each interval's average. Signal
           quality: 0% is -100 dBm, 100% is -50 dBm. A new access point is a new
           line. Click a time for the details.
         </q-card-section>
@@ -889,7 +915,7 @@ const readSummaries = computed(() =>
         </q-card-section>
         <template v-if="traffic.length > 0">
           <q-card-section class="caption q-pt-xs">
-            This host's traffic through each network with a gateway, read from
+            {{ hosts }} traffic through each network with a gateway, read from
             its OS: each interval's average - received above the axis, sent
             below. Click a time for the details.
           </q-card-section>
@@ -1022,6 +1048,7 @@ const readSummaries = computed(() =>
 }
 
 .titleRow,
+.hostLine,
 .pageTabs,
 .errorBanner,
 .chartCard {
@@ -1034,6 +1061,10 @@ const readSummaries = computed(() =>
 }
 
 .titleRow {
+  margin-bottom: 0.2em;
+}
+
+.hostLine {
   margin-bottom: 0.6em;
 }
 

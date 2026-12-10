@@ -141,6 +141,7 @@ About WSImpl::GetAbout () const
         CurrentMachine    result;
         static const auto kOS_  = OperatingSystem{GetSystemConfiguration_ActualOperatingSystem ().fTokenName,
                                                   GetSystemConfiguration_ActualOperatingSystem ().fPrettyNameWithVersionDetails};
+        result.fDevice          = IntegratedModel::Mgr::sThe.GetThisDeviceID ();
         result.fOperatingSystem = kOS_;
         if (auto o = GetSystemConfiguration_BootInformation ().fBootedAt) {
             result.fMachineUptime = now - *o;

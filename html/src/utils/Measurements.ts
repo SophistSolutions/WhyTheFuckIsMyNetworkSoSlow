@@ -11,7 +11,14 @@ import {
   IMeasurementSeries,
   MeasurementKind,
 } from 'src/models/IMeasurements';
-import { fetchAllDevices, fetchNetworkInterfaces } from 'src/proxy/API';
+import { GetNetworkName, SortNetworks } from 'src/models/network/Utils';
+import {
+  fetchAboutInfo,
+  fetchAllDevices,
+  fetchAllNetworks,
+  fetchDevice,
+  fetchNetworkInterfaces,
+} from 'src/proxy/API';
 import { kPublicHostOperators } from 'src/utils/PublicHosts';
 
 // The kinds charted together, in the order listed
@@ -70,6 +77,7 @@ export interface ISeries {
   id: string; // for the charts and tables
   kind: MeasurementKind;
   name: string;
+  compactName?: string; // in the compact readout, if not name
   detail: string;
   interfaceName?: string;
   onGatewayNetwork: boolean; // on a network with a gateway: so not one inside this host (docker's, say)
@@ -86,6 +94,16 @@ export function utcDaysOf(start: DateTime, end: DateTime): string[] {
     }
   }
   return [...result];
+}
+
+// What series are named by - without one, an ID or address is shown: the interfaces', by their IDs in lower case
+// (fetchInterfaceNames); the watched devices', by each address they have (fetchDeviceNames); the networks', by each of
+// their CIDRs (fetchNetworkNames); and the host's (fetchHost)
+export interface INames {
+  interfaces: Map<string, string>;
+  devices: Map<string, string>;
+  networks: Map<string, string>;
+  host?: string;
 }
 
 // The interfaces' names, by their IDs in lower case, for the series read from them: without, their IDs are shown
@@ -118,23 +136,57 @@ export async function fetchDeviceNames(): Promise<Map<string, string>> {
   return names;
 }
 
+// The networks' names, by each of their CIDRs - of two with one, the one seen last: without, the CIDR is shown
+export async function fetchNetworkNames(): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  try {
+    for (const n of SortNetworks(await fetchAllNetworks())) {
+      for (const a of n.networkAddresses) {
+        if (!names.has(a)) {
+          names.set(a, GetNetworkName(n));
+        }
+      }
+    }
+  } catch {
+    // shown by CIDR
+  }
+  return names;
+}
+
+// The machine WTF runs on, which every measurement is from: its device's ID and name - undefined until known
+export async function fetchHost(): Promise<
+  { id: string; name: string } | undefined
+> {
+  try {
+    const id = (await fetchAboutInfo()).serverInfo.currentMachine.device;
+    return id === undefined
+      ? undefined
+      : { id, name: (await fetchDevice(id)).name };
+  } catch {
+    return undefined;
+  }
+}
+
 function seriesLabel_(
   s: IMeasurementSeries,
-  interfaceNames: Map<string, string>,
-  deviceNames: Map<string, string>
-): Pick<ISeries, 'name' | 'detail' | 'interfaceName'> {
-  const network = (s.networkAddresses ?? []).join(', ');
+  names: INames
+): Pick<ISeries, 'name' | 'compactName' | 'detail' | 'interfaceName'> {
+  const addresses = s.networkAddresses ?? [];
+  const network =
+    addresses.map((a) => names.networks.get(a)).find((n) => n !== undefined) ??
+    addresses.join(', ');
   const interfaceID = s.interfaces?.[0];
   const interfaceName =
     interfaceID === undefined
       ? undefined
-      : interfaceNames.get(interfaceID.toLowerCase()) ?? interfaceID;
+      : names.interfaces.get(interfaceID.toLowerCase()) ?? interfaceID;
+  const host = names.host ?? 'this host';
   switch (s.kind) {
     case 'Gateway':
       return { name: `Gateway ${s.target ?? ''}`, detail: network };
     case 'Device': {
       const target = s.target ?? '';
-      const name = deviceNames.get(target);
+      const name = names.devices.get(target);
       return {
         name: name ? `${name} (${target})` : target,
         detail: `watched, on ${network}`,
@@ -164,9 +216,20 @@ function seriesLabel_(
         interfaceName,
       };
     case 'TCP-Retransmits':
-      return { name: 'This host', detail: 'all its TCP connections' };
-    default:
-      return { name: interfaceName ?? '?', detail: network, interfaceName };
+      return {
+        name: names.host ?? 'This host',
+        detail: 'all its TCP connections',
+      };
+    default: {
+      // read from an interface: named by its network too, which its name alone (br0, Ethernet) does not say
+      const i = interfaceName ?? '?';
+      return {
+        name: network === '' ? i : `${i} · ${network}`,
+        compactName: i,
+        detail: `read from ${host}'s OS`,
+        interfaceName,
+      };
+    }
   }
 }
 
@@ -195,8 +258,7 @@ export function seriesOfDays(
   documents: IMeasurementDay[],
   start: DateTime,
   end: DateTime,
-  interfaceNames: Map<string, string>,
-  deviceNames: Map<string, string>
+  names: INames
 ): ISeries[] {
   const startMS = start.toMillis();
   const endMS = end.toMillis();
@@ -206,7 +268,7 @@ export function seriesOfDays(
     const s: ISeries = byKey.get(key) ?? {
       id: `s${byKey.size}`,
       kind: d.series.kind,
-      ...seriesLabel_(d.series, interfaceNames, deviceNames),
+      ...seriesLabel_(d.series, names),
       onGatewayNetwork: (d.series.gateways ?? []).length > 0,
       points: [],
     };
@@ -254,8 +316,7 @@ export interface IRecentSeries extends Omit<ISeries, 'points'> {
 // The series of the last hour's samples, each drawn as one - as seriesOfDays draws the day documents'
 export function seriesOfRecent(
   recent: IMeasurementRecent[],
-  interfaceNames: Map<string, string>,
-  deviceNames: Map<string, string>
+  names: INames
 ): IRecentSeries[] {
   const byKey = new Map<string, IRecentSeries>();
   for (const r of recent) {
@@ -263,7 +324,7 @@ export function seriesOfRecent(
     const s: IRecentSeries = byKey.get(key) ?? {
       id: `r${byKey.size}`,
       kind: r.series.kind,
-      ...seriesLabel_(r.series, interfaceNames, deviceNames),
+      ...seriesLabel_(r.series, names),
       onGatewayNetwork: (r.series.gateways ?? []).length > 0,
       samples: [],
     };
@@ -413,9 +474,12 @@ const kShortNames_: Partial<Record<MeasurementKind, string>> = {
   'Packets-Dropped': 'drops',
   'TCP-Retransmits': 'TCP retransmits',
 };
-export function shortName(s: Pick<ISeries, 'kind' | 'name'>): string {
+export function shortName(
+  s: Pick<ISeries, 'kind' | 'name' | 'compactName'>
+): string {
+  const name = s.compactName ?? s.name;
   const k = kShortNames_[s.kind];
-  return k === undefined ? s.name : `${s.name} ${k}`;
+  return k === undefined ? name : `${name} ${k}`;
 }
 
 // The charts' plot area, inside the canvas

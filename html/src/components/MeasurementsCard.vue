@@ -21,8 +21,11 @@ import {
   chartValue,
   color,
   fetchDeviceNames,
+  fetchHost,
   fetchInterfaceNames,
+  fetchNetworkNames,
   formatValue,
+  INames,
   IReadoutParam,
   IRecentSeries,
   ISeries,
@@ -81,7 +84,10 @@ const recent = ref<IMeasurementRecent[]>([]);
 // whether a fetch has answered; and why the last one failed, if it did
 const loaded = ref(false);
 const loadError = ref<string | undefined>();
+// what the series are named by (INames)
 const interfaceNames = ref(new Map<string, string>());
+const networkNames = ref(new Map<string, string>());
+const hostName = ref<string | undefined>();
 const end = shallowRef(DateTime.local());
 const start = computed(() =>
   end.value.minus(range.value === '1h' ? { hours: 1 } : { hours: 24 })
@@ -126,9 +132,11 @@ function startLoading_() {
     kRefreshIntervals_[range.value]
   );
 }
-onMounted(async () => {
+onMounted(() => {
   startLoading_();
-  interfaceNames.value = await fetchInterfaceNames();
+  void fetchInterfaceNames().then((names) => (interfaceNames.value = names));
+  void fetchNetworkNames().then((names) => (networkNames.value = names));
+  void fetchHost().then((h) => (hostName.value = h?.name));
 });
 onUnmounted(() => clearInterval(refreshTimer));
 // another device or network (not just another object naming the same one), or the other range
@@ -155,24 +163,28 @@ watch([documents, recent], ([docs, samples]) => {
     void fetchDeviceNames().then((names) => (deviceNames.value = names));
   }
 });
+const names = computed(
+  (): INames => ({
+    interfaces: interfaceNames.value,
+    devices: deviceNames.value,
+    networks: networkNames.value,
+    host: hostName.value,
+  })
+);
 
 // the series with something in the range: the 24 hours' intervals, or the last hour's samples
 type Charted_ = ISeries | IRecentSeries;
 const charted = computed((): Charted_[] =>
   range.value === '1h'
-    ? seriesOfRecent(recent.value, interfaceNames.value, deviceNames.value)
+    ? seriesOfRecent(recent.value, names.value)
         .map((s) => ({
           ...s,
           samples: s.samples.filter((x) => x.t >= start.value.toMillis()),
         }))
         .filter((s) => s.samples.length > 0)
-    : seriesOfDays(
-        documents.value,
-        start.value,
-        end.value,
-        interfaceNames.value,
-        deviceNames.value
-      ).filter((s) => s.points.length > 0)
+    : seriesOfDays(documents.value, start.value, end.value, names.value).filter(
+        (s) => s.points.length > 0
+      )
 );
 
 // each section's series

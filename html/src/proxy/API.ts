@@ -145,6 +145,26 @@ export async function fetchNetwork(id: string): Promise<INetwork> {
   }
 }
 
+// every network, with its details (GET /api/v1/networks?recurse=true)
+export async function fetchAllNetworks(): Promise<INetwork[]> {
+  try {
+    const response: Response = await fetch(
+      `${gRuntimeConfiguration.API_ROOT}/api/v1/networks?recurse=true`,
+      kFetchOptions_
+    );
+    throwIfError_(response);
+    const data = (await response.json()) as INetwork[];
+    if (!Array.isArray(data)) {
+      throw new Error('Server Data Format Error');
+    }
+    data.forEach(jsonPatch2INetwork_);
+    return data;
+  } catch (e) {
+    Logger.error(e);
+    throw e;
+  }
+}
+
 export async function fetchAllActiveNetworkInterfaces(): Promise<string[]> {
   try {
     const response: Response = await fetch(
