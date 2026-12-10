@@ -29,12 +29,18 @@ import {
   IReadoutParam,
   IRecentSeries,
   ISeries,
+  keyShown,
+  legendWithKeyFirst,
   kGrid,
+  kLostColor,
   kProbedKinds,
   kTrafficKinds,
   lineData,
+  lossMarks,
+  lostKey,
   readoutHTML,
   readoutTooltip,
+  roundTripText,
   sampleLineData,
   seriesOfDays,
   seriesOfKinds,
@@ -256,7 +262,9 @@ function dayTooltip_(params: unknown): string {
     if (s !== undefined && p !== undefined) {
       lines.push({
         color: param.color,
-        value: formatValue(s.kind, p.average),
+        value: kProbedKinds.includes(s.kind)
+          ? roundTripText(s.kind, p, p.average)
+          : formatValue(s.kind, p.average),
         name: shortName(s),
       });
     }
@@ -264,16 +272,17 @@ function dayTooltip_(params: unknown): string {
   return readoutHTML(list[0].value[0], undefined, lines);
 }
 
-// what a point of the last hour's chart carries: the sample's own value - or, for a probe, that it was lost
+// what a point of the last hour's chart carries: the sample's own value - or, a lost probe's mark (its series'
+// markPoint), where it is
 interface ISamplePoint_ {
   value: [number, number | null];
   raw?: number;
-  lost?: boolean;
 }
 interface ISampleParam_ {
+  componentType?: string;
   seriesId: string;
   color: string;
-  data: ISamplePoint_;
+  data: ISamplePoint_ & { coord?: [number, number] };
 }
 
 // The readout, the last hour: a probe pointed at, or each line's reading at the time pointed at
@@ -283,17 +292,21 @@ function sampleTooltip_(params: unknown): string {
     return '';
   }
   const lines = [];
+  let t: number | undefined;
   for (const param of list) {
     const s = shownById.value.get(param.seriesId);
-    if (s !== undefined && param.data.value[1] !== null) {
+    const lost = param.componentType === 'markPoint';
+    const at = lost ? param.data.coord : param.data.value;
+    if (s !== undefined && at !== undefined && at[1] !== null) {
+      t ??= at[0];
       lines.push({
-        color: param.color,
-        value: param.data.lost ? 'lost' : formatValue(s.kind, param.data.raw),
+        color: lost ? kLostColor : param.color,
+        value: lost ? 'lost' : formatValue(s.kind, param.data.raw),
         name: shortName(s),
       });
     }
   }
-  return readoutHTML(list[0].data.value[0], undefined, lines);
+  return t === undefined ? '' : readoutHTML(t, undefined, lines);
 }
 
 function yAxis_(s: Section_ | undefined) {
@@ -311,16 +324,22 @@ function yAxis_(s: Section_ | undefined) {
   }
 }
 
-// The 24 hours: each series' interval averages; traffic received above the axis and sent below it, one color per
-// interface
+// whether the legend shows the lost probes' key (the lines hide their own marks)
+const legendShown = ref<Record<string, boolean>>({});
+
+// The 24 hours: each series' interval averages - a round-trip line with a red mark where an interval lost probes;
+// traffic received above the axis and sent below it, one color per interface
 function dayOption_() {
   const traffic = section.value === 'traffic';
   const shownDays = shown.value as ISeries[];
   const names = [...new Set(shownDays.map((s) => s.name))];
+  const marks =
+    section.value === 'roundTrip'
+      ? lossMarks(shownDays, (p) => p.average, legendShown.value)
+      : undefined;
   return {
     animation: false,
     tooltip: readoutTooltip(dayTooltip_),
-    legend: { top: 0, type: 'scroll' },
     grid: kGrid,
     xAxis: {
       type: 'time',
@@ -329,30 +348,37 @@ function dayOption_() {
       // midnight as the day it starts: the 24 hours span two
       axisLabel: { formatter: { day: '{MMM} {d}' } },
     },
-    yAxis: yAxis_(section.value),
-    series: shownDays.map((s, i) => {
-      const c = color(traffic ? names.indexOf(s.name) : i);
-      const sign = s.kind === 'Bytes-Sent' ? -1 : 1;
-      return {
-        id: s.id,
-        name: s.name,
-        type: 'line',
-        showSymbol: showSymbol(s),
-        connectNulls: false,
-        itemStyle: { color: c },
-        lineStyle: { color: c, width: 2 },
-        ...(traffic ? { areaStyle: { color: c, opacity: 0.12 } } : {}),
-        data: lineData(s, (p) =>
-          p.average === undefined
-            ? undefined
-            : sign * chartValue(s.kind, p.average)
-        ),
-      };
-    }),
+    yAxis:
+      marks?.top === undefined
+        ? yAxis_(section.value)
+        : { ...yAxis_(section.value), max: marks.top },
+    series: [
+      ...shownDays.map((s, i) => {
+        const c = color(traffic ? names.indexOf(s.name) : i);
+        const sign = s.kind === 'Bytes-Sent' ? -1 : 1;
+        return {
+          id: s.id,
+          name: s.name,
+          type: 'line',
+          showSymbol: showSymbol(s),
+          connectNulls: false,
+          itemStyle: { color: c },
+          lineStyle: { color: c, width: 2 },
+          ...(traffic ? { areaStyle: { color: c, opacity: 0.12 } } : {}),
+          data: lineData(s, (p) =>
+            p.average === undefined
+              ? undefined
+              : sign * chartValue(s.kind, p.average)
+          ),
+          ...(marks === undefined ? {} : { markPoint: marks.markPointOf(s) }),
+        };
+      }),
+      ...(marks?.key ?? []),
+    ],
   };
 }
 
-// The last hour: each probe a dot - a lost one a mark along the plot's top - and each reading a point of its line;
+// The last hour: each probe a dot - a lost one a red mark along the plot's top - and each reading a point of its line;
 // traffic received above the axis and sent below it, one color per interface
 function sampleOption_() {
   const roundTrip = section.value === 'roundTrip';
@@ -364,12 +390,28 @@ function sampleOption_() {
     s.samples.flatMap((x) => (x.value === undefined ? [] : [x.value]))
   );
   const top = Math.max(1, Math.ceil(Math.max(0, ...answered) * 1.15));
+  // the lost probes: each series' own marks, along the top - and the legend's key, if any were lost
+  const kLostName = 'Lost probes';
+  const anyLost =
+    roundTrip &&
+    shownSamples.some((s) => s.samples.some((x) => x.value === undefined));
+  const lostMarksOf = (s: IRecentSeries) => ({
+    symbol: 'triangle',
+    symbolSize: 9,
+    animation: false,
+    label: { show: false },
+    itemStyle: { color: kLostColor },
+    data: keyShown(kLostName, legendShown.value)
+      ? s.samples
+          .filter((x) => x.value === undefined)
+          .map((x) => ({ coord: [x.t, top] }))
+      : [],
+  });
   return {
     animation: false,
     tooltip: roundTrip
       ? { ...readoutTooltip(sampleTooltip_), trigger: 'item' }
       : readoutTooltip(sampleTooltip_),
-    legend: { top: 0, type: 'scroll' },
     grid: kGrid,
     xAxis: {
       type: 'time',
@@ -379,48 +421,47 @@ function sampleOption_() {
     yAxis: roundTrip
       ? { type: 'value', name: 'ms', min: 0, max: top }
       : yAxis_(section.value),
-    series: shownSamples.map((s, i) => {
-      const c = color(traffic ? names.indexOf(s.name) : i);
-      if (roundTrip) {
+    series: [
+      ...shownSamples.map((s, i) => {
+        const c = color(traffic ? names.indexOf(s.name) : i);
+        if (roundTrip) {
+          return {
+            id: s.id,
+            name: s.name,
+            type: 'scatter',
+            symbolSize: 5,
+            clip: false,
+            itemStyle: { color: c },
+            data: s.samples.flatMap((x): ISamplePoint_[] =>
+              x.value === undefined
+                ? []
+                : [{ value: [x.t, x.value], raw: x.value }]
+            ),
+            markPoint: lostMarksOf(s),
+          };
+        }
+        const sign = s.kind === 'Bytes-Sent' ? -1 : 1;
         return {
           id: s.id,
           name: s.name,
-          type: 'scatter',
-          symbolSize: 5,
-          clip: false,
+          type: 'line',
+          showSymbol: false,
+          connectNulls: false,
           itemStyle: { color: c },
-          data: s.samples.map(
-            (x): ISamplePoint_ & { symbol?: string; symbolSize?: number } =>
-              x.value === undefined
-                ? {
-                    value: [x.t, top],
-                    lost: true,
-                    symbol: 'triangle',
-                    symbolSize: 9,
-                  }
-                : { value: [x.t, x.value], raw: x.value }
-          ),
+          lineStyle: { color: c, width: 1.5 },
+          ...(traffic ? { areaStyle: { color: c, opacity: 0.12 } } : {}),
+          data: sampleLineData(s, (v) => sign * chartValue(s.kind, v)),
         };
-      }
-      const sign = s.kind === 'Bytes-Sent' ? -1 : 1;
-      return {
-        id: s.id,
-        name: s.name,
-        type: 'line',
-        showSymbol: false,
-        connectNulls: false,
-        itemStyle: { color: c },
-        lineStyle: { color: c, width: 1.5 },
-        ...(traffic ? { areaStyle: { color: c, opacity: 0.12 } } : {}),
-        data: sampleLineData(s, (v) => sign * chartValue(s.kind, v)),
-      };
-    }),
+      }),
+      ...(anyLost ? [lostKey(kLostName, 'triangle')] : []),
+    ],
   };
 }
 
-const option = computed(() =>
-  range.value === '1h' ? sampleOption_() : dayOption_()
-);
+const option = computed(() => {
+  const o = range.value === '1h' ? sampleOption_() : dayOption_();
+  return { ...o, legend: legendWithKeyFirst(o.series) };
+});
 </script>
 
 <template>
@@ -460,7 +501,7 @@ const option = computed(() =>
     </q-card-section>
     <q-card-section class="q-pt-none">
       <div v-if="section !== undefined" class="chart">
-        <EChart :option="option" />
+        <EChart :option="option" @legend="(shown) => (legendShown = shown)" />
       </div>
       <div v-else-if="!loaded && loadError !== undefined" class="emptyState">
         Could not load the measurements: {{ loadError }}. Trying again every

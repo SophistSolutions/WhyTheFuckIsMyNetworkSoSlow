@@ -40,9 +40,12 @@ import {
   kTrafficKinds,
   kTroubleKinds,
   lineData,
+  legendWithKeyFirst,
+  lossMarks,
   lossPercent,
   readoutHTML,
   readoutTooltip,
+  roundTripText,
   seriesOfDays,
   seriesOfKinds,
   shortName,
@@ -344,7 +347,7 @@ function seriesOfSection_(section: Section_): ISeries[] {
 function chartValueText_(chart: Chart_, s: ISeries, p: IPoint): string {
   switch (chart) {
     case 'rtt':
-      return formatValue(s.kind, p[statistic.value]);
+      return roundTripText(s.kind, p, p[statistic.value]);
     case 'loss':
       return `${Math.round(lossPercent(p))}%`;
     default:
@@ -360,6 +363,7 @@ function tooltip_(params: unknown): string {
   }
   const lines = [];
   for (const param of list) {
+    // a line is id-chart; the lost probes' key (lost) is no series of measurements
     const [id, chart] = param.seriesId.split('-') as [string, Chart_];
     const s = seriesById.value.get(id);
     const p = s?.points.find((x) => x.t === param.value[0]);
@@ -488,12 +492,31 @@ function lines_(
   }));
 }
 
-const roundTripOption = computed(() => ({
-  ...commonOption.value,
-  grid: kGrid,
-  yAxis: { type: 'value', name: 'ms', min: 0 },
-  series: lines_('rtt', probed.value, (p) => p[statistic.value]),
-}));
+// whether the round-trip chart's legend shows the lost probes' key (the lines hide their own marks)
+const roundTripLegend = ref<Record<string, boolean>>({});
+const roundTripOption = computed(() => {
+  const value = (p: IPoint) => p[statistic.value];
+  const marks = lossMarks(probed.value, value, roundTripLegend.value);
+  const series = [
+    ...lines_('rtt', probed.value, value).map((line, i) => ({
+      ...line,
+      markPoint: marks.markPointOf(probed.value[i]),
+    })),
+    ...marks.key,
+  ];
+  return {
+    ...commonOption.value,
+    legend: legendWithKeyFirst(series),
+    grid: kGrid,
+    yAxis: {
+      type: 'value',
+      name: 'ms',
+      min: 0,
+      ...(marks.top === undefined ? {} : { max: marks.top }),
+    },
+    series,
+  };
+});
 
 const lossOption = computed(() => ({
   ...commonOption.value,
@@ -807,7 +830,8 @@ const readSummaries = computed(() =>
             Gateways show this host's network; the ISP's router, the line to the
             ISP too; the public hosts, everything to them. A router answers such
             probes slowly, so the ISP's can read slower than the hosts past it:
-            watch how it changes, not its level. Point at a time for its values;
+            watch how it changes, not its level. A red mark: probes lost in that
+            interval - the bigger, the more. Point at a time for its values;
             click it for the details.
           </q-card-section>
           <q-card-section class="q-pt-none">
@@ -816,6 +840,7 @@ const readSummaries = computed(() =>
                 :option="roundTripOption"
                 group="measurements"
                 @pick="(x: number) => pin_('rtt', x)"
+                @legend="(shown) => (roundTripLegend = shown)"
               />
             </div>
             <MeasurementsDetails

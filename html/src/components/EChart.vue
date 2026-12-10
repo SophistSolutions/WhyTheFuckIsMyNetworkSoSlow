@@ -2,7 +2,8 @@
 /**
  *  An ECharts chart, as big as its element: draws option, and again whenever it changes (series replaced, so a zoom is
  *  kept). Charts given the same group zoom and show their tooltips together (echarts.connect). A click in the plot emits
- *  pick, with the x axis' value there (a time, on a time axis).
+ *  pick, with the x axis' value there (a time, on a time axis). A click on the legend emits legend, with which series
+ *  it shows: a name false is hidden.
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { BarChart, LineChart, ScatterChart } from 'echarts/charts';
@@ -11,6 +12,7 @@ import {
   GridComponent,
   LegendComponent,
   MarkLineComponent,
+  MarkPointComponent,
   TooltipComponent,
 } from 'echarts/components';
 import * as echarts from 'echarts/core';
@@ -25,6 +27,7 @@ echarts.use([
   GridComponent,
   LegendComponent,
   MarkLineComponent,
+  MarkPointComponent,
   TooltipComponent,
   CanvasRenderer,
 ]);
@@ -33,7 +36,10 @@ const props = defineProps<{
   option: echarts.EChartsCoreOption;
   group?: string;
 }>();
-const emit = defineEmits<{ pick: [x: number] }>();
+const emit = defineEmits<{
+  pick: [x: number];
+  legend: [shown: Record<string, boolean>];
+}>();
 
 const element = ref<HTMLDivElement>();
 let chart: echarts.ECharts | undefined;
@@ -56,6 +62,11 @@ onMounted(() => {
       const [x] = chart.convertFromPixel('grid', at) as number[];
       emit('pick', x);
     }
+  });
+  chart.on('legendselectchanged', (e) => {
+    emit('legend', {
+      ...(e as { selected: Record<string, boolean> }).selected,
+    });
   });
   resizeObserver = new ResizeObserver(() => chart?.resize());
   resizeObserver.observe(element.value);

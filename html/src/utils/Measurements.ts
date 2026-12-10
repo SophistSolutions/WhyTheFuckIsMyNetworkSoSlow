@@ -387,6 +387,106 @@ export function lossPercent(p: IPoint): number {
   return p.tried === 0 ? 0 : ((p.tried - p.answered) * 100) / p.tried;
 }
 
+// A round-trip readout's value: the time v, and how many of the interval's probes were lost, if any
+export function roundTripText(
+  kind: MeasurementKind,
+  p: IPoint,
+  v: number | undefined
+): string {
+  const lost = p.tried - p.answered;
+  const time = v === undefined ? 'no answer' : formatValue(kind, v);
+  return lost > 0 ? `${time}, ${lost} of ${p.tried} lost` : time;
+}
+
+// Lost probes are marked in this red, the same on every chart: each line's own marks (its markPoint), so the legend
+// hides them with their line - and a key in the legend, an empty series, a click on which hides or shows them all
+// (keyShown, from EChart's legend event; no other chart of a group has the key, so its state is this chart's alone)
+export const kLostColor = '#d50000';
+export const kLostKeyID = 'lost';
+export function lostKey(name: string, symbol = 'circle') {
+  return {
+    id: kLostKeyID,
+    name,
+    type: 'scatter',
+    symbol,
+    itemStyle: { color: kLostColor },
+    data: [],
+  };
+}
+export function keyShown(name: string, shown: Record<string, boolean>) {
+  return shown[name] !== false;
+}
+
+// A chart's legend, the lost probes' key first: with many series it scrolls, and the key would be out of sight
+// (series is in drawing order - the lines first, as the readout takes its time from the first)
+export function legendWithKeyFirst(series: object[]) {
+  const all = series as { id: string; name: string }[];
+  const key = all.filter((s) => s.id === kLostKeyID).map((s) => s.name);
+  return {
+    top: 0,
+    type: 'scroll',
+    data: [
+      ...key,
+      ...new Set(all.map((s) => s.name).filter((n) => !key.includes(n))),
+    ],
+  };
+}
+
+// The lost probes of round-trip lines (each list's line drawn at value): a red mark on a line where an interval lost
+// some - the bigger, the more it lost: by the square root, so that 1 lost of 20 differs from 5 - or, where it lost
+// them all, with no time to mark, along the plot's top. markPointOf: a line's marks (none while the key hides them -
+// a series merged keeps its markPoint, so none is an empty one); key: the legend's key, if any were lost; top: the y
+// axis' max, for the marks along the top - none if there are none
+export const kLostMarksName = 'Lost probes (the bigger, the more)';
+export function lossMarks(
+  list: ISeries[],
+  value: (p: IPoint) => number | undefined,
+  shown: Record<string, boolean>
+): {
+  markPointOf: (s: ISeries) => object;
+  key: object[];
+  top?: number;
+} {
+  const lossy = (s: ISeries) => s.points.filter((p) => p.answered < p.tried);
+  const any = list.some((s) => lossy(s).length > 0);
+  const marked = any && keyShown(kLostMarksName, shown);
+  let top: number | undefined;
+  if (
+    marked &&
+    list.some((s) => lossy(s).some((p) => value(p) === undefined))
+  ) {
+    const values = list.flatMap((s) =>
+      s.points.flatMap((p) => {
+        const v = value(p);
+        return v === undefined ? [] : [v];
+      })
+    );
+    top = Math.max(1, Math.ceil(Math.max(0, ...values) * 1.15));
+  }
+  const markPointOf = (s: ISeries) => ({
+    symbol: 'circle',
+    silent: true,
+    animation: false,
+    label: { show: false },
+    itemStyle: { color: kLostColor, borderColor: '#fff', borderWidth: 1 },
+    data: !marked
+      ? []
+      : lossy(s).flatMap((p) => {
+          const v = value(p) ?? top;
+          return v === undefined
+            ? []
+            : [
+                {
+                  coord: [p.t, v],
+                  symbolSize:
+                    4 + 14 * Math.sqrt((p.tried - p.answered) / p.tried),
+                },
+              ];
+        }),
+  });
+  return { markPointOf, key: any ? [lostKey(kLostMarksName)] : [], top };
+}
+
 // a line's [time, value] pairs, broken (a null) where intervals are missing - WTF not running, say
 export function lineData(
   s: ISeries,
