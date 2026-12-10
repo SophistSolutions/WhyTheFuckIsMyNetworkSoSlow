@@ -11,6 +11,7 @@
 #include "Stroika/Foundation/Containers/Collection.h"
 #include "Stroika/Foundation/Containers/Sequence.h"
 
+#include "../../Discovery/Measurements.h"
 #include "../../WebServices/Model.h"
 
 /**
@@ -62,6 +63,16 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::Fr
      *  \note   \em Thread-Safety   <a href="Thread-Safety.md#Internally-Synchronized-Thread-Safety">Internally-Synchronized-Thread-Safety</a>
      */
     Sequence<Device> GetDevices ();
+
+    /**
+     *  A measurement series as the model labels it (its kind named alike)
+     */
+    WebServices::Model::Measurements::Series ToModel (const Discovery::MeasurementSeries& series);
+
+    /**
+     *  Discovery's samples of the last hour (MeasurementsMgr::GetRecentSamples), as the model has them
+     */
+    Sequence<WebServices::Model::Measurements::Recent> GetRecentMeasurements ();
 
 }
 

@@ -22,8 +22,9 @@
  *  Measurements (Documentation/Design.md, "Measurements: the first slice"): every interval (5 minutes, unless the Settings
  *  say otherwise), a burst of probes along the path out of each network, each target's burst summarized as one interval;
  *  and every few seconds, this host's Wi-Fi and traffic counters read from the OS, each series' samples in an interval
- *  summarized the same way - held here until the database thread (IntegratedModel's DBAccess) stores them. Like the rest
- *  of Discovery, no IDs: what a series measures is labeled by what was seen.
+ *  summarized the same way - held here until the database thread (IntegratedModel's DBAccess) stores them. Each series'
+ *  samples of the last hour are kept too, in memory, for detail views. Like the rest of Discovery, no IDs: what a series
+ *  measures is labeled by what was seen.
  */
 namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
 
@@ -109,6 +110,17 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
     };
 
     /**
+     *  One sample of a series: a probe's round-trip time, or a value read from the OS - missing when not answered (or a
+     *  value the OS did not give)
+     */
+    struct MeasurementSample {
+        DateTime         fAt; ///< UTC: when the probe was sent, or the value read
+        optional<double> fValue;
+
+        bool operator== (const MeasurementSample&) const = default;
+    };
+
+    /**
      *  What to measure, and how often - the defaults are what is measured until SetOptions says otherwise
      */
     struct MeasurementOptions {
@@ -174,6 +186,19 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
          *  not the Activator exists.
          */
         nonvirtual void SetWatchedDeviceAddresses (const std::function<Set<InternetAddress> ()>& addresses);
+
+    public:
+        /**
+         *  How long GetRecentSamples keeps a sample
+         */
+        static constexpr Time::DurationSeconds kRecentSamplesKept{1h};
+
+    public:
+        /**
+         *  Each series' samples of the last kRecentSamplesKept, oldest first - the interval in progress's too. In memory
+         *  only: none from before this run.
+         */
+        nonvirtual Sequence<pair<MeasurementSeries, Sequence<MeasurementSample>>> GetRecentSamples () const;
 
     public:
         static MeasurementsMgr sThe;

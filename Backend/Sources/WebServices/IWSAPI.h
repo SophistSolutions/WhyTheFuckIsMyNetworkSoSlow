@@ -111,6 +111,26 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices {
 
     public:
         /**
+         *  Every measurement series' samples of the last hour - each probe's round-trip time, each value read from the OS:
+         *  finer than the day documents' intervals, and the interval in progress too. Kept in memory: none from before WTF
+         *  started.
+         */
+        virtual Sequence<Measurements::Recent> GetRecentMeasurements () const = 0;
+
+    public:
+        /**
+         *  Of GetRecentMeasurements (), those of the series that measure the device id names (as GetDeviceMeasurements)
+         */
+        virtual Sequence<Measurements::Recent> GetDeviceRecentMeasurements (const String& id) const = 0;
+
+    public:
+        /**
+         *  Of GetRecentMeasurements (), those of the series measured on the network id names (as GetNetworkMeasurements)
+         */
+        virtual Sequence<Measurements::Recent> GetNetworkRecentMeasurements (const String& id) const = 0;
+
+    public:
+        /**
          *  curl  http://localhost/api/v1/settings
          *      the settings kept in the database - the defaults, if none are stored
          */

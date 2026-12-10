@@ -906,6 +906,15 @@ const ObjectVariantMapper Measurements::kMapper = [] () {
         {"jitter"sv, &Measurements::Day::fJitter},
     });
     mapper.AddCommonType<Sequence<Measurements::Day>> ();
+    mapper.AddCommonType<DateTime> ();
+    mapper.AddCommonType<Sequence<double>> ();
+    mapper.AddClass<Measurements::Recent> ({
+        {"series"sv, &Measurements::Recent::fSeries},
+        {"start"sv, &Measurements::Recent::fStart},
+        {"seconds"sv, &Measurements::Recent::fSeconds},
+        {"values"sv, &Measurements::Recent::fValues},
+    });
+    mapper.AddCommonType<Sequence<Measurements::Recent>> ();
     return mapper;
 }();
 

@@ -759,7 +759,19 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
         };
 
         /**
-         *  Maps Day and Sequence<Day> - as the API returns them, and the database stores them
+         *  One series' samples of the last hour - each probe's round-trip time, or each value read from the OS - by column,
+         *  oldest first: the Nth taken fSeconds[N] after fStart, its value fValues[N] (missing where not answered). Kept in
+         *  memory, so none from before WTF started; never stored.
+         */
+        struct Recent {
+            Series                     fSeries;
+            DateTime                   fStart{DateTime::kMin}; ///< the first sample's time, UTC
+            Sequence<double>           fSeconds;               ///< each sample's time, seconds after fStart (to the millisecond)
+            Sequence<optional<double>> fValues;                ///< in the series' unit (Series::Kind)
+        };
+
+        /**
+         *  Maps Day, Recent and their Sequences - as the API returns them, and (Day) the database stores them
          */
         extern const DataExchange::ObjectVariantMapper kMapper;
     }

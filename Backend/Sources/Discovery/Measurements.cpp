@@ -149,8 +149,9 @@ namespace {
     Synchronized<function<Set<InternetAddress> ()>>                      sWatchedDeviceAddresses_; // SetWatchedDeviceAddresses
     unique_ptr<Execution::WaitableEvent>                                 sOptionsChanged_;         // while the Activator exists
     Synchronized<Sequence<pair<MeasurementSeries, MeasurementInterval>>> sFinished_;
-    Thread::Ptr                                                          sProbesThread_;
-    Thread::Ptr                                                          sSamplesThread_;
+    Synchronized<Mapping<String, pair<MeasurementSeries, Sequence<MeasurementSample>>>> sRecent_; // by series' canonical text
+    Thread::Ptr                                                                         sProbesThread_;
+    Thread::Ptr                                                                         sSamplesThread_;
 
     // What a burst probes: its series' target - or, with fTTL, toward fPingTarget with that TTL, answered by the series'
     // target's TTL-expired reply (as traceroute times a hop)
@@ -171,11 +172,40 @@ namespace {
     };
 
     /*
-     *  The round-trip times of a burst of probes, in milliseconds - nullopt for each not answered - or nullopt if this
-     *  process cannot probe at all: that needs raw ICMP sockets, so root on Linux and macOS (as the installed service is);
-     *  Windows lets any process probe.
+     *  Keeps samples of series for GetRecentSamples, and drops what has grown older than kRecentSamplesKept - a series'
+     *  whole, once its last sample has (a device no longer watched, say). A series' samples come in time order.
      */
-    optional<Sequence<optional<double>>> Burst_ (const Probe_& probe, const MeasurementOptions& options)
+    void KeepRecent_ (const MeasurementSeries& series, const Sequence<MeasurementSample>& samples)
+    {
+        DateTime oldest = DateTime::NowUTC () - MeasurementsMgr::kRecentSamplesKept;
+        String   key    = series.GetCanonicalText ();
+        auto     recent = sRecent_.rwget ();
+        auto     kept   = recent->LookupValue (key, make_pair (series, Sequence<MeasurementSample>{}));
+        kept.second += samples;
+        size_t older = 0;
+        while (older < kept.second.size () and kept.second[older].fAt < oldest) {
+            ++older;
+        }
+        if (older != 0) {
+            kept.second = Sequence<MeasurementSample>{kept.second.Skip (older)};
+        }
+        recent->Add (key, kept);
+        recent->RemoveAll ([&] (const Stroika::Foundation::Common::KeyValuePair<String, pair<MeasurementSeries, Sequence<MeasurementSample>>>& kv) {
+            return kv.fValue.second.empty () or kv.fValue.second.Last ()->fAt < oldest;
+        });
+    }
+
+    Sequence<optional<double>> Values_ (const Sequence<MeasurementSample>& samples)
+    {
+        return samples.Map<Sequence<optional<double>>> ([] (const MeasurementSample& s) { return s.fValue; });
+    }
+
+    /*
+     *  A burst of probes: each sent when, and its round-trip time in milliseconds (none if not answered) - or nullopt if
+     *  this process cannot probe at all: that needs raw ICMP sockets, so root on Linux and macOS (as the installed service
+     *  is); Windows lets any process probe.
+     */
+    optional<Sequence<MeasurementSample>> Burst_ (const Probe_& probe, const MeasurementOptions& options)
     {
         optional<Ping::Pinger> pinger;
         try {
@@ -192,33 +222,37 @@ namespace {
             });
             return nullopt;
         }
-        Sequence<optional<double>> result;
+        Sequence<MeasurementSample> result;
         for (unsigned int i = 0; i < options.fProbesPerBurst; ++i) {
             Time::TimePointSeconds start = Time::GetTickCount ();
+            DateTime               sent  = DateTime::NowUTC ();
             // timed here: Ping's own time comes from a timestamp in whole milliseconds
-            auto elapsedMS = [&] () -> double { return (Time::GetTickCount () - start).count () * 1000; };
+            auto             elapsedMS = [&] () -> double { return (Time::GetTickCount () - start).count () * 1000; };
+            optional<double> rtt; // none: not answered
             try {
                 if (probe.fTTL) {
                     try {
-                        (void)pinger->RunOnce (*probe.fTTL);
-                        result += nullopt; // reached the target itself: the path got shorter
+                        (void)pinger->RunOnce (*probe.fTTL); // reached the target itself: the path got shorter
                     }
                     catch (const InternetProtocol::ICMP::V4::TTLExpiredException& e) {
                         // from another router, the path changed: not this series' answer
-                        result += e.GetUnreachedIP () == probe.fSeries.fTarget ? optional<double>{elapsedMS ()} : nullopt;
+                        if (e.GetUnreachedIP () == probe.fSeries.fTarget) {
+                            rtt = elapsedMS ();
+                        }
                     }
                 }
                 else {
                     (void)pinger->RunOnce ();
-                    result += elapsedMS ();
+                    rtt = elapsedMS ();
                 }
             }
             catch (const Thread::AbortException&) {
                 Execution::ReThrow ();
             }
             catch (...) {
-                result += nullopt; // timed out, unreachable, ...
+                // timed out, unreachable, ...
             }
+            result += MeasurementSample{.fAt = sent, .fValue = rtt};
             Execution::SleepUntil (start + options.fProbeSpacing);
         }
         return result;
@@ -483,8 +517,9 @@ namespace {
                 for (const Probe_& p : probes) {
                     bursts += Thread::New (
                         [&finished, &options, p, start] () {
-                            if (optional<Sequence<optional<double>>> rtts = Burst_ (p, options)) {
-                                finished.rwget ()->Append (make_pair (p.fSeries, Summarize_ (start, options.fInterval, *rtts, true)));
+                            if (optional<Sequence<MeasurementSample>> samples = Burst_ (p, options)) {
+                                finished.rwget ()->Append (make_pair (p.fSeries, Summarize_ (start, options.fInterval, Values_ (*samples), true)));
+                                KeepRecent_ (p.fSeries, *samples);
                             }
                         },
                         Thread::eAutoStart, "Measurement burst"sv);
@@ -518,6 +553,7 @@ namespace {
         {
             DateTime now           = DateTime::NowUTC ();
             DateTime intervalStart = IntervalStart_ (now, options.fInterval);
+            fReadAt_               = now;
             if (fIntervalStart != intervalStart or fIntervalLength != options.fInterval) {
                 Finish ();
                 fIntervalStart  = intervalStart;
@@ -606,6 +642,7 @@ namespace {
             auto   s   = fSamples_.LookupValue (key, make_pair (series, Sequence<optional<double>>{}));
             s.second += value;
             fSamples_.Add (key, s);
+            KeepRecent_ (series, Sequence<MeasurementSample>{MeasurementSample{.fAt = fReadAt_, .fValue = value}});
         }
 
         // a counter's rate since its last read - none the first time it is read, and none tried
@@ -627,7 +664,8 @@ namespace {
 
     private:
         NetworkInstrument::Instrument fInstrument_;
-        optional<DateTime>            fIntervalStart; // none until the first sample; fSamples_ is empty while none
+        optional<DateTime>            fIntervalStart;           // none until the first sample; fSamples_ is empty while none
+        DateTime                      fReadAt_{DateTime::kMin}; // the read in progress's time
         chrono::seconds               fIntervalLength{};
         Mapping<String, pair<MeasurementSeries, Sequence<optional<double>>>> fSamples_;    // by series' canonical text
         Mapping<String, pair<uint64_t, Time::TimePointSeconds>>              fLastTotals_; // by series' canonical text
@@ -709,4 +747,17 @@ MeasurementOptions MeasurementsMgr::GetOptions () const
 void MeasurementsMgr::SetWatchedDeviceAddresses (const function<Set<InternetAddress> ()>& addresses)
 {
     sWatchedDeviceAddresses_.store (addresses);
+}
+
+auto MeasurementsMgr::GetRecentSamples () const -> Sequence<pair<MeasurementSeries, Sequence<MeasurementSample>>>
+{
+    DateTime                                                       oldest = DateTime::NowUTC () - kRecentSamplesKept;
+    Sequence<pair<MeasurementSeries, Sequence<MeasurementSample>>> result;
+    for (const auto& [key, s] : sRecent_.load ()) {
+        Sequence<MeasurementSample> newer{s.second.Where ([&] (const MeasurementSample& m) { return m.fAt >= oldest; })};
+        if (not newer.empty ()) {
+            result += make_pair (s.first, newer);
+        }
+    }
+    return result;
 }

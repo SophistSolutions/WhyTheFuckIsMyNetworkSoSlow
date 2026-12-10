@@ -400,41 +400,92 @@ Sequence<Measurements::Day> IntegratedModel::Mgr::GetMeasurementDays (const Time
     return sDBAccessMgr_->GetMeasurementDays (day);
 }
 
+namespace {
+    using SeriesFilter_ = function<bool (const Measurements::Series&)>;
+
+    /*
+     *  Whether a series measures the device id names: probing it, at an address it has on the network the series was
+     *  measured on - or, for this host's device, read from its OS. nullopt if there is no such device.
+     */
+    optional<SeriesFilter_> DeviceSeriesFilter_ (const GUID& id)
+    {
+        AssertNotNull (sDBAccessMgr_);
+        auto             deviceRollups = RollupSummary_::RolledUpDevices::GetCached (sDBAccessMgr_.get ());
+        optional<Device> device        = deviceRollups.GetDevices ().Lookup (id);
+        if (not device) {
+            return nullopt;
+        }
+        auto networkRollups = RollupSummary_::RolledUpNetworks::GetCached (sDBAccessMgr_.get ());
+        // what is read from the OS is this host's: WTF stores only what it measured itself (Documentation/Design.md, Peers)
+        optional<GUID> thisDeviceID = Discovery::DevicesMgr::sThe.GetThisDeviceID ();
+        // the rollup merged in its snapshot, under the snapshot's ID
+        optional<GUID> thisDeviceSnapshotID = thisDeviceID ? sDBAccessMgr_->GetCurrentDeviceSnapshotID (*thisDeviceID) : nullopt;
+        bool isThisHost = thisDeviceSnapshotID and deviceRollups.MapAggregatedID2ItsRollupID (*thisDeviceSnapshotID) == device->fID;
+        return [=] (const Measurements::Series& s) {
+            if (not s.fTarget) {
+                return isThisHost;
+            }
+            optional<GUID>                  networkID  = networkRollups.FindMeasuredNetworkID (s);
+            optional<NetworkAttachmentInfo> attachment = networkID ? device->fAttachedNetworks.Lookup (*networkID) : nullopt;
+            return attachment and attachment->localAddresses.Contains (*s.fTarget);
+        };
+    }
+
+    /*
+     *  Whether a series was measured on the network id names (or a network merged into it). nullopt if there is no such
+     *  network.
+     */
+    optional<SeriesFilter_> NetworkSeriesFilter_ (const GUID& id)
+    {
+        AssertNotNull (sDBAccessMgr_);
+        auto networkRollups = RollupSummary_::RolledUpNetworks::GetCached (sDBAccessMgr_.get ());
+        GUID networkID      = networkRollups.ResolveMergedID (id); // as GetNetwork
+        if (not networkRollups.GetNetworks ().Lookup (networkID)) {
+            return nullopt;
+        }
+        return [=] (const Measurements::Series& s) { return networkRollups.FindMeasuredNetworkID (s) == networkID; };
+    }
+}
+
 optional<Sequence<Measurements::Day>> IntegratedModel::Mgr::GetDeviceMeasurementDays (const GUID& id, const Time::Date& day) const
 {
-    AssertNotNull (sDBAccessMgr_);
-    auto             deviceRollups = RollupSummary_::RolledUpDevices::GetCached (sDBAccessMgr_.get ());
-    optional<Device> device        = deviceRollups.GetDevices ().Lookup (id);
-    if (not device) {
+    optional<SeriesFilter_> measures = DeviceSeriesFilter_ (id);
+    if (not measures) {
         return nullopt;
     }
-    auto networkRollups = RollupSummary_::RolledUpNetworks::GetCached (sDBAccessMgr_.get ());
-    // what is read from the OS is this host's: WTF stores only what it measured itself (Documentation/Design.md, Peers)
-    optional<GUID> thisDeviceID = Discovery::DevicesMgr::sThe.GetThisDeviceID ();
-    // the rollup merged in its snapshot, under the snapshot's ID
-    optional<GUID> thisDeviceSnapshotID = thisDeviceID ? sDBAccessMgr_->GetCurrentDeviceSnapshotID (*thisDeviceID) : nullopt;
-    bool           isThisHost = thisDeviceSnapshotID and deviceRollups.MapAggregatedID2ItsRollupID (*thisDeviceSnapshotID) == device->fID;
-    return sDBAccessMgr_->GetMeasurementDays (day).Where ([&] (const Measurements::Day& d) {
-        const Measurements::Series& s = d.fSeries;
-        if (not s.fTarget) {
-            return isThisHost;
-        }
-        optional<GUID>                  networkID  = networkRollups.FindMeasuredNetworkID (s);
-        optional<NetworkAttachmentInfo> attachment = networkID ? device->fAttachedNetworks.Lookup (*networkID) : nullopt;
-        return attachment and attachment->localAddresses.Contains (*s.fTarget);
-    });
+    return sDBAccessMgr_->GetMeasurementDays (day).Where ([&] (const Measurements::Day& d) { return (*measures) (d.fSeries); });
 }
 
 optional<Sequence<Measurements::Day>> IntegratedModel::Mgr::GetNetworkMeasurementDays (const GUID& id, const Time::Date& day) const
 {
-    AssertNotNull (sDBAccessMgr_);
-    auto networkRollups = RollupSummary_::RolledUpNetworks::GetCached (sDBAccessMgr_.get ());
-    GUID networkID      = networkRollups.ResolveMergedID (id); // as GetNetwork
-    if (not networkRollups.GetNetworks ().Lookup (networkID)) {
+    optional<SeriesFilter_> measuredOn = NetworkSeriesFilter_ (id);
+    if (not measuredOn) {
         return nullopt;
     }
-    return sDBAccessMgr_->GetMeasurementDays (day).Where (
-        [&] (const Measurements::Day& d) { return networkRollups.FindMeasuredNetworkID (d.fSeries) == networkID; });
+    return sDBAccessMgr_->GetMeasurementDays (day).Where ([&] (const Measurements::Day& d) { return (*measuredOn) (d.fSeries); });
+}
+
+Sequence<Measurements::Recent> IntegratedModel::Mgr::GetRecentMeasurements () const
+{
+    return IntegratedModel::Private_::FromDiscovery::GetRecentMeasurements ();
+}
+
+optional<Sequence<Measurements::Recent>> IntegratedModel::Mgr::GetDeviceRecentMeasurements (const GUID& id) const
+{
+    optional<SeriesFilter_> measures = DeviceSeriesFilter_ (id);
+    if (not measures) {
+        return nullopt;
+    }
+    return GetRecentMeasurements ().Where ([&] (const Measurements::Recent& r) { return (*measures) (r.fSeries); });
+}
+
+optional<Sequence<Measurements::Recent>> IntegratedModel::Mgr::GetNetworkRecentMeasurements (const GUID& id) const
+{
+    optional<SeriesFilter_> measuredOn = NetworkSeriesFilter_ (id);
+    if (not measuredOn) {
+        return nullopt;
+    }
+    return GetRecentMeasurements ().Where ([&] (const Measurements::Recent& r) { return (*measuredOn) (r.fSeries); });
 }
 
 WebServices::Model::Settings IntegratedModel::Mgr::GetSettings () const

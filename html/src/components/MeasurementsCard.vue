@@ -1,15 +1,22 @@
 <script setup lang="ts">
 /**
- *  A device's or a network's measurements over the last 24 hours, as one chart - its round-trip times, Wi-Fi signal or
- *  traffic, a toggle choosing among those it has - and a link to all of them on the Measurements page. A spinner until
- *  the first fetch answers (a Debug build can take seconds); says so when it has none. Refreshes every minute.
+ *  Measurements as one chart - round-trip times, Wi-Fi signal or traffic, a toggle choosing among those there are -
+ *  over the last 24 hours (each interval, from the day documents) or the last hour (each probe and each reading, which
+ *  WTF keeps in memory). Of a device or a network, on its page, with a link to all of them on the Measurements page; or
+ *  of every one, one section only, as the Measurements page shows the last hour. A spinner until the first fetch
+ *  answers (a Debug build can take seconds); says so when there are none. Refreshes every minute, the last hour every
+ *  30 seconds.
  */
 import { DateTime } from 'luxon';
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 
 import EChart from 'components/EChart.vue';
-import { IMeasurementDay } from 'src/models/IMeasurements';
-import { fetchMeasurements, MeasurementsOf } from 'src/proxy/API';
+import { IMeasurementDay, IMeasurementRecent } from 'src/models/IMeasurements';
+import {
+  fetchMeasurements,
+  fetchRecentMeasurements,
+  MeasurementsOf,
+} from 'src/proxy/API';
 import {
   chartValue,
   color,
@@ -17,6 +24,7 @@ import {
   fetchInterfaceNames,
   formatValue,
   IReadoutParam,
+  IRecentSeries,
   ISeries,
   kGrid,
   kProbedKinds,
@@ -24,45 +32,85 @@ import {
   lineData,
   readoutHTML,
   readoutTooltip,
+  sampleLineData,
   seriesOfDays,
   seriesOfKinds,
+  seriesOfRecent,
   shortName,
   showSymbol,
   utcDaysOf,
 } from 'src/utils/Measurements';
+import { useViewOptions } from 'src/utils/ViewOptions';
 
-const props = defineProps<{ of: MeasurementsOf }>();
-
-const kHours_ = 24;
-const kRefreshInterval_ = 60 * 1000;
-
+type Range_ = '24h' | '1h';
 type Section_ = 'roundTrip' | 'wifi' | 'traffic';
+
+const props = defineProps<{
+  of?: MeasurementsOf; // none: every one's
+  range?: Range_; // given: that range, with no toggle for it
+  section?: Section_; // given: that section only
+}>();
+
+const kRanges_: { value: Range_; label: string; text: string }[] = [
+  { value: '24h', label: '24 hours', text: 'the last 24 hours' },
+  { value: '1h', label: 'Last hour', text: 'the last hour' },
+];
+const kRefreshIntervals_: Record<Range_, number> = {
+  '24h': 60 * 1000,
+  '1h': 30 * 1000,
+};
 const kSections_: { name: Section_; label: string }[] = [
   { name: 'roundTrip', label: 'Round-trip time' },
   { name: 'wifi', label: 'Wi-Fi signal' },
   { name: 'traffic', label: 'Traffic' },
 ];
 
+// The range last chosen, where there is a choice - kept in this browser
+const cardUserOptions = useViewOptions('Measurements-Card-User-Options', {
+  Range: '24h' as Range_,
+});
+if (!kRanges_.some((r) => r.value === cardUserOptions.value.Range)) {
+  cardUserOptions.value.Range = '24h';
+}
+const range = computed(
+  (): Range_ => props.range ?? cardUserOptions.value.Range
+);
+
 const documents = ref<IMeasurementDay[]>([]);
+const recent = ref<IMeasurementRecent[]>([]);
 // whether a fetch has answered; and why the last one failed, if it did
 const loaded = ref(false);
 const loadError = ref<string | undefined>();
 const interfaceNames = ref(new Map<string, string>());
 const end = shallowRef(DateTime.local());
-const start = computed(() => end.value.minus({ hours: kHours_ }));
+const start = computed(() =>
+  end.value.minus(range.value === '1h' ? { hours: 1 } : { hours: 24 })
+);
 
 async function load() {
   const now = DateTime.local();
+  const r = range.value;
   try {
-    const results = await Promise.all(
-      utcDaysOf(now.minus({ hours: kHours_ }), now).map((d) =>
-        fetchMeasurements(d, props.of)
-      )
-    );
-    documents.value = results.flat();
-    end.value = now;
-    loaded.value = true;
-    loadError.value = undefined;
+    if (r === '1h') {
+      const fetched = await fetchRecentMeasurements(props.of);
+      if (r === range.value) {
+        recent.value = fetched;
+      }
+    } else {
+      const fetched = await Promise.all(
+        utcDaysOf(now.minus({ hours: 24 }), now).map((d) =>
+          fetchMeasurements(d, props.of)
+        )
+      );
+      if (r === range.value) {
+        documents.value = fetched.flat();
+      }
+    }
+    if (r === range.value) {
+      end.value = now;
+      loaded.value = true;
+      loadError.value = undefined;
+    }
   } catch (e) {
     // what was shown stays; the next refresh tries again
     loadError.value = e instanceof Error ? e.message : String(e);
@@ -70,42 +118,66 @@ async function load() {
 }
 
 let refreshTimer: ReturnType<typeof setInterval> | undefined;
-onMounted(async () => {
+function startLoading_() {
+  clearInterval(refreshTimer);
   void load();
-  refreshTimer = setInterval(() => void load(), kRefreshInterval_);
+  refreshTimer = setInterval(
+    () => void load(),
+    kRefreshIntervals_[range.value]
+  );
+}
+onMounted(async () => {
+  startLoading_();
   interfaceNames.value = await fetchInterfaceNames();
 });
 onUnmounted(() => clearInterval(refreshTimer));
-// another device or network (not just another object naming the same one)
+// another device or network (not just another object naming the same one), or the other range
 watch(
-  () => JSON.stringify(props.of),
+  () => `${JSON.stringify(props.of)} ${range.value}`,
   () => {
     documents.value = [];
+    recent.value = [];
     loaded.value = false;
     loadError.value = undefined;
-    void load();
+    startLoading_();
   }
 );
 
 // the watched devices' names - fetched once one's series is shown, as all the devices are fetched for them
 const deviceNames = ref(new Map<string, string>());
 let deviceNamesFetched_ = false;
-watch(documents, (docs) => {
-  if (!deviceNamesFetched_ && docs.some((d) => d.series.kind === 'Device')) {
+watch([documents, recent], ([docs, samples]) => {
+  if (
+    !deviceNamesFetched_ &&
+    [...docs, ...samples].some((d) => d.series.kind === 'Device')
+  ) {
     deviceNamesFetched_ = true;
     void fetchDeviceNames().then((names) => (deviceNames.value = names));
   }
 });
 
-// each section's series with intervals in the last 24 hours
-const bySection = computed((): Record<Section_, ISeries[]> => {
-  const all = seriesOfDays(
-    documents.value,
-    start.value,
-    end.value,
-    interfaceNames.value,
-    deviceNames.value
-  ).filter((s) => s.points.length > 0);
+// the series with something in the range: the 24 hours' intervals, or the last hour's samples
+type Charted_ = ISeries | IRecentSeries;
+const charted = computed((): Charted_[] =>
+  range.value === '1h'
+    ? seriesOfRecent(recent.value, interfaceNames.value, deviceNames.value)
+        .map((s) => ({
+          ...s,
+          samples: s.samples.filter((x) => x.t >= start.value.toMillis()),
+        }))
+        .filter((s) => s.samples.length > 0)
+    : seriesOfDays(
+        documents.value,
+        start.value,
+        end.value,
+        interfaceNames.value,
+        deviceNames.value
+      ).filter((s) => s.points.length > 0)
+);
+
+// each section's series
+const bySection = computed((): Record<Section_, Charted_[]> => {
+  const all = charted.value;
   const traffic = seriesOfKinds(all, kTrafficKinds);
   const onGatewayNetworks = traffic.filter((s) => s.onGatewayNetwork);
   return {
@@ -116,7 +188,11 @@ const bySection = computed((): Record<Section_, ISeries[]> => {
   };
 });
 const sections = computed(() =>
-  kSections_.filter((s) => bySection.value[s.name].length > 0)
+  kSections_.filter(
+    (s) =>
+      (props.section === undefined || s.name === props.section) &&
+      bySection.value[s.name].length > 0
+  )
 );
 const chosen = ref<Section_ | undefined>();
 const section = computed(
@@ -127,19 +203,43 @@ const section = computed(
 const shown = computed(() =>
   section.value === undefined ? [] : bySection.value[section.value]
 );
-const ofWhat = computed(() =>
-  'device' in props.of ? 'this device' : 'this network'
-);
 const shownById = computed(() => new Map(shown.value.map((s) => [s.id, s])));
 
-function tooltip_(params: unknown): string {
+const rangeText = computed(
+  () => kRanges_.find((r) => r.value === range.value)?.text ?? ''
+);
+const title = computed(() => {
+  const what =
+    props.section === undefined
+      ? 'Measurements'
+      : kSections_.find((s) => s.name === props.section)?.label;
+  return `${what}, ${rangeText.value}`;
+});
+const emptyText = computed(() => {
+  const of =
+    props.of === undefined
+      ? ''
+      : 'device' in props.of
+      ? ' of this device'
+      : ' of this network';
+  const nothing = `Nothing measured${of} in ${rangeText.value}.`;
+  if (props.section !== undefined) {
+    return nothing;
+  }
+  return range.value === '1h'
+    ? `${nothing} WTF keeps the last hour's samples in memory, so none from before it started.`
+    : `${nothing} WTF probes each network's gateways, the devices you watch (on a device's Details tab), and the ISP and public hosts through the network holding the default route; it reads Wi-Fi and traffic from this host.`;
+});
+
+// The readout, the 24 hours: each line's interval average at the time pointed at
+function dayTooltip_(params: unknown): string {
   const list = params as IReadoutParam[];
   if (list.length === 0) {
     return '';
   }
   const lines = [];
   for (const param of list) {
-    const s = shownById.value.get(param.seriesId);
+    const s = shownById.value.get(param.seriesId) as ISeries | undefined;
     const p = s?.points.find((x) => x.t === param.value[0]);
     if (s !== undefined && p !== undefined) {
       lines.push({
@@ -150,6 +250,38 @@ function tooltip_(params: unknown): string {
     }
   }
   return readoutHTML(list[0].value[0], undefined, lines);
+}
+
+// what a point of the last hour's chart carries: the sample's own value - or, for a probe, that it was lost
+interface ISamplePoint_ {
+  value: [number, number | null];
+  raw?: number;
+  lost?: boolean;
+}
+interface ISampleParam_ {
+  seriesId: string;
+  color: string;
+  data: ISamplePoint_;
+}
+
+// The readout, the last hour: a probe pointed at, or each line's reading at the time pointed at
+function sampleTooltip_(params: unknown): string {
+  const list = (Array.isArray(params) ? params : [params]) as ISampleParam_[];
+  if (list.length === 0) {
+    return '';
+  }
+  const lines = [];
+  for (const param of list) {
+    const s = shownById.value.get(param.seriesId);
+    if (s !== undefined && param.data.value[1] !== null) {
+      lines.push({
+        color: param.color,
+        value: param.data.lost ? 'lost' : formatValue(s.kind, param.data.raw),
+        name: shortName(s),
+      });
+    }
+  }
+  return readoutHTML(list[0].data.value[0], undefined, lines);
 }
 
 function yAxis_(s: Section_ | undefined) {
@@ -167,13 +299,15 @@ function yAxis_(s: Section_ | undefined) {
   }
 }
 
-// each series' average; traffic received above the axis and sent below it, one color per interface
-const option = computed(() => {
+// The 24 hours: each series' interval averages; traffic received above the axis and sent below it, one color per
+// interface
+function dayOption_() {
   const traffic = section.value === 'traffic';
-  const names = [...new Set(shown.value.map((s) => s.name))];
+  const shownDays = shown.value as ISeries[];
+  const names = [...new Set(shownDays.map((s) => s.name))];
   return {
     animation: false,
-    tooltip: readoutTooltip(tooltip_),
+    tooltip: readoutTooltip(dayTooltip_),
     legend: { top: 0, type: 'scroll' },
     grid: kGrid,
     xAxis: {
@@ -184,7 +318,7 @@ const option = computed(() => {
       axisLabel: { formatter: { day: '{MMM} {d}' } },
     },
     yAxis: yAxis_(section.value),
-    series: shown.value.map((s, i) => {
+    series: shownDays.map((s, i) => {
       const c = color(traffic ? names.indexOf(s.name) : i);
       const sign = s.kind === 'Bytes-Sent' ? -1 : 1;
       return {
@@ -204,16 +338,86 @@ const option = computed(() => {
       };
     }),
   };
-});
+}
+
+// The last hour: each probe a dot - a lost one a mark along the plot's top - and each reading a point of its line;
+// traffic received above the axis and sent below it, one color per interface
+function sampleOption_() {
+  const roundTrip = section.value === 'roundTrip';
+  const traffic = section.value === 'traffic';
+  const shownSamples = shown.value as IRecentSeries[];
+  const names = [...new Set(shownSamples.map((s) => s.name))];
+  // the plot's top, a little above every answer: where a lost probe is marked
+  const answered = shownSamples.flatMap((s) =>
+    s.samples.flatMap((x) => (x.value === undefined ? [] : [x.value]))
+  );
+  const top = Math.max(1, Math.ceil(Math.max(0, ...answered) * 1.15));
+  return {
+    animation: false,
+    tooltip: roundTrip
+      ? { ...readoutTooltip(sampleTooltip_), trigger: 'item' }
+      : readoutTooltip(sampleTooltip_),
+    legend: { top: 0, type: 'scroll' },
+    grid: kGrid,
+    xAxis: {
+      type: 'time',
+      min: start.value.toMillis(),
+      max: end.value.toMillis(),
+    },
+    yAxis: roundTrip
+      ? { type: 'value', name: 'ms', min: 0, max: top }
+      : yAxis_(section.value),
+    series: shownSamples.map((s, i) => {
+      const c = color(traffic ? names.indexOf(s.name) : i);
+      if (roundTrip) {
+        return {
+          id: s.id,
+          name: s.name,
+          type: 'scatter',
+          symbolSize: 5,
+          clip: false,
+          itemStyle: { color: c },
+          data: s.samples.map(
+            (x): ISamplePoint_ & { symbol?: string; symbolSize?: number } =>
+              x.value === undefined
+                ? {
+                    value: [x.t, top],
+                    lost: true,
+                    symbol: 'triangle',
+                    symbolSize: 9,
+                  }
+                : { value: [x.t, x.value], raw: x.value }
+          ),
+        };
+      }
+      const sign = s.kind === 'Bytes-Sent' ? -1 : 1;
+      return {
+        id: s.id,
+        name: s.name,
+        type: 'line',
+        showSymbol: false,
+        connectNulls: false,
+        itemStyle: { color: c },
+        lineStyle: { color: c, width: 1.5 },
+        ...(traffic ? { areaStyle: { color: c, opacity: 0.12 } } : {}),
+        data: sampleLineData(s, (v) => sign * chartValue(s.kind, v)),
+      };
+    }),
+  };
+}
+
+const option = computed(() =>
+  range.value === '1h' ? sampleOption_() : dayOption_()
+);
 </script>
 
 <template>
   <q-card class="pageCard">
     <q-card-section class="row items-center q-gutter-sm titleRow">
-      <div class="text-subtitle2">Measurements, the last 24 hours</div>
+      <div class="text-subtitle2">{{ title }}</div>
       <q-space />
       <q-btn-toggle
-        v-if="sections.length > 1"
+        v-if="props.section === undefined && sections.length > 1"
         :model-value="section"
         @update:model-value="(v: Section_) => (chosen = v)"
         dense
@@ -222,15 +426,24 @@ const option = computed(() => {
         toggle-color="primary"
         :options="sections.map((s) => ({ label: s.label, value: s.name }))"
       />
+      <q-btn-toggle
+        v-if="props.range === undefined"
+        v-model="cardUserOptions.Range"
+        dense
+        no-caps
+        unelevated
+        toggle-color="primary"
+        :options="kRanges_.map((r) => ({ label: r.label, value: r.value }))"
+      />
       <q-btn
-        v-if="section !== undefined"
+        v-if="props.of !== undefined && props.range === undefined"
         flat
         dense
         no-caps
         color="primary"
         label="All its measurements"
         icon-right="chevron_right"
-        :to="{ path: '/measurements', query: { ...of, tab: section } }"
+        :to="{ path: '/measurements', query: { ...props.of, tab: section } }"
       />
     </q-card-section>
     <q-card-section class="q-pt-none">
@@ -239,17 +452,12 @@ const option = computed(() => {
       </div>
       <div v-else-if="!loaded && loadError !== undefined" class="emptyState">
         Could not load the measurements: {{ loadError }}. Trying again every
-        minute.
+        {{ range === '1h' ? '30 seconds' : 'minute' }}.
       </div>
       <div v-else-if="!loaded" class="row justify-center q-pa-md">
         <q-spinner size="2em" />
       </div>
-      <div v-else class="emptyState">
-        Nothing measured of {{ ofWhat }} in the last 24 hours. WTF probes each
-        network's gateways, the devices you watch (on a device's Details tab),
-        and the ISP and public hosts through the network holding the default
-        route; it reads Wi-Fi and traffic from this host.
-      </div>
+      <div v-else class="emptyState">{{ emptyText }}</div>
     </q-card-section>
   </q-card>
 </template>

@@ -731,6 +731,35 @@ Sequence<Measurements::Day> WSImpl::GetNetworkMeasurements (const String& id, co
     Throw (ClientErrorException{"no such id"sv});
 }
 
+Sequence<Measurements::Recent> WSImpl::GetRecentMeasurements () const
+{
+    Debug::TimingTrace                              ttrc{L"WSImpl::GetRecentMeasurements", 100ms};
+    Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
+    return IntegratedModel::Mgr::sThe.GetRecentMeasurements ();
+}
+
+Sequence<Measurements::Recent> WSImpl::GetDeviceRecentMeasurements (const String& id) const
+{
+    Debug::TimingTrace                              ttrc{L"WSImpl::GetDeviceRecentMeasurements", 100ms};
+    Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
+    GUID deviceID = ClientErrorException::TreatExceptionsAsClientError ([&] () { return GUID{id}; });
+    if (auto r = IntegratedModel::Mgr::sThe.GetDeviceRecentMeasurements (deviceID)) {
+        return *r;
+    }
+    Throw (ClientErrorException{"no such id"sv});
+}
+
+Sequence<Measurements::Recent> WSImpl::GetNetworkRecentMeasurements (const String& id) const
+{
+    Debug::TimingTrace                              ttrc{L"WSImpl::GetNetworkRecentMeasurements", 100ms};
+    Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
+    GUID networkID = ClientErrorException::TreatExceptionsAsClientError ([&] () { return GUID{id}; });
+    if (auto r = IntegratedModel::Mgr::sThe.GetNetworkRecentMeasurements (networkID)) {
+        return *r;
+    }
+    Throw (ClientErrorException{"no such id"sv});
+}
+
 Settings WSImpl::GetSettings () const
 {
     Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;

@@ -331,6 +331,12 @@ public:
                       WriteResponse (m.rwResponse (), kDevices_, History::kMapper.FromObject (fWSAPI_->GetDeviceHistory (id)));
                   }},
               Route{
+                  "api/v1/devices/([^/]+)/measurements/recent"_RegEx,
+                  [this] (Message& m, const String& id) {
+                      ActiveCallCounter_ acc{*this};
+                      WriteResponse (m.rwResponse (), kMeasurements_, Measurements::kMapper.FromObject (fWSAPI_->GetDeviceRecentMeasurements (id)));
+                  }},
+              Route{
                   "api/v1/devices/([^/]+)/measurements"_RegEx,
                   [this] (Message& m, const String& id) {
                       ActiveCallCounter_ acc{*this};
@@ -410,6 +416,12 @@ public:
                       WriteResponse (m.rwResponse (), kNetworks_, History::kMapper.FromObject (fWSAPI_->GetNetworkHistory (id)));
                   }},
               Route{
+                  "api/v1/networks/([^/]+)/measurements/recent"_RegEx,
+                  [this] (Message& m, const String& id) {
+                      ActiveCallCounter_ acc{*this};
+                      WriteResponse (m.rwResponse (), kMeasurements_, Measurements::kMapper.FromObject (fWSAPI_->GetNetworkRecentMeasurements (id)));
+                  }},
+              Route{
                   "api/v1/networks/([^/]+)/measurements"_RegEx,
                   [this] (Message& m, const String& id) {
                       ActiveCallCounter_ acc{*this};
@@ -437,6 +449,12 @@ public:
                       m.rwResponse ().status = IO::Network::HTTP::StatusCodes::kNoContent;
                   }},
 
+              Route{
+                  "api/v1/measurements/recent"_RegEx,
+                  [this] (Message& m) {
+                      ActiveCallCounter_ acc{*this};
+                      WriteResponse (m.rwResponse (), kMeasurements_, Measurements::kMapper.FromObject (fWSAPI_->GetRecentMeasurements ()));
+                  }},
               Route{
                   "api/v1/measurements(/?)"_RegEx,
                   [this] (Message& m) {
@@ -732,11 +750,15 @@ const WebServiceMethodDescription WebServer::Rep_::kMeasurements_{
     InternetMediaTypes::kJSON,
     {},
     Sequence<String>{"curl http://localhost/api/v1/measurements"sv, "curl http://localhost/api/v1/measurements?day=2026-12-07"sv,
-                     "curl http://localhost/api/v1/devices/{ID}/measurements?day=2026-12-07"sv,
-                     "curl http://localhost/api/v1/networks/{ID}/measurements?day=2026-12-07"sv},
-    Sequence<String>{"Fetch one day's measurements (UTC): a document per series and interval length - what it measures (its kind, the network as seen, its target), and its intervals' values by column (5-minute intervals, unless the settings say otherwise), the Nth the interval starting N intervals after midnight UTC; null where none was measured. Round-trip times are in milliseconds."sv,
-                     "devices/{ID}/measurements: those of the series measuring that device - probing it, and for this host's device, what is read from its OS (Wi-Fi, traffic). networks/{ID}/measurements: those of the series measured on that network. Rollup decides which device or network a series belongs to."sv,
-                     "[day=YYYY-MM-DD]? - today (UTC) if omitted"sv},
+                     "curl http://localhost/api/v1/devices/{ID}/measurements?day=2026-12-07"sv, "curl http://localhost/api/v1/networks/{ID}/measurements?day=2026-12-07"sv,
+                     "curl http://localhost/api/v1/measurements/recent"sv, "curl http://localhost/api/v1/devices/{ID}/measurements/recent"sv},
+    Sequence<String>{
+        "Fetch one day's measurements (UTC): a document per series and interval length - what it measures (its kind, the network as seen, its target), and its intervals' values by column (5-minute intervals, unless the settings say otherwise), the Nth the interval starting N intervals after midnight UTC; null where none was measured. Round-trip times are in milliseconds."sv,
+        "devices/{ID}/measurements: those of the series measuring that device - probing it, and for this host's device, what is read from its OS (Wi-Fi, traffic). networks/{ID}/measurements: those of the series measured on that network. Rollup decides which device or network a series belongs to."sv,
+        "[day=YYYY-MM-DD]? - today (UTC) if omitted"sv,
+        "measurements/recent (and devices/{ID}/measurements/recent, networks/{ID}/measurements/recent): each series' samples of the "
+        "last hour - each probe's round-trip time, each value read from the OS - by column, oldest first: the Nth taken "
+        "seconds[N] after start, its value values[N] (null where not answered). Kept in memory, so none from before WTF started"sv},
 };
 const WebServiceMethodDescription WebServer::Rep_::kSettings_{
     "api/v1/settings"sv,

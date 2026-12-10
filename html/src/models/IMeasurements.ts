@@ -16,6 +16,18 @@ export type MeasurementKind =
   | 'TCP-Retransmits'; // per second
 
 /**
+ *  One series' samples of the last hour - each probe's round-trip time, or each value read from the OS - oldest first:
+ *  the Nth taken seconds[N] after start, its value values[N], null where not answered (Model.h's Measurements::Recent).
+ *  WTF keeps them in memory: none from before it started.
+ */
+export interface IMeasurementRecent {
+  series: IMeasurementSeries;
+  start: string; // ISO 8601
+  seconds: number[];
+  values: (number | null)[];
+}
+
+/**
  *  What a measurement series measures, labeled by what was seen (Model.h's Measurements::Series)
  */
 export interface IMeasurementSeries {

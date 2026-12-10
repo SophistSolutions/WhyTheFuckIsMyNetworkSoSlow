@@ -3,6 +3,8 @@
  */
 #include "Stroika/Frameworks/StroikaPreComp.h"
 
+#include <cmath>
+
 #include "Stroika/Foundation/Common/GUID.h"
 #include "Stroika/Foundation/Common/KeyValuePair.h"
 #include "Stroika/Foundation/Containers/KeyedCollection.h"
@@ -15,6 +17,7 @@
 #include "../../Common/EthernetMACAddressOUIPrefixes.h"
 
 #include "../../Discovery/Devices.h"
+#include "../../Discovery/Measurements.h"
 #include "../../Discovery/NetworkInterfaces.h"
 #include "../../Discovery/Networks.h"
 
@@ -226,4 +229,34 @@ Sequence<Device> IntegratedModel::Private_::FromDiscovery::GetDevices ()
     // Fetch (UNSORTED) list of devices
     return Discovery::DevicesMgr::sThe.GetActiveDevices ().Map<Sequence<Device>> (
         [] (const Discovery::Device& d) { return Discovery2Model_ (d); });
+}
+
+Model::Measurements::Series IntegratedModel::Private_::FromDiscovery::ToModel (const Discovery::MeasurementSeries& series)
+{
+    using Kind = Model::Measurements::Series::Kind;
+    return Model::Measurements::Series{
+        .fKind = DefaultNames<Kind>::k.GetValue (DefaultNames<Discovery::MeasurementSeries::Kind>::k.GetName (series.fKind)), // named alike
+        .fInterfaces               = series.fInterfaces,
+        .fNetworkAddresses         = series.fNetworkAddresses,
+        .fGateways                 = series.fGateways,
+        .fGatewayHardwareAddresses = series.fGatewayHardwareAddresses,
+        .fTarget                   = series.fTarget,
+        .fTargetHardwareAddress    = series.fTargetHardwareAddress,
+        .fSSID                     = series.fSSID,
+    };
+}
+
+Sequence<Model::Measurements::Recent> IntegratedModel::Private_::FromDiscovery::GetRecentMeasurements ()
+{
+    Sequence<Model::Measurements::Recent> result;
+    for (const auto& [series, samples] : Discovery::MeasurementsMgr::sThe.GetRecentSamples ()) {
+        Assert (not samples.empty ());
+        Model::Measurements::Recent r{.fSeries = ToModel (series), .fStart = samples[0].fAt};
+        for (const Discovery::MeasurementSample& m : samples) {
+            r.fSeconds += round ((m.fAt - r.fStart).count () * 1000) / 1000;
+            r.fValues += m.fValue;
+        }
+        result += r;
+    }
+    return result;
 }

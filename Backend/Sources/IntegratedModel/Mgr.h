@@ -176,6 +176,27 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel {
 
     public:
         /**
+         *  Every measurement series' samples of the last hour - each probe, each value read (Discovery keeps them in memory:
+         *  none from before WTF started)
+         */
+        nonvirtual Sequence<Measurements::Recent> GetRecentMeasurements () const;
+
+    public:
+        /**
+         *  Of GetRecentMeasurements (), those of the series GetDeviceMeasurementDays would give the device - nullopt if there
+         *  is no such device
+         */
+        nonvirtual optional<Sequence<Measurements::Recent>> GetDeviceRecentMeasurements (const Common::GUID& id) const;
+
+    public:
+        /**
+         *  Of GetRecentMeasurements (), those of the series GetNetworkMeasurementDays would give the network - nullopt if
+         *  there is no such network
+         */
+        nonvirtual optional<Sequence<Measurements::Recent>> GetNetworkRecentMeasurements (const Common::GUID& id) const;
+
+    public:
+        /**
          *  The settings stored in the database - the defaults, if none are
          */
         nonvirtual WebServices::Model::Settings GetSettings () const;

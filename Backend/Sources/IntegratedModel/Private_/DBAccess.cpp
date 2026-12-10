@@ -140,21 +140,6 @@ namespace {
                                          static_cast<unsigned int> (ymd.day ()), interval.count ());
     }
 
-    Model::Measurements::Series ToModel_ (const Discovery::MeasurementSeries& s)
-    {
-        using Kind = Model::Measurements::Series::Kind;
-        return Model::Measurements::Series{
-            .fKind = DefaultNames<Kind>::k.GetValue (DefaultNames<Discovery::MeasurementSeries::Kind>::k.GetName (s.fKind)), // named alike
-            .fInterfaces               = s.fInterfaces,
-            .fNetworkAddresses         = s.fNetworkAddresses,
-            .fGateways                 = s.fGateways,
-            .fGatewayHardwareAddresses = s.fGatewayHardwareAddresses,
-            .fTarget                   = s.fTarget,
-            .fTargetHardwareAddress    = s.fTargetHardwareAddress,
-            .fSSID                     = s.fSSID,
-        };
-    }
-
     // \req interval.fStart is on d's day
     void SetInterval_ (MeasurementDay* d, const Discovery::MeasurementInterval& interval)
     {
@@ -717,7 +702,7 @@ void Mgr::StoreMeasurements_ ()
             }
             return MeasurementDay{.fID              = id,
                                   .fObserver        = fInstance_.fID,
-                                  .fSeries          = ToModel_ (series),
+                                  .fSeries          = FromDiscovery::ToModel (series),
                                   .fDay             = day,
                                   .fIntervalSeconds = static_cast<unsigned int> (interval.fLength.count ())};
         }();

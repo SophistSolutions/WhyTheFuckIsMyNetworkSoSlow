@@ -1,10 +1,16 @@
 /**
  *  Measurements as charted: the day documents (GET /api/v1/measurements, or a device's or network's) made into series of
- *  intervals, each value in the unit it is shown in - for the Measurements page, and the device and network pages' chart.
+ *  intervals, and the last hour's samples (.../measurements/recent) into series of samples, each value in the unit it is
+ *  shown in - for the Measurements page, and the device and network pages' chart.
  */
 import { DateTime } from 'luxon';
 
-import { IMeasurementDay, MeasurementKind } from 'src/models/IMeasurements';
+import {
+  IMeasurementDay,
+  IMeasurementRecent,
+  IMeasurementSeries,
+  MeasurementKind,
+} from 'src/models/IMeasurements';
 import { fetchAllDevices, fetchNetworkInterfaces } from 'src/proxy/API';
 import { kPublicHostOperators } from 'src/utils/PublicHosts';
 
@@ -113,11 +119,10 @@ export async function fetchDeviceNames(): Promise<Map<string, string>> {
 }
 
 function seriesLabel_(
-  d: IMeasurementDay,
+  s: IMeasurementSeries,
   interfaceNames: Map<string, string>,
   deviceNames: Map<string, string>
 ): Pick<ISeries, 'name' | 'detail' | 'interfaceName'> {
-  const s = d.series;
   const network = (s.networkAddresses ?? []).join(', ');
   const interfaceID = s.interfaces?.[0];
   const interfaceName =
@@ -172,8 +177,7 @@ function valueAt_(column: (number | null)[] | undefined, i: number) {
 // What is drawn as one line: what a stored series is, but a probed one by its network's addresses and gateways, not
 // the interfaces it was seen through - so an interface joining that network (Wi-Fi beside Ethernet) does not start a new
 // line, as it starts a new stored series
-function chartKey_(d: IMeasurementDay): string {
-  const s = d.series;
+function chartKey_(s: IMeasurementSeries): string {
   const set = (values?: string[]) => [...(values ?? [])].sort().join(',');
   return [
     s.kind,
@@ -198,11 +202,11 @@ export function seriesOfDays(
   const endMS = end.toMillis();
   const byKey = new Map<string, ISeries>();
   for (const d of documents) {
-    const key = chartKey_(d);
+    const key = chartKey_(d.series);
     const s: ISeries = byKey.get(key) ?? {
       id: `s${byKey.size}`,
       kind: d.series.kind,
-      ...seriesLabel_(d, interfaceNames, deviceNames),
+      ...seriesLabel_(d.series, interfaceNames, deviceNames),
       onGatewayNetwork: (d.series.gateways ?? []).length > 0,
       points: [],
     };
@@ -236,11 +240,79 @@ export function seriesOfDays(
   return result;
 }
 
+// One sample of a series' last hour, in the series' unit
+export interface ISample {
+  t: number; // when taken, in ms since the epoch
+  value?: number; // none: not answered
+}
+
+// One series of the last hour: its samples, in time order
+export interface IRecentSeries extends Omit<ISeries, 'points'> {
+  samples: ISample[];
+}
+
+// The series of the last hour's samples, each drawn as one - as seriesOfDays draws the day documents'
+export function seriesOfRecent(
+  recent: IMeasurementRecent[],
+  interfaceNames: Map<string, string>,
+  deviceNames: Map<string, string>
+): IRecentSeries[] {
+  const byKey = new Map<string, IRecentSeries>();
+  for (const r of recent) {
+    const key = chartKey_(r.series);
+    const s: IRecentSeries = byKey.get(key) ?? {
+      id: `r${byKey.size}`,
+      kind: r.series.kind,
+      ...seriesLabel_(r.series, interfaceNames, deviceNames),
+      onGatewayNetwork: (r.series.gateways ?? []).length > 0,
+      samples: [],
+    };
+    byKey.set(key, s);
+    const start = DateTime.fromISO(r.start).toMillis();
+    r.seconds.forEach((seconds, i) =>
+      s.samples.push({
+        t: start + seconds * 1000,
+        value: r.values[i] ?? undefined,
+      })
+    );
+  }
+  const result = [...byKey.values()];
+  for (const s of result) {
+    s.samples.sort((a, b) => a.t - b.t);
+  }
+  return result;
+}
+
+// A line through a series' samples, as ECharts data - each [time, value] with the sample's own value, for the readout -
+// broken (a null) where samples are missing: a gap over three times the series' usual one (WTF not running, say)
+export function sampleLineData(
+  s: IRecentSeries,
+  value: (v: number) => number
+): { value: [number, number | null]; raw?: number }[] {
+  const gaps = s.samples
+    .slice(1)
+    .map((x, i) => x.t - s.samples[i].t)
+    .sort((a, b) => a - b);
+  const usualGap = gaps[Math.floor(gaps.length / 2)] ?? 0;
+  const result: { value: [number, number | null]; raw?: number }[] = [];
+  s.samples.forEach((x, i) => {
+    const previous = s.samples[i - 1];
+    if (previous !== undefined && x.t - previous.t > 3 * usualGap) {
+      result.push({ value: [previous.t + usualGap, null] });
+    }
+    result.push({
+      value: [x.t, x.value === undefined ? null : value(x.value)],
+      raw: x.value,
+    });
+  });
+  return result;
+}
+
 // Of all, the series of kinds, in kinds' order, then by name
-export function seriesOfKinds(
-  all: ISeries[],
+export function seriesOfKinds<S extends Pick<ISeries, 'kind' | 'name'>>(
+  all: S[],
   kinds: MeasurementKind[]
-): ISeries[] {
+): S[] {
   return all
     .filter((s) => kinds.includes(s.kind))
     .sort((a, b) =>
@@ -341,7 +413,7 @@ const kShortNames_: Partial<Record<MeasurementKind, string>> = {
   'Packets-Dropped': 'drops',
   'TCP-Retransmits': 'TCP retransmits',
 };
-export function shortName(s: ISeries): string {
+export function shortName(s: Pick<ISeries, 'kind' | 'name'>): string {
   const k = kShortNames_[s.kind];
   return k === undefined ? s.name : `${s.name} ${k}`;
 }

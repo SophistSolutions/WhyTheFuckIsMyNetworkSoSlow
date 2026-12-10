@@ -11,6 +11,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import EChart from 'components/EChart.vue';
+import MeasurementsCard from 'components/MeasurementsCard.vue';
 import MeasurementsDetails from 'components/MeasurementsDetails.vue';
 import { IMeasurementDay, MeasurementKind } from 'src/models/IMeasurements';
 import { GetNetworkName } from 'src/models/network/Utils';
@@ -80,9 +81,22 @@ if (!kTabs_.some((t) => t.name === pageUserOptions.value.Tab)) {
 if (!kStatistics_.some((s) => s.value === pageUserOptions.value.Statistic)) {
   pageUserOptions.value.Statistic = 'average';
 }
+// Today's last hour - each probe and each reading, which WTF keeps in memory - in place of the day's charts
+const lastHour = ref(false);
+const kLastHourSections_ = ['roundTrip', 'wifi', 'traffic'] as const;
+const lastHourSections = computed(() =>
+  kLastHourSections_.filter(
+    (s) =>
+      pageUserOptions.value.Tab === s ||
+      pageUserOptions.value.Tab === 'all' ||
+      pageUserOptions.value.Tab === 'bySeries'
+  )
+);
+// whether the day's charts show tab
 function shows_(tab: Tab_): boolean {
   return (
-    pageUserOptions.value.Tab === tab || pageUserOptions.value.Tab === 'all'
+    !lastHour.value &&
+    (pageUserOptions.value.Tab === tab || pageUserOptions.value.Tab === 'all')
   );
 }
 const statistic = computed(() => pageUserOptions.value.Statistic);
@@ -180,6 +194,7 @@ watch(documents, (docs) => {
 
 function previousDay() {
   day.value = day.value.minus({ days: 1 });
+  lastHour.value = false;
 }
 function nextDay() {
   day.value = day.value.plus({ days: 1 });
@@ -676,7 +691,14 @@ const readSummaries = computed(() =>
           label="Today"
           @click="today"
         />
-        <q-spinner v-if="loading" size="1.4em" />
+        <q-toggle
+          v-if="isToday"
+          v-model="lastHour"
+          dense
+          label="Last hour"
+          title="Each probe and each reading of the last hour, kept in memory by WTF"
+        />
+        <q-spinner v-if="loading && !lastHour" size="1.4em" />
       </div>
       <q-tabs
         v-model="pageUserOptions.Tab"
@@ -703,8 +725,19 @@ const readSummaries = computed(() =>
         Could not load the measurements: {{ loadError }}
       </q-banner>
 
+      <template v-if="lastHour">
+        <MeasurementsCard
+          v-for="s in lastHourSections"
+          :key="s"
+          class="chartCard"
+          :of="measuredOf"
+          range="1h"
+          :section="s"
+        />
+      </template>
+
       <q-card
-        v-if="!loading && !loadError && allSeries.length === 0"
+        v-if="!lastHour && !loading && !loadError && allSeries.length === 0"
         class="pageCard chartCard"
       >
         <q-card-section class="emptyState">
@@ -721,7 +754,7 @@ const readSummaries = computed(() =>
           </template>
         </q-card-section>
       </q-card>
-      <q-card v-if="emptyTabMessage" class="pageCard chartCard">
+      <q-card v-if="!lastHour && emptyTabMessage" class="pageCard chartCard">
         <q-card-section class="emptyState">{{
           emptyTabMessage
         }}</q-card-section>

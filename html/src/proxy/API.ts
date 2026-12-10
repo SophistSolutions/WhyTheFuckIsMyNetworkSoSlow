@@ -7,7 +7,7 @@ import {
 } from '../models/device/SearchSpecification';
 import { IAbout } from '../models/IAbout';
 import { IInstanceSettings, ISettings } from '../models/ISettings';
-import { IMeasurementDay } from '../models/IMeasurements';
+import { IMeasurementDay, IMeasurementRecent } from '../models/IMeasurements';
 import { INetwork, INetworkHistoryRow } from '../models/network/INetwork';
 import {
   INetworkInterface,
@@ -287,6 +287,34 @@ export async function fetchMeasurements(
     );
     throwIfError_(response);
     const data = (await response.json()) as IMeasurementDay[];
+    if (!Array.isArray(data)) {
+      throw new Error('Server Data Format Error');
+    }
+    return data;
+  } catch (e) {
+    Logger.error(e);
+    throw e;
+  }
+}
+
+// every measurement series' samples of the last hour (kept in memory, so none from before WTF started); of a device or
+// network, those of the series measuring it
+export async function fetchRecentMeasurements(
+  of?: MeasurementsOf
+): Promise<IMeasurementRecent[]> {
+  const path =
+    of === undefined
+      ? 'measurements/recent'
+      : 'device' in of
+      ? `devices/${of.device}/measurements/recent`
+      : `networks/${of.network}/measurements/recent`;
+  try {
+    const response: Response = await fetch(
+      `${gRuntimeConfiguration.API_ROOT}/api/v1/${path}`,
+      kFetchOptions_
+    );
+    throwIfError_(response);
+    const data = (await response.json()) as IMeasurementRecent[];
     if (!Array.isArray(data)) {
       throw new Error('Server Data Format Error');
     }
