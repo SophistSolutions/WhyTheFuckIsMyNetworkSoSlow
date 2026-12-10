@@ -99,33 +99,45 @@ const start = computed(() =>
   end.value.minus(range.value === '1h' ? { hours: 1 } : { hours: 24 })
 );
 
+// Loads are numbered, and only the latest one's answer is shown: an earlier one, for the range or device shown before,
+// can answer after it
+let lastLoad_ = 0;
+let loading_ = false; // the latest load has not answered yet
 async function load() {
+  const thisLoad = ++lastLoad_;
+  const isLatest = () => thisLoad === lastLoad_;
+  loading_ = true;
   const now = DateTime.local();
-  const r = range.value;
   try {
-    if (r === '1h') {
+    if (range.value === '1h') {
       const fetched = await fetchRecentMeasurements(props.of);
-      if (r === range.value) {
-        recent.value = fetched;
+      if (!isLatest()) {
+        return;
       }
+      recent.value = fetched;
     } else {
       const fetched = await Promise.all(
         utcDaysOf(now.minus({ hours: 24 }), now).map((d) =>
           fetchMeasurements(d, props.of)
         )
       );
-      if (r === range.value) {
-        documents.value = fetched.flat();
+      if (!isLatest()) {
+        return;
       }
+      documents.value = fetched.flat();
     }
-    if (r === range.value) {
-      end.value = now;
-      loaded.value = true;
-      loadError.value = undefined;
-    }
+    end.value = now;
+    loaded.value = true;
+    loadError.value = undefined;
   } catch (e) {
     // what was shown stays; the next refresh tries again
-    loadError.value = e instanceof Error ? e.message : String(e);
+    if (isLatest()) {
+      loadError.value = e instanceof Error ? e.message : String(e);
+    }
+  } finally {
+    if (isLatest()) {
+      loading_ = false;
+    }
   }
 }
 
@@ -133,10 +145,12 @@ let refreshTimer: ReturnType<typeof setInterval> | undefined;
 function startLoading_() {
   clearInterval(refreshTimer);
   void load();
-  refreshTimer = setInterval(
-    () => void load(),
-    kRefreshIntervals_[range.value]
-  );
+  refreshTimer = setInterval(() => {
+    // not while a load runs: this one would discard it, so a load slower than the interval would never be shown
+    if (!loading_) {
+      void load();
+    }
+  }, kRefreshIntervals_[range.value]);
 }
 onMounted(() => {
   startLoading_();

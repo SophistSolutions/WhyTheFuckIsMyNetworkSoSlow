@@ -149,10 +149,13 @@ async function loadMeasuredOfName() {
   measuredOfName.value = undefined;
   try {
     if (of !== undefined) {
-      measuredOfName.value =
+      const name =
         'device' in of
           ? (await fetchDevice(of.device)).name
           : GetNetworkName(await fetchNetwork(of.network));
+      if (of === measuredOf.value) {
+        measuredOfName.value = name; // unless another's measurements are shown by now
+      }
     }
   } catch {
     // shown as "this device" or "this network"
@@ -168,19 +171,29 @@ function showAll() {
   void router.replace({ path: '/measurements' });
 }
 
+// Loads are numbered, and only the latest one's answer is shown: an earlier one, for the day or device shown before,
+// can answer after it
+let lastLoad_ = 0;
 async function load() {
+  const thisLoad = ++lastLoad_;
   loading.value = true;
   try {
     const of = measuredOf.value;
     const results = await Promise.all(
       utcDaysOf(day.value, dayEnd.value).map((d) => fetchMeasurements(d, of))
     );
-    documents.value = results.flat();
-    loadError.value = undefined;
+    if (thisLoad === lastLoad_) {
+      documents.value = results.flat();
+      loadError.value = undefined;
+    }
   } catch (e) {
-    loadError.value = e instanceof Error ? e.message : String(e);
+    if (thisLoad === lastLoad_) {
+      loadError.value = e instanceof Error ? e.message : String(e);
+    }
   } finally {
-    loading.value = false;
+    if (thisLoad === lastLoad_) {
+      loading.value = false;
+    }
   }
 }
 
@@ -234,7 +247,8 @@ onMounted(() => {
   loadNames();
   void loadMeasuredOfName();
   refreshTimer = setInterval(() => {
-    if (isToday.value) {
+    // not while a load runs: this one would discard it, so a load slower than the interval would never be shown
+    if (isToday.value && !loading.value) {
       void load();
     }
     if (host.value === undefined) {
