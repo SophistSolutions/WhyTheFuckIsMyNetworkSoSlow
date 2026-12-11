@@ -915,6 +915,25 @@ const ObjectVariantMapper Measurements::kMapper = [] () {
         {"values"sv, &Measurements::Recent::fValues},
     });
     mapper.AddCommonType<Sequence<Measurements::Recent>> ();
+    mapper.AddCommonType<Measurements::Health::Status> ();
+    mapper.AddClass<Measurements::Health::Probed> ({
+        {"kind"sv, &Measurements::Health::Probed::fKind},
+        {"targets"sv, &Measurements::Health::Probed::fTargets},
+        {"status"sv, &Measurements::Health::Probed::fStatus},
+        {"roundTrip"sv, &Measurements::Health::Probed::fRoundTrip},
+        {"lossPercent"sv, &Measurements::Health::Probed::fLossPercent},
+        {"usual"sv, &Measurements::Health::Probed::fUsual},
+        {"slowAbove"sv, &Measurements::Health::Probed::fSlowAbove},
+        {"badAbove"sv, &Measurements::Health::Probed::fBadAbove},
+    });
+    mapper.AddCommonType<Sequence<Measurements::Health::Probed>> ();
+    mapper.AddCommonType<optional<Measurements::Series::Kind>> ();
+    mapper.AddClass<Measurements::Health> ({
+        {"hops"sv, &Measurements::Health::fHops},
+        {"watchedDevices"sv, &Measurements::Health::fWatchedDevices},
+        {"status"sv, &Measurements::Health::fStatus},
+        {"troubleAt"sv, &Measurements::Health::fTroubleAt},
+    });
     return mapper;
 }();
 

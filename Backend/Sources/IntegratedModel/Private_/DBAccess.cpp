@@ -3,6 +3,8 @@
  */
 #include "Stroika/Frameworks/StroikaPreComp.h"
 
+#include <algorithm>
+
 #include "Stroika/Foundation/Common/GUID.h"
 #include "Stroika/Foundation/Common/KeyValuePair.h"
 #include "Stroika/Foundation/Containers/KeyedCollection.h"
@@ -55,6 +57,7 @@ using WebServices::Model::NetworkInterface;
 using IntegratedModel::Private_::DBAccess::DeviceAnchor;
 using IntegratedModel::Private_::DBAccess::DeviceSnapshot;
 using IntegratedModel::Private_::DBAccess::MeasurementDay;
+using IntegratedModel::Private_::DBAccess::MeasurementSeries;
 using IntegratedModel::Private_::DBAccess::Mgr;
 using IntegratedModel::Private_::DBAccess::NetworkAnchor;
 using IntegratedModel::Private_::DBAccess::NetworkIdentity;
@@ -160,6 +163,26 @@ namespace {
         setAt (d->fMax, interval.fMax);
         setAt (d->fP95, interval.fP95);
         setAt (d->fJitter, interval.fJitter);
+    }
+
+    // a round-trip time, timed from probes - not read from the OS
+    bool IsRoundTrip_ (MeasurementSeries::Kind kind)
+    {
+        using Kind = MeasurementSeries::Kind;
+        return kind == Kind::eGateway or kind == Kind::eISP or kind == Kind::eInternet or kind == Kind::eDevice;
+    }
+
+    // of days, the round-trip series' that observer measured, with only their averages
+    Sequence<MeasurementDay> RoundTripDays_ (const Sequence<MeasurementDay>& days, const GUID& observer)
+    {
+        Sequence<MeasurementDay> result;
+        for (const MeasurementDay& d : days) {
+            if (d.fObserver == observer and IsRoundTrip_ (d.fSeries.fKind)) {
+                result += MeasurementDay{
+                    .fID = d.fID, .fObserver = d.fObserver, .fSeries = d.fSeries, .fDay = d.fDay, .fIntervalSeconds = d.fIntervalSeconds, .fAverage = d.fAverage};
+            }
+        }
+        return result;
     }
 }
 
@@ -672,6 +695,7 @@ void Mgr::BackgroundDatabaseThread_ ()
             if (auto backupCfg = BackendApp::Common::gAppConfiguration->fBackupData) {
                 BackupDB2_ (backupCfg->fFile);
             }
+            UpdateRoundTripAverages_ ();
 
             // only update periodically
             Execution::Sleep (30s);
@@ -719,6 +743,50 @@ Sequence<MeasurementDay> Mgr::GetMeasurementDays (const Time::Date& day) const
     namespace FE = Document::FilterElements;
     Document::Filter onDay{Sequence<FE::Operation>{FE::Equals{.fLHS = FE::FieldName{"day"sv}, .fRHS = FE::Value{VariantValue{day}.As<String> ()}}}};
     return fMeasurementDayTableConnection_.cget ().cref ().GetAll (onDay);
+}
+
+void Mgr::UpdateRoundTripAverages_ ()
+{
+    Time::Date today  = DateTime::NowUTC ().GetDate ();
+    Time::Date oldest = today - static_cast<int> (kRoundTripAveragesDays - 1);
+    fPastRoundTripDays_.RemoveAll ([&] (const KeyValuePair<Time::Date, Sequence<MeasurementDay>>& kv) { return kv.fKey < oldest; });
+    for (Time::Date day = today - 1; day >= oldest; day = day - 1) {
+        if (not fPastRoundTripDays_.ContainsKey (day)) {
+            // read once: a past day changes no more - but for its last interval, if read before that was stored
+            fPastRoundTripDays_.Add (day, RoundTripDays_ (GetMeasurementDays (day), fInstance_.fID));
+            return;
+        }
+    }
+    Time::TimePointSeconds now = Time::GetTickCount ();
+    if (fRoundTripAveragesAt_ and now - *fRoundTripAveragesAt_ < 1h) {
+        return;
+    }
+    vector<RoundTripAverages> all;
+    auto                      add = [&] (const MeasurementDay& d) {
+        auto i = ranges::find_if (all, [&] (const RoundTripAverages& a) { return a.fSeries == d.fSeries; });
+        if (i == all.end ()) {
+            i = all.insert (all.end (), RoundTripAverages{.fSeries = d.fSeries});
+        }
+        for (const optional<double>& v : d.fAverage) {
+            if (v) {
+                i->fValues += *v;
+                i->fSeconds += d.fIntervalSeconds;
+            }
+        }
+    };
+    for (const KeyValuePair<Time::Date, Sequence<MeasurementDay>>& kv : fPastRoundTripDays_) {
+        kv.fValue.Apply (add);
+    }
+    // today's as stored - from the database, not fCurrentMeasurementDays_, which after a restart holds only the series
+    // stored since
+    RoundTripDays_ (GetMeasurementDays (today), fInstance_.fID).Apply (add);
+    fRoundTripAverages_.store (Sequence<RoundTripAverages>{all});
+    fRoundTripAveragesAt_ = now;
+}
+
+auto Mgr::GetRoundTripAverages () const -> Sequence<RoundTripAverages>
+{
+    return fRoundTripAverages_.load ();
 }
 
 Settings Mgr::GetSettings () const

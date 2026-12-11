@@ -1,19 +1,20 @@
 <script setup lang="ts">
 /**
  *  A small line with no axes, for a glance: values in order, from zero (so a steady line looks flat), broken at a null;
- *  a red dot where lost is true. Plain SVG - no charting library, so a page with only these stays small.
+ *  a red dot where a mark is given (something lost there), its text shown on hover. Plain SVG - no charting library,
+ *  so a page with only these stays small.
  */
 import { computed } from 'vue';
 
 const props = withDefaults(
   defineProps<{
     values: (number | null)[];
-    lost?: boolean[]; // by index, as values
+    marks?: (string | null)[]; // by index, as values
     width?: number;
     height?: number;
     color?: string;
   }>(),
-  { lost: () => [], width: 120, height: 28, color: '#257de0' }
+  { marks: () => [], width: 120, height: 28, color: '#257de0' }
 );
 
 const kPad_ = 3;
@@ -42,16 +43,17 @@ const drawn = computed(() => {
   if (run.length > 0) {
     lines.push(run.join(' '));
   }
-  const marks = props.lost.flatMap((l, i) => {
+  const marks = props.marks.flatMap((m, i) => {
     const v = props.values[i];
-    return l
-      ? [
+    return m === null || m === undefined
+      ? []
+      : [
           {
             cx: x(i),
             cy: v === null || v === undefined ? props.height - kPad_ : y(v),
+            title: m,
           },
-        ]
-      : [];
+        ];
   });
   return { lines, marks };
 });
@@ -73,14 +75,12 @@ const drawn = computed(() => {
       stroke-width="1.5"
       stroke-linejoin="round"
     />
-    <circle
-      v-for="(m, i) in drawn.marks"
-      :key="`m${i}`"
-      :cx="m.cx"
-      :cy="m.cy"
-      r="2.5"
-      fill="#d50000"
-    />
+    <g v-for="(m, i) in drawn.marks" :key="`m${i}`">
+      <title>{{ m.title }}</title>
+      <circle :cx="m.cx" :cy="m.cy" r="2.5" fill="#d50000" />
+      <!-- a bigger target for the mouse than the dot -->
+      <circle :cx="m.cx" :cy="m.cy" r="7" fill="transparent" />
+    </g>
   </svg>
 </template>
 

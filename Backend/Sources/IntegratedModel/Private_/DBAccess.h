@@ -18,6 +18,7 @@
 #include "Stroika/Foundation/Execution/Sleep.h"
 #include "Stroika/Foundation/Execution/Synchronized.h"
 #include "Stroika/Foundation/Execution/Thread.h"
+#include "Stroika/Foundation/Time/Realtime.h"
 
 #include "../../Common/DB.h"
 #include "../../Discovery/Measurements.h"
@@ -144,6 +145,11 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
      *  One day of one measurement series, stored as the API returns it
      */
     using MeasurementDay = WebServices::Model::Measurements::Day;
+
+    /**
+     *  What a measurement series measures
+     */
+    using MeasurementSeries = WebServices::Model::Measurements::Series;
 
     /**
      *  The settings kept in the database (one document)
@@ -299,6 +305,30 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
 
     public:
         /**
+         *  How many days GetRoundTripAverages looks back, today included
+         */
+        static constexpr unsigned int kRoundTripAveragesDays{7};
+
+    public:
+        /**
+         *  A probed series' interval averages (Series::Kind's eGateway, eISP, eInternet and eDevice), ms
+         */
+        struct RoundTripAverages {
+            MeasurementSeries fSeries;
+            Sequence<double>  fValues;
+            unsigned int      fSeconds{}; ///< how long their intervals were, together
+        };
+
+    public:
+        /**
+         *  Each probed series' interval averages stored in the last kRoundTripAveragesDays days (UTC) - what is usual, to
+         *  judge a round trip by. None until the database thread first gathers them, a few minutes after WTF starts; then
+         *  again every hour, from each past day as it first read it, and today's as stored.
+         */
+        nonvirtual Sequence<RoundTripAverages> GetRoundTripAverages () const;
+
+    public:
+        /**
          *  The settings stored - the defaults, if none are
          */
         nonvirtual Settings GetSettings () const;
@@ -430,6 +460,11 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         nonvirtual void StoreMeasurements_ ();
 
     private:
+        // reads a past day not read yet (one a call: a day's documents take a while to read); once all are read, gathers
+        // the round-trip averages, then again each hour
+        nonvirtual void UpdateRoundTripAverages_ ();
+
+    private:
         /*
          *  Combined mapper for objects we write to the database. Contains all the objects mappers we need merged together,
          *  and any touchups on representation we need (like writing GUID as BLOB rather than string).
@@ -460,6 +495,9 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         Synchronized<CurrentSnapshots_>                               fCurrentSnapshots_;
         Synchronized<Document::ObjectCollection::Ptr<MeasurementDay>> fMeasurementDayTableConnection_;
         Mapping<String, MeasurementDay> fCurrentMeasurementDays_; // only accessed from the background database thread - today's, as stored
+        Mapping<Time::Date, Sequence<MeasurementDay>> fPastRoundTripDays_; // '' - the past days' probed series, as read, with only their averages
+        optional<Time::TimePointSeconds>                               fRoundTripAveragesAt_; // '' - when last gathered
+        Synchronized<Sequence<RoundTripAverages>>                      fRoundTripAverages_;
         Synchronized<Document::ObjectCollection::Ptr<SettingsRecord_>> fSettingsTableConnection_;
         Synchronized<Settings>                                         fSettings_; // as stored (the defaults, if none is)
 

@@ -734,6 +734,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
             optional<InternetAddress> fTarget;                   ///< what is probed - none for what is read from the OS
             optional<String>          fTargetHardwareAddress;    ///< for Wi-Fi, the access point's (its BSSID)
             optional<String>          fSSID;                     ///< for Wi-Fi, the network's name
+
+            bool operator== (const Series&) const = default;
         };
 
         /**
@@ -771,7 +773,56 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
         };
 
         /**
-         *  Maps Day, Recent and their Sequences - as the API returns them, and (Day) the database stores them
+         *  How a network is doing now: each hop on the way out - its gateway, the ISP's first router, the public hosts - and
+         *  each device watched on it, judged from the probes of the last 15 minutes against its own usual; and where any
+         *  trouble starts. Computed when asked for, never stored.
+         */
+        struct Health {
+            enum class Status {
+                eNone,   ///< not probed in the last 15 minutes
+                eNormal, ///< not slow
+                eSlow,
+                eBad,
+                eDown, ///< probed, and nothing answered
+
+                Stroika_Define_Enum_Bounds (eNone, eDown)
+            };
+
+            /**
+             *  A hop or a watched device: the probes of its series (all of one kind; for a device, of one address) together
+             */
+            struct Probed {
+                Series::Kind         fKind{};
+                Set<InternetAddress> fTargets; ///< what was probed
+                Status               fStatus{};
+                optional<double>     fRoundTrip;   ///< ms: the median of the probes answered
+                optional<double>     fLossPercent; ///< of the probes sent
+
+                /**
+                 *  ms: the median of its series' interval averages stored over the last week - those of every series of its
+                 *  kind measured on the network (for a device, probing its address), however their labels changed; none with
+                 *  under a day of them
+                 */
+                optional<double> fUsual;
+                double fSlowAbove{}; ///< ms: the round trip past which it is slow - from fUsual, or a fixed limit for its kind without one
+                double fBadAbove{};  ///< ms: and bad
+            };
+
+            /**
+             *  The gateway, the ISP's first router and the public hosts, in that order (Series::Kind's eGateway, eISP,
+             *  eInternet). Each fStatus is as the hop bears on the traffic out: normal if a hop past it is, as the traffic
+             *  passes through it - a router answers a probe of its own from its control plane, slowly and at a limited rate.
+             */
+            Sequence<Probed> fHops;
+
+            Sequence<Probed> fWatchedDevices; ///< one for each address of a watched device probed in the last hour
+
+            Status                 fStatus{};  ///< the status of the nearest hop not normal; normal if none is; none if no hop was probed
+            optional<Series::Kind> fTroubleAt; ///< that hop: where the trouble starts
+        };
+
+        /**
+         *  Maps Day, Recent, Health and their Sequences - as the API returns them, and (Day) the database stores them
          */
         extern const DataExchange::ObjectVariantMapper kMapper;
     }

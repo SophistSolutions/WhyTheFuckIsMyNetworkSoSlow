@@ -761,6 +761,17 @@ Sequence<Measurements::Recent> WSImpl::GetNetworkRecentMeasurements (const Strin
     Throw (ClientErrorException{"no such id"sv});
 }
 
+Measurements::Health WSImpl::GetNetworkHealth (const String& id) const
+{
+    Debug::TimingTrace                              ttrc{L"WSImpl::GetNetworkHealth", 100ms};
+    Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
+    GUID networkID = ClientErrorException::TreatExceptionsAsClientError ([&] () { return GUID{id}; });
+    if (auto r = IntegratedModel::Mgr::sThe.GetNetworkHealth (networkID)) {
+        return *r;
+    }
+    Throw (ClientErrorException{"no such id"sv});
+}
+
 Settings WSImpl::GetSettings () const
 {
     Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;

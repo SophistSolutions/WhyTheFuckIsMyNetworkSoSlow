@@ -1,12 +1,19 @@
 <script setup lang="ts">
 /**
  *  How one network is doing now, for the home page: a verdict, each hop on the way out with its last hour, this machine's
- *  traffic, and the devices watched on it - from the last hour's measurements (.../measurements/recent), refreshed.
+ *  traffic, and the devices watched on it. The backend judges each hop and device against its own usual round trip
+ *  (.../health); the last hour's samples (.../measurements/recent) draw the sparklines and the traffic. Refreshed.
  */
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 
 import { IDevice } from 'src/models/device/IDevice';
-import { IMeasurementRecent, MeasurementKind } from 'src/models/IMeasurements';
+import {
+  HealthStatus,
+  IMeasurementRecent,
+  INetworkHealth,
+  IProbedHealth,
+  MeasurementKind,
+} from 'src/models/IMeasurements';
 import { INetwork } from 'src/models/network/INetwork';
 import {
   FormatLocation,
@@ -16,19 +23,17 @@ import {
   GetNetworkName,
 } from 'src/models/network/Utils';
 import { PluralizeNoun } from 'src/utils/Linguistics';
-import { fetchRecentMeasurements } from 'src/proxy/API';
+import { fetchNetworkHealth, fetchRecentMeasurements } from 'src/proxy/API';
 import { kPublicHostOperators } from 'src/utils/PublicHosts';
 import {
-  HealthStatus,
   HopKind,
-  effectiveStatus,
-  IHopHealth,
+  IBurst,
+  burstsOf,
   groupByGaps,
-  hopHealth,
   kHops,
   samplesOf,
   statusColor,
-  verdict,
+  verdictText,
 } from 'src/utils/Health';
 
 import Sparkline from 'src/components/Sparkline.vue';
@@ -40,8 +45,8 @@ const props = defineProps<{
 
 const kRefreshSeconds_ = 15;
 
+const health = ref<INetworkHealth>();
 const recent = ref<IMeasurementRecent[]>();
-const loadedAt = ref(Date.now());
 const loadError = ref<string>();
 
 // Loads are numbered, and only the latest one's answer is shown
@@ -51,12 +56,13 @@ async function load() {
   const thisLoad = ++lastLoad_;
   loading_ = true;
   try {
-    const fetched = await fetchRecentMeasurements({
-      network: props.network.id,
-    });
+    const [h, r] = await Promise.all([
+      fetchNetworkHealth(props.network.id),
+      fetchRecentMeasurements({ network: props.network.id }),
+    ]);
     if (thisLoad === lastLoad_) {
-      recent.value = fetched;
-      loadedAt.value = Date.now();
+      health.value = h;
+      recent.value = r;
       loadError.value = undefined;
     }
   } catch (e) {
@@ -80,40 +86,70 @@ onMounted(() => {
 });
 onUnmounted(() => clearInterval(timer));
 
-const hops = computed(
-  () =>
-    Object.fromEntries(
-      kHops.map((h) => [h, hopHealth(recent.value ?? [], h, loadedAt.value)])
-    ) as Record<HopKind, IHopHealth>
+const hops = computed(() =>
+  kHops.map((kind) => ({
+    kind,
+    health: health.value?.hops.find((h) => h.kind === kind),
+    bursts: burstsOf(recent.value ?? [], kind),
+  }))
 );
-const theVerdict = computed(() => verdict(hops.value));
 
 const kHopNames_: Record<HopKind, string> = {
   Gateway: 'Your router',
   ISP: "Your ISP's first router",
   Internet: 'The internet',
 };
-function targetsText(hop: HopKind, h: IHopHealth): string {
+function targetsText(hop: HopKind, h?: IProbedHealth): string {
+  const targets = h?.targets ?? [];
   if (hop === 'Internet') {
-    return h.targets.map((t) => kPublicHostOperators[t] ?? t).join(', ');
+    return targets.map((t) => kPublicHostOperators[t] ?? t).join(', ');
   }
-  return h.targets.join(', ');
+  return targets.join(', ');
 }
-function healthText(h: IHopHealth): string {
-  if (h.status === 'none') {
+function healthText(h?: IProbedHealth): string {
+  if (h === undefined || h.status === 'None') {
     return 'not measured';
   }
-  if (h.roundTripMS === undefined) {
+  if (h.roundTrip === undefined) {
     return 'no answer';
   }
   const lost =
     h.lossPercent !== undefined && h.lossPercent > 0
       ? `, ${h.lossPercent.toFixed(0)}% lost`
       : '';
-  return `${h.roundTripMS.toFixed(1)} ms${lost}`;
+  return `${h.roundTrip.toFixed(1)} ms${lost}`;
 }
-function textColor(s: HealthStatus): string {
-  return s === 'normal' || s === 'none' ? '' : `text-${statusColor(s)}`;
+function usualText(h?: IProbedHealth): string | undefined {
+  return h?.usual === undefined ? undefined : `usual ${h.usual.toFixed(1)}`;
+}
+// what it was judged by
+function limitsTitle(h?: IProbedHealth): string | undefined {
+  if (h === undefined) {
+    return undefined;
+  }
+  const from =
+    h.usual === undefined
+      ? 'fixed limits: under a day of its past measurements'
+      : `from its usual, ${h.usual.toFixed(1)} ms over the last week`;
+  return `Slow above ${h.slowAbove.toFixed(
+    1
+  )} ms, bad above ${h.badAbove.toFixed(1)} ms - ${from}`;
+}
+// a burst's red dot, on hover: when, and how many of its probes went unanswered
+function lostText(b: IBurst): string | null {
+  if (b.lost === 0) {
+    return null;
+  }
+  const at = new Date(b.t).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return `${at} - lost ${b.lost} of ${b.probes} probes`;
+}
+function textColor(s?: HealthStatus): string {
+  return s === 'Normal' || s === 'None' || s === undefined
+    ? ''
+    : `text-${statusColor(s)}`;
 }
 
 // This machine's traffic, in Mbit/s: every interface on this network together, now and at its peak in the last hour
@@ -135,13 +171,10 @@ function mbits(v?: number): string {
 }
 
 // The devices watched on this network: their names (by the addresses they have), and how each is doing
-const watched = computed(() => {
-  const r = (recent.value ?? []).filter((x) => x.series.kind === 'Device');
-  const targets = [
-    ...new Set(r.flatMap((x) => (x.series.target ? [x.series.target] : []))),
-  ];
-  return targets
-    .map((t) => {
+const watched = computed(() =>
+  (health.value?.watchedDevices ?? [])
+    .map((h) => {
+      const t = h.targets?.[0] ?? '';
       const device = props.devices.find((d) =>
         Object.values(d.attachedNetworks ?? {}).some((a) =>
           (a.localAddresses ?? []).includes(t)
@@ -151,15 +184,11 @@ const watched = computed(() => {
         target: t,
         name: device?.name ?? t,
         link: device ? `/#/device/${device.id}` : undefined,
-        health: hopHealth(
-          r.filter((x) => x.series.target === t),
-          'Device',
-          loadedAt.value
-        ),
+        health: h,
       };
     })
-    .sort((a, b) => a.name.localeCompare(b.name));
-});
+    .sort((a, b) => a.name.localeCompare(b.name))
+);
 
 const deviceCount = computed(
   () => GetDeviceIDsInNetwork(props.network, props.devices).length
@@ -185,10 +214,10 @@ const ispText = computed(() =>
       </div>
       <div class="col-auto">
         <q-badge
-          :color="statusColor(theVerdict.status)"
+          :color="statusColor(health?.status)"
           class="text-subtitle1 q-px-md q-py-xs"
         >
-          {{ theVerdict.text }}
+          {{ health ? verdictText(health) : 'Loading' }}
         </q-badge>
       </div>
     </q-card-section>
@@ -198,28 +227,34 @@ const ispText = computed(() =>
         Could not load its measurements: {{ loadError }}
       </div>
       <div class="row items-start no-wrap q-col-gutter-sm">
-        <template v-for="(hop, i) in kHops" :key="hop">
+        <template v-for="(hop, i) in hops" :key="hop.kind">
           <div v-if="i > 0" class="col-auto self-center">
             <q-icon name="arrow_forward" size="sm" color="grey-6" />
           </div>
           <div class="col">
-            <div class="text-caption text-grey-7">{{ kHopNames_[hop] }}</div>
-            <div
-              class="text-subtitle1"
-              :class="textColor(effectiveStatus(hops, hop))"
-            >
-              {{ healthText(hops[hop]) }}
+            <div class="text-caption text-grey-7">
+              {{ kHopNames_[hop.kind] }}
+            </div>
+            <div class="text-subtitle1" :title="limitsTitle(hop.health)">
+              <span :class="textColor(hop.health?.status)">{{
+                healthText(hop.health)
+              }}</span>
+              <span
+                v-if="usualText(hop.health)"
+                class="q-ml-sm text-caption text-grey-6"
+                >{{ usualText(hop.health) }}</span
+              >
             </div>
             <Sparkline
-              :values="hops[hop].bursts.map((b) => b.roundTripMS)"
-              :lost="hops[hop].bursts.map((b) => b.lost)"
+              :values="hop.bursts.map((b) => b.roundTripMS)"
+              :marks="hop.bursts.map(lostText)"
               :width="160"
             />
             <div
               class="text-caption text-grey-6 truncateWithElipsis"
-              :title="hops[hop].targets.join(', ')"
+              :title="(hop.health?.targets ?? []).join(', ')"
             >
-              {{ targetsText(hop, hops[hop]) }}
+              {{ targetsText(hop.kind, hop.health) }}
             </div>
           </div>
         </template>
@@ -250,6 +285,7 @@ const ispText = computed(() =>
           outline
           :color="statusColor(w.health.status)"
           dense
+          :title="`${w.target}\n${limitsTitle(w.health)}`"
         >
           <a v-if="w.link" :href="w.link">{{ w.name }}</a
           ><span v-else>{{ w.name }}</span>

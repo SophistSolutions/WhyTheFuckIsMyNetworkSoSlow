@@ -204,6 +204,14 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel {
 
     public:
         /**
+         *  How the network GetNetwork (id) returns is doing now, from its GetNetworkRecentMeasurements: each hop on the way
+         *  out and each device watched on it, judged against its usual round trip (DBAccess::Mgr::GetRoundTripAverages) - nullopt
+         *  if there is no such network
+         */
+        nonvirtual optional<Measurements::Health> GetNetworkHealth (const Common::GUID& id) const;
+
+    public:
+        /**
          *  The settings stored in the database - the defaults, if none are
          */
         nonvirtual WebServices::Model::Settings GetSettings () const;

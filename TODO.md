@@ -7,12 +7,6 @@ done.
 
 ## Open
 
-- **Home page, next** (2026-12-10; it shows each network's verdict, hops, this machine's traffic and the watched devices):
-  - The connection as the router counts it - its capacity, and the traffic of every machine behind it - from the router
-    over UPnP IGD, where it offers that (Design.md's Measurements, "Not yet").
-  - "What changed": a device new or gone, a slow spell, a new public address - from an event timeline (also "Not yet").
-  - Judge each hop against its own usual, from its past days, not the fixed limits in `html/src/utils/Health.ts`.
-
 - **Settings: which are kept where** (LGP 2026-12-08: an organizational question, to answer at some point). Three
   places now: AppSettings.json (what WTF needs before its database opens, or must agree with things outside it - the
   port), the database's settings document (what to measure), and the browser's localStorage (how each page was last

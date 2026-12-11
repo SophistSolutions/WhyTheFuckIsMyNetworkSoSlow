@@ -52,6 +52,7 @@ using namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp;
 using namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices;
 
 using Stroika::Foundation::Common::GUID;
+using Stroika::Foundation::Traversal::Iterable;
 using Stroika::Foundation::Traversal::Range;
 
 using WebServices::Model::Device;
@@ -504,6 +505,173 @@ optional<Sequence<Measurements::Recent>> IntegratedModel::Mgr::GetNetworkRecentM
         return nullopt;
     }
     return GetRecentMeasurements ().Where ([&] (const Measurements::Recent& r) { return (*measuredOn) (r.fSeries); });
+}
+
+namespace {
+    using HealthStatus_ = Measurements::Health::Status;
+    using Kind_         = Measurements::Series::Kind;
+
+    // the probes "now" is judged from: the last three bursts, at the default interval (5 minutes)
+    constexpr Time::DurationSeconds kHealthWindow_{15min};
+
+    // the loss, %, at which a hop is slow, then bad
+    constexpr double kSlowLossPercent_{10};
+    constexpr double kBadLossPercent_{30};
+
+    // ms: the round trip past which a hop is slow, then bad
+    struct RoundTripLimits_ {
+        double fSlowAbove;
+        double fBadAbove;
+    };
+
+    // without a usual round trip: first guesses, the same for every network
+    RoundTripLimits_ FixedRoundTripLimits_ (Kind_ kind)
+    {
+        switch (kind) {
+            case Kind_::eGateway:
+                return {10, 50};
+            case Kind_::eISP:
+                return {30, 100};
+            case Kind_::eInternet:
+                return {60, 150};
+            default:
+                return {50, 200}; // a watched device: often on Wi-Fi, often asleep
+        }
+    }
+
+    /*
+     *  Slow past twice the usual, and at least 20 ms more - a few ms of jitter on a fast link is not slow; bad past four
+     *  times it, and at least 80 ms more - but past the fixed bad limit however usual that is, so a link always that slow
+     *  still shows
+     */
+    RoundTripLimits_ LimitsFromUsual_ (Kind_ kind, const optional<double>& usual)
+    {
+        RoundTripLimits_ fixed = FixedRoundTripLimits_ (kind);
+        if (not usual) {
+            return fixed;
+        }
+        double bad = min (max (4 * *usual, *usual + 80), fixed.fBadAbove);
+        return {min (max (2 * *usual, *usual + 20), bad), bad};
+    }
+
+    using RoundTripAverages_ = IntegratedModel::Private_::DBAccess::Mgr::RoundTripAverages;
+
+    /*
+     *  One hop, or one watched device - the series isOf picks - judged: their probes in the window before now together,
+     *  against the usual from their averages in past. Pooled, as the now is: one hop's series change their labels (the
+     *  network's interfaces, as the OS reports them, come and go), and a usual needs a day of them.
+     */
+    Measurements::Health::Probed JudgeProbed_ (Kind_ kind, const SeriesFilter_& isOf, const Iterable<Measurements::Recent>& recent,
+                                               const Iterable<RoundTripAverages_>& past, const DateTime& now)
+    {
+        Measurements::Health::Probed result{.fKind = kind};
+        Sequence<double>             averages;
+        unsigned int                 averagesSeconds = 0;
+        for (const RoundTripAverages_& a : past) {
+            if (isOf (a.fSeries)) {
+                averages += a.fValues;
+                averagesSeconds += a.fSeconds;
+            }
+        }
+        if (averagesSeconds >= 24 * 60 * 60) {
+            result.fUsual = averages.Median ();
+        }
+        RoundTripLimits_ limits = LimitsFromUsual_ (kind, result.fUsual);
+        result.fSlowAbove       = limits.fSlowAbove;
+        result.fBadAbove        = limits.fBadAbove;
+
+        Sequence<double> answered;
+        unsigned int     sent = 0;
+        for (const Measurements::Recent& r : recent) {
+            if (not isOf (r.fSeries)) {
+                continue;
+            }
+            if (r.fSeries.fTarget) {
+                result.fTargets += *r.fSeries.fTarget;
+            }
+            double windowStart = (now - kHealthWindow_ - r.fStart).count (); // seconds after r.fStart
+            for (size_t i = 0; i < r.fSeconds.size (); ++i) {
+                if (r.fSeconds[i] >= windowStart) {
+                    ++sent;
+                    if (r.fValues[i]) {
+                        answered += *r.fValues[i];
+                    }
+                }
+            }
+        }
+        if (sent == 0) {
+            result.fStatus = HealthStatus_::eNone;
+            return result;
+        }
+        result.fRoundTrip   = answered.Median ();
+        result.fLossPercent = (sent - answered.size ()) * 100.0 / sent;
+        if (not result.fRoundTrip) {
+            result.fStatus = HealthStatus_::eDown;
+        }
+        else if (*result.fRoundTrip > limits.fBadAbove or *result.fLossPercent >= kBadLossPercent_) {
+            result.fStatus = HealthStatus_::eBad;
+        }
+        else if (*result.fRoundTrip > limits.fSlowAbove or *result.fLossPercent >= kSlowLossPercent_) {
+            result.fStatus = HealthStatus_::eSlow;
+        }
+        else {
+            result.fStatus = HealthStatus_::eNormal;
+        }
+        return result;
+    }
+}
+
+optional<Measurements::Health> IntegratedModel::Mgr::GetNetworkHealth (const GUID& id) const
+{
+    optional<SeriesFilter_> measuredOn = NetworkSeriesFilter_ (id);
+    if (not measuredOn) {
+        return nullopt;
+    }
+    Sequence<Measurements::Recent> recent =
+        GetRecentMeasurements ().Where ([&] (const Measurements::Recent& r) { return (*measuredOn) (r.fSeries); });
+    Sequence<RoundTripAverages_> past =
+        sDBAccessMgr_->GetRoundTripAverages ().Where ([&] (const RoundTripAverages_& a) { return (*measuredOn) (a.fSeries); });
+    DateTime             now = DateTime::NowUTC ();
+    Measurements::Health result;
+    for (Kind_ hop : {Kind_::eGateway, Kind_::eISP, Kind_::eInternet}) {
+        result.fHops += JudgeProbed_ (hop, [hop] (const Measurements::Series& s) { return s.fKind == hop; }, recent, past, now);
+    }
+    // each hop as it bears on the traffic out: normal if a hop past it is
+    bool normalPast = false;
+    for (size_t i = result.fHops.size (); i-- > 0;) {
+        Measurements::Health::Probed h      = result.fHops[i];
+        bool                         normal = h.fStatus == HealthStatus_::eNormal;
+        if (normalPast and h.fStatus != HealthStatus_::eNone) {
+            h.fStatus = HealthStatus_::eNormal;
+            result.fHops.SetAt (i, h);
+        }
+        normalPast = normalPast or normal;
+    }
+    // where the trouble starts: the nearest hop not normal
+    if (result.fHops.All ([] (const Measurements::Health::Probed& h) { return h.fStatus == HealthStatus_::eNone; })) {
+        result.fStatus = HealthStatus_::eNone;
+    }
+    else if (optional<Measurements::Health::Probed> first = result.fHops.First ([] (const Measurements::Health::Probed& h) {
+                 return h.fStatus != HealthStatus_::eNone and h.fStatus != HealthStatus_::eNormal;
+             })) {
+        result.fStatus    = first->fStatus;
+        result.fTroubleAt = first->fKind;
+    }
+    else {
+        result.fStatus = HealthStatus_::eNormal;
+    }
+
+    Set<InternetAddress> watched;
+    for (const Measurements::Recent& r : recent) {
+        if (r.fSeries.fKind == Kind_::eDevice and r.fSeries.fTarget) {
+            watched += *r.fSeries.fTarget;
+        }
+    }
+    for (const InternetAddress& a : watched) {
+        result.fWatchedDevices += JudgeProbed_ (
+            Kind_::eDevice, [&a] (const Measurements::Series& s) { return s.fKind == Kind_::eDevice and s.fTarget == a; }, recent, past, now);
+    }
+    return result;
 }
 
 WebServices::Model::Settings IntegratedModel::Mgr::GetSettings () const

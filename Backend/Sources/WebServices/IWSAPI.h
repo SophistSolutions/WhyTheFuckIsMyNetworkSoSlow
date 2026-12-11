@@ -131,6 +131,13 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices {
 
     public:
         /**
+         *  How the network id names is doing now: each hop on the way out, and each device watched on it, judged from the
+         *  last 15 minutes' probes against its usual (IntegratedModel::Mgr::GetNetworkHealth)
+         */
+        virtual Measurements::Health GetNetworkHealth (const String& id) const = 0;
+
+    public:
+        /**
          *  curl  http://localhost/api/v1/settings
          *      the settings kept in the database - the defaults, if none are stored
          */

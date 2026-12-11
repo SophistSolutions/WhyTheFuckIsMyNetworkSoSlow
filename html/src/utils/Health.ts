@@ -1,38 +1,20 @@
 /**
- *  How a network is doing now, from the last hour's probes (GET .../measurements/recent): each hop on the way out - the
- *  gateway, the ISP's first router, the public hosts - and a verdict naming the nearest hop that is not normal, which is
- *  where the trouble starts (every hop past it is slow too).
- *
- *  The limits are fixed first guesses, the same for every network - not yet each hop's own usual, from its past days.
+ *  Shows how a network is doing now. The judging is the backend's (GET /api/v1/networks/{id}/health: each hop and
+ *  watched device against its own usual round trip); here are the verdict's words, the colors, and each hop's bursts of
+ *  the last hour for a sparkline, from its samples (GET .../measurements/recent).
  */
-import { IMeasurementRecent, MeasurementKind } from 'src/models/IMeasurements';
+import {
+  HealthStatus,
+  IMeasurementRecent,
+  INetworkHealth,
+  MeasurementKind,
+} from 'src/models/IMeasurements';
 
 export type HopKind = 'Gateway' | 'ISP' | 'Internet';
-export type ProbedKind = HopKind | 'Device'; // a hop, or a device the user watches
 export const kHops: HopKind[] = ['Gateway', 'ISP', 'Internet'];
 
-export type HealthStatus = 'none' | 'normal' | 'slow' | 'bad' | 'down';
-
-export interface IHopHealth {
-  status: HealthStatus;
-  targets: string[]; // what was probed
-  roundTripMS?: number; // the median of the answered probes, in the window
-  lossPercent?: number;
-  bursts: { roundTripMS: number | null; lost: boolean }[]; // each burst of the last hour, oldest first: for a sparkline
-}
-
-// The window "now" is judged over: the last three bursts, at the default interval (5 minutes)
-const kNowWindowMS_ = 15 * 60 * 1000;
 // Probes further apart than this are in different bursts
 const kBurstGapMS_ = 60 * 1000;
-// First guesses: the round trip, ms, past which a hop is slow, then bad; and the loss, %
-const kRoundTripLimitsMS_: Record<ProbedKind, [number, number]> = {
-  Gateway: [10, 50],
-  Device: [50, 200], // often on Wi-Fi, often asleep
-  ISP: [30, 100],
-  Internet: [60, 150],
-};
-const kLossLimitsPercent_: [number, number] = [10, 30];
 
 export interface ISample {
   t: number; // ms since the epoch
@@ -75,118 +57,63 @@ function median_(vs: number[]): number | undefined {
   return sorted.length % 2 === 1 ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2;
 }
 
-function answered_(samples: ISample[]): number[] {
-  return samples.flatMap((s) => (s.value === null ? [] : [s.value]));
+export interface IBurst {
+  t: number; // its first probe's: ms since the epoch
+  roundTripMS: number | null; // the median answered; null if none was
+  probes: number;
+  lost: number; // how many probes were not answered
 }
 
-// How a hop (or a watched device) is doing: its series in recent, judged over the window before now
-export function hopHealth(
+// Each burst of the last hour of the series of kind (of a watched device, those probing target), oldest first
+export function burstsOf(
   recent: IMeasurementRecent[],
-  hop: ProbedKind,
-  now: number
-): IHopHealth {
-  const samples = samplesOf(recent, hop);
-  const targets = [
-    ...new Set(
-      recent
-        .filter((r) => r.series.kind === hop)
-        .flatMap((r) => (r.series.target ? [r.series.target] : []))
-    ),
-  ];
-  const bursts = groupByGaps(samples, kBurstGapMS_).map((b) => ({
-    roundTripMS: median_(answered_(b)) ?? null,
-    lost: b.some((s) => s.value === null),
-  }));
-  const inWindow = samples.filter((s) => now - s.t <= kNowWindowMS_);
-  if (inWindow.length === 0) {
-    return { status: 'none', targets, bursts };
-  }
-  const answered = answered_(inWindow);
-  const roundTripMS = median_(answered);
-  const lossPercent =
-    ((inWindow.length - answered.length) * 100) / inWindow.length;
-  const [slowMS, badMS] = kRoundTripLimitsMS_[hop];
-  const [slowLoss, badLoss] = kLossLimitsPercent_;
-  const status: HealthStatus =
-    roundTripMS === undefined
-      ? 'down'
-      : roundTripMS > badMS || lossPercent >= badLoss
-      ? 'bad'
-      : roundTripMS > slowMS || lossPercent >= slowLoss
-      ? 'slow'
-      : 'normal';
-  return { status, targets, roundTripMS, lossPercent, bursts };
-}
-
-export interface IVerdict {
-  status: HealthStatus; // the worst hop's
-  text: string;
-}
-
-// A hop's status as it bears on the traffic out: normal if a hop measured past it is - the traffic passes through it, so
-// it is only slow to answer probes itself (a router answers one with a short TTL from its control plane: slowly, and at
-// a limited rate)
-export function effectiveStatus(
-  hops: Record<HopKind, IHopHealth>,
-  hop: HopKind
-): HealthStatus {
-  const status = hops[hop].status;
-  const past = kHops.slice(kHops.indexOf(hop) + 1);
-  return status !== 'none' && past.some((h) => hops[h].status === 'normal')
-    ? 'normal'
-    : status;
-}
-
-// The nearest hop not normal names where the trouble starts
-export function verdict(hops: Record<HopKind, IHopHealth>): IVerdict {
-  if (kHops.every((h) => hops[h].status === 'none')) {
-    return { status: 'none', text: 'Not measured yet' };
-  }
-  const first = kHops.find(
-    (h) =>
-      effectiveStatus(hops, h) !== 'none' &&
-      effectiveStatus(hops, h) !== 'normal'
+  kind: MeasurementKind,
+  target?: string
+): IBurst[] {
+  const samples = samplesOf(
+    recent.filter((r) => target === undefined || r.series.target === target),
+    kind
   );
-  if (first === undefined) {
-    return { status: 'normal', text: 'Normal' };
-  }
-  const down = hops[first].status === 'down';
-  switch (first) {
+  return groupByGaps(samples, kBurstGapMS_).map((b) => ({
+    t: b[0].t,
+    roundTripMS:
+      median_(b.flatMap((s) => (s.value === null ? [] : [s.value]))) ?? null,
+    probes: b.length,
+    lost: b.filter((s) => s.value === null).length,
+  }));
+}
+
+// The verdict in words: where any trouble starts
+export function verdictText(health: INetworkHealth): string {
+  const down = health.status === 'Down';
+  switch (health.troubleAt) {
     case 'Gateway':
-      return {
-        status: hops[first].status,
-        text: down
-          ? 'Down: no answer from your router'
-          : 'Slow: your Wi-Fi or LAN',
-      };
+      return down
+        ? 'Down: no answer from your router'
+        : 'Slow: your Wi-Fi or LAN';
     case 'ISP':
-      return {
-        status: hops[first].status,
-        text: down
-          ? 'Down: no answer from your ISP'
-          : "Slow: your ISP's connection",
-      };
+      return down
+        ? 'Down: no answer from your ISP'
+        : "Slow: your ISP's connection";
     case 'Internet':
-      return {
-        status: hops[first].status,
-        text: down
-          ? 'Down: no answer from the internet'
-          : hops.ISP.status === 'none'
-          ? 'Slow: beyond your router'
-          : 'Slow: beyond your ISP',
-      };
+      return down
+        ? 'Down: no answer from the internet'
+        : health.hops.find((h) => h.kind === 'ISP')?.status === 'None'
+        ? 'Slow: beyond your router'
+        : 'Slow: beyond your ISP';
   }
+  return health.status === 'None' ? 'Not measured yet' : 'Normal';
 }
 
 // Quasar's color for a status
-export function statusColor(s: HealthStatus): string {
+export function statusColor(s: HealthStatus | undefined): string {
   switch (s) {
-    case 'normal':
+    case 'Normal':
       return 'positive';
-    case 'slow':
+    case 'Slow':
       return 'warning';
-    case 'bad':
-    case 'down':
+    case 'Bad':
+    case 'Down':
       return 'negative';
     default:
       return 'grey';

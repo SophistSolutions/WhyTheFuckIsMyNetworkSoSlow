@@ -66,6 +66,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices {
         virtual Sequence<Measurements::Recent> GetRecentMeasurements () const override;
         virtual Sequence<Measurements::Recent> GetDeviceRecentMeasurements (const String& id) const override;
         virtual Sequence<Measurements::Recent> GetNetworkRecentMeasurements (const String& id) const override;
+        virtual Measurements::Health           GetNetworkHealth (const String& id) const override;
         virtual Settings                       GetSettings () const override;
         virtual Settings                       PutSettings (const Settings& settings) const override;
         virtual InstanceSettings               GetInstanceSettings () const override;

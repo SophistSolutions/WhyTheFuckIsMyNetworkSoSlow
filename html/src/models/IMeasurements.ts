@@ -28,6 +28,42 @@ export interface IMeasurementRecent {
 }
 
 /**
+ *  How a hop or a watched device is doing (Model.h's Measurements::Health::Status)
+ */
+export type HealthStatus =
+  | 'None' // not probed in the last 15 minutes
+  | 'Normal'
+  | 'Slow'
+  | 'Bad'
+  | 'Down'; // probed, and nothing answered
+
+/**
+ *  A hop or a watched device, judged from its probes of the last 15 minutes (Model.h's Measurements::Health::Probed)
+ */
+export interface IProbedHealth {
+  kind: MeasurementKind;
+  targets?: string[]; // what was probed
+  status: HealthStatus;
+  roundTrip?: number; // ms: the median of the probes answered
+  lossPercent?: number;
+  usual?: number; // ms: the median of its 5-minute averages over the last week - none with under a day of them
+  slowAbove: number; // ms: the round trip past which it is slow - from usual, or a fixed limit without one
+  badAbove: number; // ms: and bad
+}
+
+/**
+ *  How a network is doing now: its hops on the way out, each as it bears on the traffic out; each device watched on it;
+ *  and the nearest hop not normal, where any trouble starts. GET /api/v1/networks/{id}/health (Model.h's
+ *  Measurements::Health)
+ */
+export interface INetworkHealth {
+  hops: IProbedHealth[]; // Gateway, ISP, Internet, in that order
+  watchedDevices?: IProbedHealth[];
+  status: HealthStatus;
+  troubleAt?: MeasurementKind;
+}
+
+/**
  *  What a measurement series measures, labeled by what was seen (Model.h's Measurements::Series)
  */
 export interface IMeasurementSeries {

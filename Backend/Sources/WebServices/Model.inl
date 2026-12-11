@@ -92,6 +92,17 @@ namespace Stroika::Foundation::Common {
         }}};
 
     template <>
+    constexpr EnumNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Health::Status>
+        DefaultNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Health::Status>::k{
+            EnumNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Health::Status>::BasicArrayInitializer{{
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Health::Status::eNone, L"None"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Health::Status::eNormal, L"Normal"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Health::Status::eSlow, L"Slow"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Health::Status::eBad, L"Bad"},
+                {WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::Measurements::Health::Status::eDown, L"Down"},
+            }}};
+
+    template <>
     constexpr EnumNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::InstanceSettings::Database::Kind>
         DefaultNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::InstanceSettings::Database::Kind>::k{
             EnumNames<WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model::InstanceSettings::Database::Kind>::BasicArrayInitializer{{

@@ -7,7 +7,11 @@ import {
 } from '../models/device/SearchSpecification';
 import { IAbout } from '../models/IAbout';
 import { IInstanceSettings, ISettings } from '../models/ISettings';
-import { IMeasurementDay, IMeasurementRecent } from '../models/IMeasurements';
+import {
+  IMeasurementDay,
+  IMeasurementRecent,
+  INetworkHealth,
+} from '../models/IMeasurements';
 import { INetwork, INetworkHistoryRow } from '../models/network/INetwork';
 import {
   INetworkInterface,
@@ -336,6 +340,27 @@ export async function fetchRecentMeasurements(
     throwIfError_(response);
     const data = (await response.json()) as IMeasurementRecent[];
     if (!Array.isArray(data)) {
+      throw new Error('Server Data Format Error');
+    }
+    return data;
+  } catch (e) {
+    Logger.error(e);
+    throw e;
+  }
+}
+
+// how the network is doing now: its hops on the way out and the devices watched on it, each judged against its usual
+export async function fetchNetworkHealth(
+  networkID: string
+): Promise<INetworkHealth> {
+  try {
+    const response: Response = await fetch(
+      `${gRuntimeConfiguration.API_ROOT}/api/v1/networks/${networkID}/health`,
+      kFetchOptions_
+    );
+    throwIfError_(response);
+    const data = (await response.json()) as INetworkHealth;
+    if (!Array.isArray(data.hops)) {
       throw new Error('Server Data Format Error');
     }
     return data;
