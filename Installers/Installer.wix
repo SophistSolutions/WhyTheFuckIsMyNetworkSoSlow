@@ -33,8 +33,9 @@
   <?endif ?>
   <?define serviceEXESourcePath = "..\IntermediateFiles\$(var.CONFIGURATION)\WhyTheFuckIsMyNetworkSoSlow\WIX_TMP\WhyTheFuckIsMyNetworkSoSlow-Backend.exe" ?>
   <?define serviceName = "WhyTheFuckIsMyNetworkSoSlow" ?>
-  <!-- The name of the firewall rule the service registers at startup (Backend/Sources/Main.cpp) -->
+  <!-- The names of the firewall rules the service registers at startup (Backend/Sources/Main.cpp) -->
   <?define ssdpFirewallRuleName = "WhyTheFuckIsMyNetworkSoSlow Receive SSDP Notify UDP Access Allowed" ?>
+  <?define webFirewallRuleName = "WhyTheFuckIsMyNetworkSoSlow Web Page" ?>
 
   <!--
       ====================================================================================
@@ -72,8 +73,9 @@
       <!-- Determine the install location after the install path has been validated by the installer -->
       <Custom Action="SetARPINSTALLLOCATION" After="InstallValidate"></Custom>
 
-      <!-- Not when an upgrade removes this version: the new version's service uses the rule -->
+      <!-- Not when an upgrade removes this version: the new version's service uses the rules -->
       <Custom Action="RemoveSSDPFirewallRule" After="StopServices">REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="RemoveWebFirewallRule" After="RemoveSSDPFirewallRule">REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
 
     </InstallExecuteSequence>
 
@@ -81,12 +83,15 @@
     <CustomAction Id="SetARPINSTALLLOCATION" Property="ARPINSTALLLOCATION" Value="[INSTALLDIR]" />
 
     <!--
-         The service registers the firewall rule SSDP listening needs, so Windows Installer does not know of it: uninstall
-         deletes it by name - every rule of that name, whatever exe path registered it. Return="ignore": netsh fails when
-         there is none.
+         The service registers its firewall rules (SSDP listening, the web page), so Windows Installer does not know of them:
+         uninstall deletes them by name - every rule of each name, whatever exe path registered it, and a web page rule
+         made by hand with that name (as Getting-Started.md said before 1.0d22). Return="ignore": netsh fails when there
+         is none.
       -->
     <SetProperty Id="RemoveSSDPFirewallRule" Value="&quot;[SystemFolder]netsh.exe&quot; advfirewall firewall delete rule name=&quot;$(var.ssdpFirewallRuleName)&quot;" Before="RemoveSSDPFirewallRule" Sequence="execute" />
     <CustomAction Id="RemoveSSDPFirewallRule" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <SetProperty Id="RemoveWebFirewallRule" Value="&quot;[SystemFolder]netsh.exe&quot; advfirewall firewall delete rule name=&quot;$(var.webFirewallRuleName)&quot;" Before="RemoveWebFirewallRule" Sequence="execute" />
+    <CustomAction Id="RemoveWebFirewallRule" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
 
     <!-- 
          Launch conditions

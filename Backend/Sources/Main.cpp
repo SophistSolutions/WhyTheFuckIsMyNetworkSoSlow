@@ -183,22 +183,32 @@ int main (int argc, const char* argv[])
     serviceIntegrationRep                                          = make_shared<Main::LoggerServiceWrapper> (serviceIntegrationRep);
 
     /*
-     *  Without this firewall rule, on windows, SSDP 'listen' discovery doesn't work. The messages
-     *  don't make it to this service.
+     *  Windows Firewall rules, for this program:
+     *      o   SSDP: without it, SSDP 'listen' discovery doesn't work - the messages don't make it to this service.
+     *      o   The web page and API: without it, only this computer can open them. Inbound TCP on any port, so a changed
+     *          WebServerPort needs no new rule; on Private and Domain networks only, as the API has no login (and Windows
+     *          calls a network it does not know Public).
      *
-     *  Made here, not by the installer: the service runs as LocalSystem, so it can always make it, and a --run-directly run
-     *  from a build, as administrator, gets it too. The .msi's uninstall deletes the rule by this name
-     *  (Installers/Installer.wix, ssdpFirewallRuleName): keep the two the same.
+     *  Made here, not by the installer: the service runs as LocalSystem, so it can always make them, and a --run-directly
+     *  run from a build, as administrator, gets them too. Each names this exe, so each copy of WTF (the installed service,
+     *  a build) has its own, and none removes another's. The .msi's uninstall deletes every rule of these names
+     *  (Installers/Installer.wix, ssdpFirewallRuleName and webFirewallRuleName): keep the names the same.
      */
 #if qStroika_Platform_Windows
     try {
-        static constexpr Activity kSettingUpFirewall_{"setting up firewall"sv};
-        DeclareActivity           da{&kSettingUpFirewall_};
-        IO::Network::SystemFirewall::Manager{}.Register (IO::Network::SystemFirewall::Rule{
+        static constexpr Activity            kSettingUpFirewall_{"setting up firewall"sv};
+        DeclareActivity                      da{&kSettingUpFirewall_};
+        IO::Network::SystemFirewall::Manager firewall;
+        firewall.Register (IO::Network::SystemFirewall::Rule{
             "WhyTheFuckIsMyNetworkSoSlow Receive SSDP Notify UDP Access Allowed"sv,
             "Allow UDP/multicast (NOTIFY) traffic for WhyTheFuckIsMyNetworkSoSlow so SSDP listen works (search works without this)"sv,
             "WhyTheFuckIsMyNetworkSoSlow"sv, Execution::GetEXEPath (), NET_FW_PROFILE2_ALL, NET_FW_RULE_DIR_IN, NET_FW_IP_PROTOCOL_UDP,
             "1900"sv, "*"sv, NET_FW_ACTION_ALLOW, true});
+        firewall.Register (IO::Network::SystemFirewall::Rule{
+            "WhyTheFuckIsMyNetworkSoSlow Web Page"sv,
+            "Allow other computers on a private or domain network to open WhyTheFuckIsMyNetworkSoSlow's web page and API"sv, "WhyTheFuckIsMyNetworkSoSlow"sv,
+            Execution::GetEXEPath (), static_cast<NET_FW_PROFILE_TYPE2> (NET_FW_PROFILE2_PRIVATE | NET_FW_PROFILE2_DOMAIN),
+            NET_FW_RULE_DIR_IN, NET_FW_IP_PROTOCOL_TCP, "*"sv, "*"sv, NET_FW_ACTION_ALLOW, true});
     }
     catch (...) {
         String exceptMsg   = Characters::ToString (current_exception ());
@@ -207,8 +217,9 @@ int main (int argc, const char* argv[])
             if (errCode == errc::permission_denied) {
                 warningOnly = true;
                 exceptMsg   = exceptMsg +
-                              " Some device discovery features (e.g. SSDP Listen) may not function properly. Run as administrator once, or "
-                              "re-run the installer to fix this (setup firewall exceptions)."sv;
+                              " Without its firewall rules, some device discovery (e.g. SSDP Listen) may not work, nor other computers "
+                              "open this one's web page. Run it as administrator once to make them (the installed service always "
+                              "can)."sv;
             }
         }
         if (warningOnly) {

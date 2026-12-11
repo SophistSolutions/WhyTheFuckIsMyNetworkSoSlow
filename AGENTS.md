@@ -29,7 +29,7 @@ version only when one is needed, a compiler bug say (LGP, 2026-10-23). On Window
   `WhyTheFuckIsMyNetworkSoSlow::BackendApp`. Each module is a singleton (`sThe`) made live by an `Activator`;
   `Service.cpp`'s `MainLoop` constructs them in dependency order, and their destruction shuts them down in reverse.
   - `Main.cpp`, `Service.cpp` - command line, logging, the service framework (`Frameworks::Service`), and on Windows
-    the firewall rule SSDP listening needs.
+    the firewall rules SSDP listening and the web page need.
   - `Common/` - `AppConfiguration` (the `AppSettings` options file), `DB` (the one database connection: a LocalDocumentDB
     JSON directory or file, or SQLite), `BLOBMgr` (device icons and other fetched files, kept in the database), the
     MAC-prefix and GEO/ISP lookups, `OperationalStatistics`.
