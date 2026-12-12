@@ -129,6 +129,9 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
         // one with most in common with it - on a tie, the one with the oldest anchor. nullopt if none matches.
         nonvirtual optional<GUID> FindRollup_ (const DBAccess::NetworkInterfaceIdentity& sighting) const;
         nonvirtual void AddIn_ (const GUID& rollupID, const NetworkInterface& net2MergeIn, const DBAccess::NetworkInterfaceIdentity& sighting);
+        // each rollup's fStatus, from its members this machine has now (current): what they report together - so Running if
+        // any is - or unknown if none reports one; an empty set (neither connected nor running) for a rollup with none
+        nonvirtual void SetStatus_ (const Iterable<NetworkInterface>& current);
         nonvirtual void RecomputeAll_ (DBAccess::Mgr* dbAccessMgr);
 
     private:

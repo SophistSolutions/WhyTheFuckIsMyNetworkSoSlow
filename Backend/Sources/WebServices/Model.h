@@ -257,6 +257,9 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
          *      o   fInternalInterfaceID
          *      o   fType
          *
+         *  fStatus is not merged here: it is the status now, which RolledUpNetworkInterfaces sets from the members this
+         *  machine has now.
+         *
          *  The ID is previousRollupNetworkInterface's: a new rollup's is the caller's to set.
          */
         static NetworkInterface Rollup (const optional<NetworkInterface>& previousRollupNetworkInterface, const NetworkInterface& instanceNetwork2Add);

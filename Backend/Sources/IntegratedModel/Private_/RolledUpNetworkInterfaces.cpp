@@ -246,9 +246,10 @@ RolledUpNetworkInterfaces RolledUpNetworkInterfaces::GetCached (DBAccess::Mgr* d
                 return *lk.cref ();
             }
         }();
-        optional<GUID> myDeviceID = FromDiscovery::GetMyDeviceID ();
-        result.MergeIn_ (dbAccessMgr, myDeviceID ? dbAccessMgr->GetCurrentDeviceSnapshotID (*myDeviceID) : nullopt,
-                         dbAccessMgr->GetCurrentNetworkInterfaceSnapshots ());
+        optional<GUID>             myDeviceID = FromDiscovery::GetMyDeviceID ();
+        Sequence<NetworkInterface> current    = dbAccessMgr->GetCurrentNetworkInterfaceSnapshots ();
+        result.MergeIn_ (dbAccessMgr, myDeviceID ? dbAccessMgr->GetCurrentDeviceSnapshotID (*myDeviceID) : nullopt, current);
+        result.SetStatus_ (current);
         sRolledUpNetworksInterfaces_.store (result); // save here so we can update rollup networks instead of creating anew each time
         return result;
     });
@@ -331,6 +332,26 @@ void RolledUpNetworkInterfaces::AddIn_ (const GUID& rollupID, const NetworkInter
     NetworkInterfaceIdentity identity = fIdentities_.LookupValue (rollupID);
     identity += sighting; // so a value one interface lacks is filled in from another
     fIdentities_.Add (rollupID, identity);
+}
+
+void RolledUpNetworkInterfaces::SetStatus_ (const Iterable<NetworkInterface>& current)
+{
+    Set<GUID>                                    withCurrent; // the rollups with a member this machine has now
+    Mapping<GUID, Set<NetworkInterface::Status>> reported;    // by rollup ID: the statuses its current members report
+    for (const NetworkInterface& i : current) {
+        if (optional<GUID> rollupID = fMapAggregatedNetInterfaceID2RollupID_.Lookup (i.fID)) {
+            withCurrent += *rollupID;
+            if (i.fStatus) {
+                reported.Add (*rollupID, reported.LookupValue (*rollupID) + *i.fStatus);
+            }
+        }
+    }
+    NetworkInterfaceCollection rollups = fRolledUpNetworkInterfaces_;
+    for (NetworkInterface r : rollups) {
+        r.fStatus = withCurrent.Contains (r.fID) ? reported.Lookup (r.fID)
+                                                 : optional<Set<NetworkInterface::Status>>{Set<NetworkInterface::Status>{}};
+        fRolledUpNetworkInterfaces_.Add (r);
+    }
 }
 
 void RolledUpNetworkInterfaces::RecomputeAll_ (DBAccess::Mgr* dbAccessMgr)

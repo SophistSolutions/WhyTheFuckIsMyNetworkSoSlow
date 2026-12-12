@@ -16,6 +16,7 @@ import { GetNetworkName } from '../models/network/Utils';
 
 import MeasurementsCard from '../components/MeasurementsCard.vue';
 import NetworkDetails from '../components/NetworkDetails.vue';
+import PageOptions from '../components/PageOptions.vue';
 
 import { useNetStateStore } from '../stores/Net-State-store';
 import { useViewOptions } from 'src/utils/ViewOptions';
@@ -72,6 +73,8 @@ const kTabs_: { name: Tab_; label: string }[] = [
 // What this page last showed, for any network - kept in this browser
 const pageUserOptions = useViewOptions('Network-Page-User-Options', {
   Tab: 'details' as Tab_,
+  ShowInactiveInterfaces: false,
+  OptionsPinned: false, // its options stay open (PageOptions)
 });
 if (!kTabs_.some((t) => t.name === pageUserOptions.value.Tab)) {
   pageUserOptions.value.Tab = 'details';
@@ -122,6 +125,15 @@ watch(
 </script>
 
 <template>
+  <PageOptions v-model:pinned="pageUserOptions.OptionsPinned">
+    <template #shown>
+      <q-checkbox
+        dense
+        v-model="pageUserOptions.ShowInactiveInterfaces"
+        label="Show Inactive Network Interfaces"
+      />
+    </template>
+  </PageOptions>
   <q-page padding class="justify-center row content-start">
     <q-tabs
       v-model="pageUserOptions.Tab"
@@ -154,6 +166,7 @@ watch(
           v-if="network"
           :part="detailsPart"
           :showExtraDetails="true"
+          :showInactiveInterfaces="pageUserOptions.ShowInactiveInterfaces"
           :allowEdit="true"
         />
       </q-card-section>

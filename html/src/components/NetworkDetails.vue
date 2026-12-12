@@ -40,6 +40,7 @@ const props = defineProps({
   networkId: { type: String, required: false },
   includeLinkToDetailsPage: { type: Boolean, required: false, default: false },
   showExtraDetails: { type: Boolean, required: false, default: false },
+  showInactiveInterfaces: { type: Boolean, required: false, default: true },
   allowEdit: { type: Boolean, required: false, default: false },
   // which part to show: all of it, the details without the history, or the history alone (with showExtraDetails)
   part: {
@@ -368,6 +369,7 @@ const aliases = computed<string[] | undefined>(() => {
       <div class="col">
         <NetworkInterfacesDetails
           :network-interface-ids="currentNetwork.attachedInterfaces"
+          :showInactiveInterfaces="props.showInactiveInterfaces"
         />
       </div>
     </div>

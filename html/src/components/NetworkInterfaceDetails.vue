@@ -154,8 +154,9 @@ function isShown() {
   if (!currentNetworkInterface.value) {
     return false; // don't show if nothing loaded yet
   }
+  // a rollup's status is its members' now (Running if any is; empty if this machine has none of them now)
   if (!currentNetworkInterface.value.status) {
-    return true; // harder - really in this case - if we are a rollup, want to check if any rolled up items active, but do this for now.
+    return true; // not known
   }
   return currentNetworkInterface.value.status.includes('Running');
 }
@@ -186,7 +187,13 @@ function isShown() {
     </div>
     <div class="row" v-if="currentNetworkInterface?.status">
       <div class="col-3">Status</div>
-      <div class="col">{{ currentNetworkInterface.status.join(', ') }}</div>
+      <div class="col">
+        {{
+          currentNetworkInterface.status.length > 0
+            ? currentNetworkInterface.status.join(', ')
+            : 'Not connected'
+        }}
+      </div>
     </div>
     <div class="row">
       <div class="col-3">ID</div>
