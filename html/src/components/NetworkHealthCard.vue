@@ -47,7 +47,9 @@ const kRefreshSeconds_ = 15;
 
 const health = ref<INetworkHealth>();
 const recent = ref<IMeasurementRecent[]>();
-const loadError = ref<string>();
+const answeredAt = ref<Date>(); // when health and recent were loaded
+// the last load's failure: noAnswer when WTF did not answer at all (fetch's own TypeError), not with an error status
+const loadError = ref<{ noAnswer: boolean; message: string }>();
 
 // Loads are numbered, and only the latest one's answer is shown
 let lastLoad_ = 0;
@@ -63,11 +65,15 @@ async function load() {
     if (thisLoad === lastLoad_) {
       health.value = h;
       recent.value = r;
+      answeredAt.value = new Date();
       loadError.value = undefined;
     }
   } catch (e) {
     if (thisLoad === lastLoad_) {
-      loadError.value = e instanceof Error ? e.message : String(e);
+      loadError.value = {
+        noAnswer: e instanceof TypeError,
+        message: e instanceof Error ? e.message : String(e),
+      };
     }
   } finally {
     if (thisLoad === lastLoad_) {
@@ -85,6 +91,38 @@ onMounted(() => {
   }, kRefreshSeconds_ * 1000);
 });
 onUnmounted(() => clearInterval(timer));
+
+// What it shows once WTF stops answering: what it said last, greyed, under when that was
+const stale = computed(
+  () => loadError.value !== undefined && health.value !== undefined
+);
+function timeText(d: Date): string {
+  return d.toDateString() === new Date().toDateString()
+    ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleString([], {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+}
+const errorText = computed((): string | undefined => {
+  const e = loadError.value;
+  if (e === undefined) {
+    return undefined;
+  }
+  if (answeredAt.value === undefined) {
+    return e.noAnswer
+      ? 'No answer from WTF'
+      : `An error from WTF: ${e.message}`;
+  }
+  const since = timeText(answeredAt.value);
+  return `${
+    e.noAnswer
+      ? `No answer from WTF since ${since}`
+      : `Only errors from WTF since ${since} (${e.message})`
+  } - showing what it said then`;
+});
 
 const hops = computed(() =>
   kHops.map((kind) => ({
@@ -214,19 +252,22 @@ const ispText = computed(() =>
       </div>
       <div class="col-auto">
         <q-badge
-          :color="statusColor(health?.status)"
+          :color="stale ? 'grey' : statusColor(health?.status)"
           class="text-subtitle1 q-px-md q-py-xs"
         >
-          {{ health ? verdictText(health) : 'Loading' }}
+          {{ health ? verdictText(health) : loadError ? 'Unknown' : 'Loading' }}
         </q-badge>
       </div>
     </q-card-section>
 
     <q-card-section class="q-pt-none">
-      <div v-if="loadError" class="text-negative">
-        Could not load its measurements: {{ loadError }}
+      <div v-if="errorText" class="text-negative q-mb-sm">
+        {{ errorText }}
       </div>
-      <div class="row items-start no-wrap q-col-gutter-sm">
+      <div
+        class="row items-start no-wrap q-col-gutter-sm"
+        :class="{ stale: stale }"
+      >
         <template v-for="(hop, i) in hops" :key="hop.kind">
           <div v-if="i > 0" class="col-auto self-center">
             <q-icon name="arrow_forward" size="sm" color="grey-6" />
@@ -263,7 +304,7 @@ const ispText = computed(() =>
 
     <q-separator inset />
 
-    <q-card-section>
+    <q-card-section :class="{ stale: stale }">
       <div class="text-caption text-grey-7">This machine's traffic</div>
       <div>
         in {{ mbits(received.now) }} / out {{ mbits(sent.now) }} Mbit/s now -
@@ -273,7 +314,7 @@ const ispText = computed(() =>
       <Sparkline :values="received.line" :width="320" color="#00b894" />
     </q-card-section>
 
-    <q-card-section class="q-pt-none">
+    <q-card-section class="q-pt-none" :class="{ stale: stale }">
       <div class="text-caption text-grey-7">Watched devices</div>
       <div v-if="watched.length === 0" class="text-grey-6">
         None watched on this network
@@ -303,3 +344,9 @@ const ispText = computed(() =>
     </q-card-actions>
   </q-card>
 </template>
+
+<style scoped>
+.stale {
+  opacity: 0.4;
+}
+</style>
