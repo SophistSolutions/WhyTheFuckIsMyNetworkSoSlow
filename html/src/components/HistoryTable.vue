@@ -138,15 +138,13 @@ function shortID_(id: string): string {
     </thead>
     <tbody>
       <tr v-for="v in rowViews_" :key="v.rows[0].id">
-        <td :title="FormatIDateTimeRange(v.when)">
+        <td>
+          <q-tooltip>{{ FormatIDateTimeRange(v.when) }}</q-tooltip>
           {{ FormatIDateTimeRangeAsTimes(v.when) ?? '?' }}
         </td>
         <template v-for="(cell, ci) in v.cells" :key="props.columns[ci].label">
-          <td
-            v-if="cell.ditto"
-            class="text-center"
-            :title="cellText_(cell.items)"
-          >
+          <td v-if="cell.ditto" class="text-center">
+            <q-tooltip>{{ cellText_(cell.items) }}</q-tooltip>
             <span class="ditto">{{ kDitto_ }}</span>
           </td>
           <td v-else>
@@ -157,7 +155,8 @@ function shortID_(id: string): string {
             </template>
           </td>
         </template>
-        <td class="text-no-wrap" :title="observerRunTitle_(v)">
+        <td class="text-no-wrap">
+          <q-tooltip>{{ observerRunTitle_(v) }}</q-tooltip>
           <span v-if="v.observerDitto" class="idDitto">{{ kDitto_ }}</span>
           <span v-else>{{ shortID_(v.rows[0].observer) }}</span>
           /

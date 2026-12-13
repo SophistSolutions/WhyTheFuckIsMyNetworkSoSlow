@@ -494,9 +494,9 @@ const kRememberedViews_: { page: string; what: string }[] = [
                     size="sm"
                     icon="mdi-close"
                     :aria-label="`Remove ${h}`"
-                    :title="`Remove ${h}`"
                     @click="removePublicHost(h)"
-                  />
+                    ><q-tooltip>{{ `Remove ${h}` }}</q-tooltip></q-btn
+                  >
                 </q-item-section>
               </q-item>
               <q-item v-if="m.publicHosts.length === 0" dense>

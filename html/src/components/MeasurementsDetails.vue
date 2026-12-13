@@ -23,9 +23,9 @@ defineEmits<{ close: [] }>();
         size="sm"
         icon="mdi-close"
         aria-label="Close"
-        title="Close"
         @click="$emit('close')"
-      />
+        ><q-tooltip>Close</q-tooltip></q-btn
+      >
     </div>
     <q-markup-table flat dense separator="horizontal">
       <thead>

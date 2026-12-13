@@ -24,3 +24,10 @@
   margin-right: 2em;
   background-color: transparent !important;
 }
+
+// Tooltips (QTooltip, used in place of title attributes): wrapped, their line breaks kept, and easier to read
+.q-tooltip {
+  max-width: 40em;
+  white-space: pre-line;
+  font-size: 0.8rem;
+}

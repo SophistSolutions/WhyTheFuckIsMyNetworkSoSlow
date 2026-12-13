@@ -276,7 +276,8 @@ const ispText = computed(() =>
             <div class="text-caption text-grey-7">
               {{ kHopNames_[hop.kind] }}
             </div>
-            <div class="text-subtitle1" :title="limitsTitle(hop.health)">
+            <div class="text-subtitle1">
+              <q-tooltip>{{ limitsTitle(hop.health) }}</q-tooltip>
               <span :class="textColor(hop.health?.status)">{{
                 healthText(hop.health)
               }}</span>
@@ -291,10 +292,10 @@ const ispText = computed(() =>
               :marks="hop.bursts.map(lostText)"
               :width="160"
             />
-            <div
-              class="text-caption text-grey-6 truncateWithElipsis"
-              :title="(hop.health?.targets ?? []).join(', ')"
-            >
+            <div class="text-caption text-grey-6 truncateWithElipsis">
+              <q-tooltip>{{
+                (hop.health?.targets ?? []).join(', ')
+              }}</q-tooltip>
               {{ targetsText(hop.kind, hop.health) }}
             </div>
           </div>
@@ -326,8 +327,7 @@ const ispText = computed(() =>
           outline
           :color="statusColor(w.health.status)"
           dense
-          :title="`${w.target}\n${limitsTitle(w.health)}`"
-        >
+          ><q-tooltip>{{ `${w.target}\n${limitsTitle(w.health)}` }}</q-tooltip>
           <a v-if="w.link" :href="w.link">{{ w.name }}</a
           ><span v-else>{{ w.name }}</span>
           <span class="q-ml-xs text-grey-8">{{ healthText(w.health) }}</span>

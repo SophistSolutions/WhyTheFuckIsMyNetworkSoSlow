@@ -203,17 +203,17 @@ function webServerMsg_(info: IWebServerStats, showShort: boolean): string {
                 <div class="col">{{ about.applicationVersion }}</div>
               </div>
               <div class="row">
-                <div class="col-3" title="last successful message received">Web Services URL</div>
+                <div class="col-3"><q-tooltip>last successful message received</q-tooltip>Web Services URL</div>
                 <div class="col">{{ gRuntimeConfiguration.API_ROOT }}</div>
               </div>
               <div class="row">
-                <div class="col-4" title="last successful message received">Last message</div>
+                <div class="col-4"><q-tooltip>last successful message received</q-tooltip>Last message</div>
                 <div class="col" :style="lastSuccessfulAPICallMessageStyle">{{
                   lastSuccessfulAPICallMessage
                 }}</div>
               </div>
               <div class="row">
-                <div class="col-4" title="Web Service">API Docs:</div>
+                <div class="col-4"><q-tooltip>Web Service</q-tooltip>API Docs:</div>
                 <a :href="gRuntimeConfiguration.API_ROOT + '/api'" target="_new">{{ gRuntimeConfiguration.API_ROOT
                 }}/api</a>
               </div>
@@ -229,8 +229,9 @@ function webServerMsg_(info: IWebServerStats, showShort: boolean): string {
                 </div>
               </div>
               <div class="row" v-if="about">
-                <div class="col-3" title="Average CPU usage of the WTF (server app process) over the last 30 seconds;
-Units 1=1 logical core">
+                <div class="col-3">
+                  <q-tooltip>Average CPU usage of the WTF (server app process) over the last 30 seconds;<br />
+                    Units 1=1 logical core</q-tooltip>
                   CPU-Usage
                 </div>
                 <div class="col">
@@ -240,7 +241,7 @@ Units 1=1 logical core">
                   CPUs
                 </div>
               </div>
-              <div class="row" v-if="about" title="Combined I/O rate (network+disk)">
+              <div class="row" v-if="about"><q-tooltip>Combined I/O rate (network+disk)</q-tooltip>
                 <div class="col-3 truncateWithElipsis">IO Rate (read; write)</div>
                 <div class="col" v-if="
                   about.serverInfo.currentProcess.combinedIOReadRate != undefined &&
@@ -255,7 +256,7 @@ Units 1=1 logical core">
                 </div>
               </div>
               <div class="row" v-if="about">
-                <div class="col-3" title="How long has the service been running">
+                <div class="col-3"><q-tooltip>How long has the service been running</q-tooltip>
                   Uptime
                 </div>
                 <div class="col" v-if="about.serverInfo.currentProcess.processUptime">
@@ -266,7 +267,8 @@ Units 1=1 logical core">
                 </div>
               </div>
               <div class="row" v-if="about">
-                <div class="col-3" title="Working set size, or RSS resident set size (how much RAM is an active use)">
+                <div class="col-3">
+                  <q-tooltip>Working set size, or RSS resident set size (how much RAM is an active use)</q-tooltip>
                   Memory
                 </div>
                 <div class="col" v-if="about.serverInfo.currentProcess.workingOrResidentSetSize">
@@ -276,32 +278,32 @@ Units 1=1 logical core">
                 </div>
               </div>
               <div class="row" v-if="about">
-                <div class="col-3"
-                  title="Information about app WebService endpoint (median #connections, timing, Q-lengths) over the last 5 minutes; hover for more details">
+                <div class="col-3">
+                  <q-tooltip>Information about app WebService endpoint (median #connections, timing, Q-lengths) over the last 5 minutes; hover for more details</q-tooltip>
                   WSAPI
                 </div>
-                <div class="col" v-if="about.serverInfo.apiEndpoint"
-                  :title="wsAPIMsg_(about.serverInfo.apiEndpoint, false)">
+                <div class="col" v-if="about.serverInfo.apiEndpoint">
+                  <q-tooltip>{{ wsAPIMsg_(about.serverInfo.apiEndpoint, false) }}</q-tooltip>
                   {{ wsAPIMsg_(about.serverInfo.apiEndpoint, true) }}
                 </div>
               </div>
               <div class="row" v-if="about">
-                <div class="col-3"
-                  title="Information about database: size on disk, median read/write times over the last 5 minutes; hover for more details">
+                <div class="col-3">
+                  <q-tooltip>Information about database: size on disk, median read/write times over the last 5 minutes; hover for more details</q-tooltip>
                   DB
                 </div>
-                <div class="col" v-if="about.serverInfo.database"
-                  :title="dbStatsMsg_(about.serverInfo.database, false)">
+                <div class="col" v-if="about.serverInfo.database">
+                  <q-tooltip>{{ dbStatsMsg_(about.serverInfo.database, false) }}</q-tooltip>
                   {{ dbStatsMsg_(about.serverInfo.database, true) }}
                 </div>
               </div>
               <div class="row" v-if="about">
-                <div class="col-3"
-                  title="Information about app WebServer Stats (median #connections, timing, Q-lengths) over the last 5 minutes; hover for more details">
+                <div class="col-3">
+                  <q-tooltip>Information about app WebServer Stats (median #connections, timing, Q-lengths) over the last 5 minutes; hover for more details</q-tooltip>
                   WebServer
                 </div>
-                <div class="col" v-if="about.serverInfo.webServer"
-                  :title="webServerMsg_(about.serverInfo.webServer, false)">
+                <div class="col" v-if="about.serverInfo.webServer">
+                  <q-tooltip>{{ webServerMsg_(about.serverInfo.webServer, false) }}</q-tooltip>
                   {{ webServerMsg_(about.serverInfo.webServer, true) }}
                 </div>
               </div>
@@ -325,7 +327,7 @@ Units 1=1 logical core">
                     }}
                   </div>
                 </div>
-                <div class="row" title="How long has the machine (hosting the service) been running">
+                <div class="row"><q-tooltip>How long has the machine (hosting the service) been running</q-tooltip>
                   <div class="col-3">Uptime</div>
                   <div class="col">
                     {{
@@ -334,16 +336,17 @@ Units 1=1 logical core">
                     }}
                   </div>
                 </div>
-                <div class="row"
-                  title="How many threads in each (logical) processors Run-Q on average. 0 means no use, 1 means ALL cores fully used with no Q, and 2 means all cores fully utilized and each core with a Q length of 1">
+                <div class="row">
+                  <q-tooltip>How many threads in each (logical) processors Run-Q on average. 0 means no use, 1 means ALL cores fully used with no Q, and 2 means all cores fully utilized and each core with a Q length of 1</q-tooltip>
                   <div class="col-3">Run-Q</div>
                   <div class="col" v-if="about.serverInfo.currentMachine.runQLength != null">
                     {{ about.serverInfo.currentMachine.runQLength?.toFixed(2) || "?" }}
                     threads
                   </div>
                 </div>
-                <div class="row" title="Average CPU usage for the last 30 seconds for the entire machine hosting the service.
-Units 1=1 logical core">
+                <div class="row">
+                  <q-tooltip>Average CPU usage for the last 30 seconds for the entire machine hosting the service.<br />
+                    Units 1=1 logical core</q-tooltip>
                   <div class="col-3">CPU-Usage</div>
                   <div class="col" v-if="about.serverInfo.currentMachine.totalCPUUsage != null">
                     {{ about.serverInfo.currentMachine.totalCPUUsage?.toFixed(2) || "?" }}

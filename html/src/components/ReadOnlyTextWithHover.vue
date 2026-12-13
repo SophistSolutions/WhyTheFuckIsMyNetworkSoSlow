@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, watch, ref, Ref } from 'vue';
+import { computed } from 'vue';
 
 const props = defineProps({
   message: { type: String, required: true },
@@ -7,25 +7,17 @@ const props = defineProps({
   popupTitle: { type: String, required: false, default: null },
 });
 
-function onChange_() {
-  useTitle.value = props.popupTitle == null ? props.message : props.popupTitle;
-  if (useTitle.value === null) {
-    useTitle.value = '';
-  }
-}
-
-onMounted(() => {
-  onChange_();
-});
-
-watch([() => props.message, () => props.popupTitle], onChange_);
-
-var useTitle: Ref<string> = ref('');
+// on hover: popupTitle, or else the message itself (whole, where its column cuts it short)
+const tooltip = computed(() => props.popupTitle ?? props.message);
 </script>
 
 <template>
   <span>
-    <span v-if="!link" :title="useTitle">{{ message }}</span>
-    <a v-if="link" :href="link" :title="useTitle">{{ message }}</a>
+    <span v-if="!link"
+      >{{ message }}<q-tooltip v-if="tooltip">{{ tooltip }}</q-tooltip></span
+    >
+    <a v-if="link" :href="link"
+      >{{ message }}<q-tooltip v-if="tooltip">{{ tooltip }}</q-tooltip></a
+    >
   </span>
 </template>

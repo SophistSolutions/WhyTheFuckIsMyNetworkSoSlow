@@ -435,8 +435,9 @@ const pagination = computed({
         map-options label="On network" style="min-width: 150px" dark :options-dark="false" />
       <q-select dense hide-details="true" :options="selectableTimeframes" v-model="pageUserOptions.Seen" label="Seen"
         emit-value map-options style="min-width: 150px" dark :options-dark="false" />
-      <q-checkbox dense dark v-model="pageUserOptions.WatchedOnly" label="Watched"
-        title="Only the devices watched: probed with every measurement burst" />
+      <q-checkbox dense dark v-model="pageUserOptions.WatchedOnly" label="Watched">
+        <q-tooltip>Only the devices watched: probed with every measurement burst</q-tooltip>
+      </q-checkbox>
       <q-select dense small multiple hide-details="true" hint="Any=>no filter; multiple=>OR" hide-hint
         :options="selectableServices" emit-value map-options v-model="pageUserOptions.WithServices"
         label="With services" style="min-width: 150px" dark :options-dark="false">
@@ -501,12 +502,13 @@ const pagination = computed({
                   <ReadOnlyTextWithHover class="truncateWithElipsis" style="min-width: 0" :message="props.row.name"
                     :link="'/#/device/' + props.row.id" />
                   <q-icon v-if="props.row.userOverrides?.watch" name="mdi-eye-outline" size="xs" class="q-ml-xs"
-                    style="flex: none" title="Watched: probed with every measurement burst" />
+                    style="flex: none"><q-tooltip>Watched: probed with every measurement burst</q-tooltip></q-icon>
                 </div>
               </q-td>
               <q-td :props="props" key="type">
                 <span v-for="(t, i) in ComputeDeviceTypeIconURLs(props.row.type)" :key="i">
-                  <img v-if="t.url" :src="t.url" :title="t.label" height="20" width="20" />
+                  <img v-if="t.url" :src="t.url" height="20" width="20" />
+                  <q-tooltip v-if="t.url">{{ t.label }}</q-tooltip>
                   <ReadOnlyTextWithHover v-if="!t.url" :message="t.label" />
                 </span>
               </q-td>
@@ -521,14 +523,16 @@ const pagination = computed({
                 <span v-for="(t, i) in ComputeOSIconURLList(
                   props.row.operatingSystem
                 )" :key="i">
-                  <img v-if="t.url" :src="t.url" :title="t.label" height="20" width="20" />
+                  <img v-if="t.url" :src="t.url" height="20" width="20" />
+                  <q-tooltip v-if="t.url">{{ t.label }}</q-tooltip>
                   <ReadOnlyTextWithHover v-if="!t.url" :message="t.label" />
                 </span>
               </q-td>
               <q-td :props="props" key="services">
                 <span v-for="(s, i) in props.row.services" :key="i">
                   <span v-for="(t, i) in ComputeServiceTypeIconURLs([s.name])" :key="i">
-                    <img v-if="t.url" :src="t.url" :title="t.label" height="20" width="20" />
+                    <img v-if="t.url" :src="t.url" height="20" width="20" />
+                    <q-tooltip v-if="t.url">{{ t.label }}</q-tooltip>
                     <ReadOnlyTextWithHover v-if="!t.url" :message="t.label" />
                   </span>
                 </span>
@@ -547,7 +551,7 @@ const pagination = computed({
               <q-td :props="props" key="expand">
                 <div class="row no-wrap items-baseline">
                   <q-btn @click="rowClicked(props)" :icon="props.expand ? 'mdi-chevron-up' : 'mdi-chevron-down'" flat
-                    round dense title="Toggle details expanded"></q-btn>
+                    round dense><q-tooltip>Toggle details expanded</q-tooltip></q-btn>
                   <Link2DetailsPage :link="'/#/device/' + props.row.id" />
                 </div>
               </q-td>

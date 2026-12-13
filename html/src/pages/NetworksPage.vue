@@ -375,7 +375,9 @@ const pagination = computed({
             <q-tr :props="props">
               <q-td :props="props" key="name">
                 <q-icon v-if="IsIdentifiedWithoutGatewayHardwareAddress(props.row)" name="mdi-alert-outline"
-                  color="warning" size="xs" class="q-mr-xs" :title="kIdentifiedWithoutGatewayHardwareAddress" />
+                  color="warning" size="xs" class="q-mr-xs">
+                    <q-tooltip>{{ kIdentifiedWithoutGatewayHardwareAddress }}</q-tooltip>
+                  </q-icon>
                 <ReadOnlyTextWithHover :message="props.row.name" :link="'/#/network/' + props.row.id" />
               </q-td>
               <q-td :props="props" key="CIDRs">
@@ -403,8 +405,9 @@ const pagination = computed({
               </q-td>
               <q-td :props="props" key="expand">
                 <div class="row no-wrap items-baseline">
-                  <q-btn :icon="props.expand ? 'mdi-chevron-up' : 'mdi-chevron-down'" flat round dense
-                    title="Toggle details expanded" @click="rowClicked(props)"></q-btn>
+                  <q-btn :icon="props.expand ? 'mdi-chevron-up' : 'mdi-chevron-down'" flat round dense @click="rowClicked(props)">
+                    <q-tooltip>Toggle details expanded</q-tooltip>
+                  </q-btn>
                   <Link2DetailsPage :link="'/#/network/' + props.row.id" />
                 </div>
               </q-td>

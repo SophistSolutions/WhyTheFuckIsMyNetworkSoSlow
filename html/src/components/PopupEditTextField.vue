@@ -108,8 +108,8 @@ function updateValue_(event: any, scope: any, newValue: string | null) {
           color="black"
           icon="cancel"
           @click.stop.prevent="scope.cancel"
-          title="Make no changes"
-        />
+          ><q-tooltip>Make no changes</q-tooltip></q-btn
+        >
         <q-btn
           flat
           dense
@@ -119,16 +119,18 @@ function updateValue_(event: any, scope: any, newValue: string | null) {
           :disable="
             scope.validate(scope.value) === false || scope.value == null
           "
-          :title="`Use this as (override) ${props.thingBeingEdited}`"
-        />
+          ><q-tooltip>{{
+            `Use this as (override) ${props.thingBeingEdited}`
+          }}</q-tooltip></q-btn
+        >
         <q-btn
           flat
           dense
           color="negative"
           icon="delete"
-          title="Clear override: use default"
           @click.stop.prevent="updateValue_($event, scope, null)"
-        />
+          ><q-tooltip>Clear override: use default</q-tooltip></q-btn
+        >
       </template>
     </q-input>
   </q-popup-edit>

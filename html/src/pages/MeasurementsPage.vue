@@ -719,27 +719,25 @@ const readSummaries = computed(() =>
           clickable
           :icon="'device' in measuredOf ? 'mdi-devices' : 'mdi-lan'"
           :label="`of ${measuredOfText}`"
-          :title="`Open ${measuredOfText}; remove for every one's measurements`"
           @click="router.push(measuredOfLink ?? '/measurements')"
           @remove="showAll"
-        />
+          ><q-tooltip>{{
+            `Open ${measuredOfText}; remove for every one's measurements`
+          }}</q-tooltip></q-chip
+        >
         <q-space />
-        <q-btn
-          flat
-          round
-          icon="chevron_left"
-          title="The day before"
-          @click="previousDay"
-        />
+        <q-btn flat round icon="chevron_left" @click="previousDay"
+          ><q-tooltip>The day before</q-tooltip></q-btn
+        >
         <div class="dayTitle">{{ dayTitle }}</div>
         <q-btn
           flat
           round
           icon="chevron_right"
-          title="The day after"
           :disable="isToday"
           @click="nextDay"
-        />
+          ><q-tooltip>The day after</q-tooltip></q-btn
+        >
         <q-btn
           v-if="!isToday"
           flat
@@ -747,13 +745,12 @@ const readSummaries = computed(() =>
           label="Today"
           @click="today"
         />
-        <q-toggle
-          v-if="isToday"
-          v-model="lastHour"
-          dense
-          label="Last hour"
-          title="Each probe and each reading of the last hour, kept in memory by WTF"
-        />
+        <q-toggle v-if="isToday" v-model="lastHour" dense label="Last hour"
+          ><q-tooltip
+            >Each probe and each reading of the last hour, kept in memory by
+            WTF</q-tooltip
+          ></q-toggle
+        >
         <q-spinner v-if="loading && !lastHour" size="1.4em" />
       </div>
       <div class="hostLine text-grey-8">

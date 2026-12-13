@@ -101,11 +101,10 @@ const pinTitle = computed<string>(() =>
 
 <template>
   <Teleport to="#HEADER_BAR_PAGE_SECTION" v-if="mounted">
-    <span
-      v-if="filtered"
-      class="filteredReminder"
-      :title="`Filtered: showing ${nItemsSelected} of ${nTotalItems} ${itemsName}`"
-      @click="setOpen_(true)"
+    <span v-if="filtered" class="filteredReminder" @click="setOpen_(true)"
+      ><q-tooltip>{{
+        `Filtered: showing ${nItemsSelected} of ${nTotalItems} ${itemsName}`
+      }}</q-tooltip
       >Filtered</span
     >
     <q-btn
@@ -114,9 +113,11 @@ const pinTitle = computed<string>(() =>
       round
       icon="mdi-tune"
       :class="{ optionsButtonOpen: open }"
-      :title="open ? 'Hide the options' : 'This page\'s options'"
       @click="setOpen_(!open)"
-    />
+      ><q-tooltip>{{
+        open ? 'Hide the options' : "This page's options"
+      }}</q-tooltip></q-btn
+    >
   </Teleport>
   <Teleport to="#CHILD_HEADER_SECTION" v-if="mounted">
     <!-- slides open and shut -->
@@ -149,18 +150,18 @@ const pinTitle = computed<string>(() =>
             round
             size="sm"
             :icon="pinned ? 'mdi-pin' : 'mdi-pin-outline'"
-            :title="pinTitle"
             @click="emit('update:pinned', !pinned)"
-          />
+            ><q-tooltip>{{ pinTitle }}</q-tooltip></q-btn
+          >
           <q-btn
             flat
             dense
             round
             size="sm"
             icon="mdi-chevron-up"
-            title="Hide the options"
             @click="setOpen_(false)"
-          />
+            ><q-tooltip>Hide the options</q-tooltip></q-btn
+          >
         </q-toolbar>
       </div>
     </q-slide-transition>

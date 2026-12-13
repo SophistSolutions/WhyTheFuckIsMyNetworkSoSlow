@@ -474,7 +474,7 @@ const aliases = computed<string[] | undefined>(() => {
             <div class="row">
               <div class="col no-wrap truncateWithElipsis">
                 <ReadOnlyTextWithHover :message="GetNetworkName(attachedNet)" :popupTitle="GetNetworkName(attachedNet) + ' (' + attachedNet.id + ')'
-                  " :link="GetNetworkLink(attachedNet.id)" title="Network Name" />
+                  " :link="GetNetworkLink(attachedNet.id)" />
               </div>
             </div>
             <div class="row" v-if="
