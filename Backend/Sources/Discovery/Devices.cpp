@@ -648,14 +648,13 @@ namespace {
         };
     };
     using DiscoveryDeviceCollection_ =
-        KeyedCollection<DiscoveryInfo_, GUID, KeyedCollection_DefaultTraits<DiscoveryInfo_, GUID, Device_Key_Extractor_>>;
+        KeyedCollection<DiscoveryInfo_, GUID, KeyedCollectionSupport::DefaultTraits<DiscoveryInfo_, GUID, Device_Key_Extractor_>>;
 
     // NB: RWSynchronized because most accesses will be to read/lookup in this list; use Mapping<> because KeyedCollection NYI
     // Note, when we first start, there will be more contention, so we'll get conflicts (and we dbgtrace log them to be sure
     // not too many).
 #if qLOCK_DEBUGGING_
-    //Synchronized<Mapping<GUID, DiscoveryInfo_>, Tracing_Synchronized_Traits<shared_timed_mutex>> sDiscoveredDevices_;
-    Synchronized<DiscoveryDeviceCollection_, Tracing_Synchronized_Traits<shared_timed_mutex>> sDiscoveredDevices_;
+    Synchronized<DiscoveryDeviceCollection_, SynchronizedSupport::DefaultTraits<shared_timed_mutex>> sDiscoveredDevices_;
 #else
     //RWSynchronized<Mapping<GUID, DiscoveryInfo_>> sDiscoveredDevices_;
     RWSynchronized<DiscoveryDeviceCollection_> sDiscoveredDevices_;
@@ -685,7 +684,7 @@ namespace {
      *  an IP with it - of several, the one seen last, as the IP is now its. Two devices with different MACs on one IP stay two
      *  (a phone's new random MAC, a docker container started again): Documentation/Design.md, "Step 2 in detail".
      */
-    optional<DiscoveryInfo_> FindMatchingDevice_ (decltype (sDiscoveredDevices_)::ReadableReference& rr, const DiscoveryInfo_& d)
+    optional<DiscoveryInfo_> FindMatchingDevice_ (decltype (sDiscoveredDevices_)::ReadLock& rr, const DiscoveryInfo_& d)
     {
         Set<String>              hardwareAddresses = d.GetHardwareAddresses ();
         Set<InternetAddress>     internetAddresses = d.GetInternetAddresses ();
@@ -703,7 +702,7 @@ namespace {
         return sharesIP;
     }
 
-    using DeviceFinder_ = function<optional<DiscoveryInfo_> (decltype (sDiscoveredDevices_)::ReadableReference& rr)>;
+    using DeviceFinder_ = function<optional<DiscoveryInfo_> (decltype (sDiscoveredDevices_)::ReadLock& rr)>;
     using DeviceMerger_ = function<optional<DiscoveryInfo_> (const optional<DiscoveryInfo_>& match)>;
 
     /*
@@ -746,11 +745,11 @@ namespace {
     }
     optional<DiscoveryInfo_> StoreMerged_ (const DiscoveryInfo_& found, const DeviceMerger_& merge) ///< \brief merge into the device matching what a discoverer found (@see FindMatchingDevice_)
     {
-        return StoreMerged_ ([&] (decltype (sDiscoveredDevices_)::ReadableReference& rr) { return FindMatchingDevice_ (rr, found); }, merge);
+        return StoreMerged_ ([&] (decltype (sDiscoveredDevices_)::ReadLock& rr) { return FindMatchingDevice_ (rr, found); }, merge);
     }
     optional<DiscoveryInfo_> StoreMerged_ (const GUID& deviceID, const DeviceMerger_& merge) ///< \brief merge into the device with this ID
     {
-        return StoreMerged_ ([&] (decltype (sDiscoveredDevices_)::ReadableReference& rr) { return rr.cref ().Lookup (deviceID); }, merge);
+        return StoreMerged_ ([&] (decltype (sDiscoveredDevices_)::ReadLock& rr) { return rr.cref ().Lookup (deviceID); }, merge);
     }
 }
 

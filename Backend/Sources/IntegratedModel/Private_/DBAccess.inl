@@ -66,15 +66,15 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
     }
     inline Mapping<GUID, NetworkInterfaceSnapshot> Mgr::GetNetworkInterfaceSnapshots () const
     {
-        return fDBNetworkInterfaceSnapshots_;
+        return fDBNetworkInterfaceSnapshots_.load ();
     }
     inline Mapping<GUID, NetworkSnapshot> Mgr::GetNetworkSnapshots () const
     {
-        return fDBNetworkSnapshots_;
+        return fDBNetworkSnapshots_.load ();
     }
     inline Mapping<GUID, DeviceSnapshot> Mgr::GetDeviceSnapshots () const
     {
-        return fDBDeviceSnapshots_;
+        return fDBDeviceSnapshots_.load ();
     }
     inline Sequence<NetworkInterface> Mgr::GetCurrentNetworkInterfaceSnapshots ()
     {

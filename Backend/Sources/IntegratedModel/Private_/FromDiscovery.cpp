@@ -236,7 +236,8 @@ Model::Measurements::Series IntegratedModel::Private_::FromDiscovery::ToModel (c
 {
     using Kind = Model::Measurements::Series::Kind;
     return Model::Measurements::Series{
-        .fKind = DefaultNames<Kind>::k.GetValue (DefaultNames<Discovery::MeasurementSeries::Kind>::k.GetName (series.fKind)), // named alike
+        .fKind = Stroika::Foundation::Common::kDefaultNames<Kind>.GetValue (
+            Stroika::Foundation::Common::kDefaultNames<Discovery::MeasurementSeries::Kind>.GetName (series.fKind)), // named alike
         .fInterfaces               = series.fInterfaces,
         .fNetworkAddresses         = series.fNetworkAddresses,
         .fGateways                 = series.fGateways,

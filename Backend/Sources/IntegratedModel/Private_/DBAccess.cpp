@@ -623,7 +623,7 @@ namespace {
         if (not seen or seen->GetUpperBound () < since) {
             return nullopt;
         }
-        return Range<DateTime>{max (seen->GetLowerBound (), since), seen->GetUpperBound ()};
+        return Range<DateTime>{max (seen->GetLowerBound (), since), seen->GetUpperBound (), Traversal::RangeOpenness::eFullyClosed};
     }
 }
 

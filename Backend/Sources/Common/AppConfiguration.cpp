@@ -6,7 +6,6 @@
 #include <atomic>
 
 #include "Stroika/Foundation/Characters/ToString.h"
-#include "Stroika/Foundation/Common/Property.h"
 #include "Stroika/Foundation/Debug/Trace.h"
 #include "Stroika/Foundation/Execution/Synchronized.h"
 #include "Stroika/Foundation/IO/FileSystem/WellKnownLocations.h"

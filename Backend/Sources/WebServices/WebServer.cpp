@@ -307,8 +307,8 @@ public:
                           ClientErrorException::TreatExceptionsAsClientError ([&] () {
                               sort = sort.value_or (DeviceSortParameters{});
                               sort->fSearchTerms +=
-                                  DeviceSortParameters::SearchTerm{DefaultNames<DeviceSortParameters::SearchTerm::By>{}.GetValue (
-                                      o->As<String> ().As<wstring> ().c_str (), ClientErrorException{"Invalid argument to query string sortBy"sv})};
+                                  DeviceSortParameters::SearchTerm{Stroika::Foundation::Common::kDefaultNames<DeviceSortParameters::SearchTerm::By>.GetValue (
+                                      o->As<String> ().As<wstring> (), ClientErrorException{"Invalid argument to query string sortBy"sv})};
                           });
                       }
                       optional<Set<GUID>> ids = nullopt;

@@ -70,7 +70,7 @@ namespace {
             results->fDiscoveredOpenPorts.Add ("icmp:ping"sv);
             results->fIncludedICMP = true;
         }
-        catch (const Network::InternetProtocol::ICMP::V4::DestinationUnreachableException&) {
+        catch (const Network::InternetProtocol::ICMP::DestinationUnreachableException&) {
             DbgTrace ("ICMPPingScan_(ia={}): Dest Unreachable: Typically means router blocking"_f, ia);
         }
         catch (...) {

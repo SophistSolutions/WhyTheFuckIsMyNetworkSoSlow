@@ -6,7 +6,6 @@
 
 #include "Stroika/Frameworks/StroikaPreComp.h"
 
-#include "Stroika/Foundation/Common/Property.h"
 #include "Stroika/Foundation/Common/Version.h"
 #include "Stroika/Foundation/Database/Document/Collection.h"
 #include "Stroika/Foundation/Database/Document/Connection.h"
@@ -21,7 +20,6 @@
  */
 namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common {
 
-    using Stroika::Foundation::Common::ReadOnlyProperty;
     using Stroika::Foundation::Common::Version;
     using Stroika::Foundation::Traversal::Iterable;
     using namespace Stroika::Foundation::Database;
@@ -46,7 +44,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common {
         nonvirtual Database::Document::Connection::Ptr CreateCachedInternallySynchronizedConnection_ () const;
 
     public:
-        static const ReadOnlyProperty<filesystem::path> pFileName;
+        static filesystem::path GetFileName ();
 
     public:
         nonvirtual uintmax_t GetFileSize () const;

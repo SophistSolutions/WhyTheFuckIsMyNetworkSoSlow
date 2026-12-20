@@ -26,7 +26,6 @@ using namespace Stroika::Foundation::DataExchange;
 using namespace Stroika::Foundation::IO::Network;
 
 using Memory::NullCoalesce;
-using Stroika::Foundation::Common::DefaultNames;
 using Stroika::Foundation::Common::GUID;
 using Traversal::Range;
 
@@ -503,7 +502,7 @@ String Network::ToString () const
     sb << "Aggregates-Reversibly: "sv << fAggregatesReversibly << ", "sv;
     sb << "Aggregates-Irreverisbly: "sv << fAggregatesIrreversibly;
     if (fIdentifiedBy) {
-        sb << ", IdentifiedBy: "sv << DefaultNames<IdentifiedBy>::k.GetName (*fIdentifiedBy);
+        sb << ", IdentifiedBy: "sv << Characters::ToString (*fIdentifiedBy);
     }
     sb << "}"sv;
     return sb;

@@ -135,7 +135,7 @@ About WSImpl::GetAbout () const
 #endif
     }};
     auto now = DateTime::Now ();
-    auto measurements = fRep_->fMyCapturer.pMostRecentMeasurements (); // capture results on a regular cadence with MyCapturer, and just report the latest stats
+    auto measurements = fRep_->fMyCapturer.mostRecentMeasurements (); // capture results on a regular cadence with MyCapturer, and just report the latest stats
 
     CurrentMachine machineInfo = [this, now, &measurements] () {
         CurrentMachine    result;
@@ -803,7 +803,7 @@ InstanceSettings WSImpl::GetInstanceSettings () const
     result.fDatabase.fKind = holds_alternative<AppConfigurationType::SingleFileJSONStorage> (cfg.fDatabase)  ? Kind::eJSONFile
                              : holds_alternative<AppConfigurationType::DirectoryJSONStorage> (cfg.fDatabase) ? Kind::eJSONDirectory
                                                                                                              : Kind::eSQLite;
-    result.fDatabase.fPath = Common::DB::pFileName ();
+    result.fDatabase.fPath = Common::DB::GetFileName ();
     if (cfg.fBackupData) {
         // as DBAccess's BackupDB2_ makes it
         filesystem::path f = cfg.fBackupData->fFile.empty () ? filesystem::path{"backup.json"} : cfg.fBackupData->fFile;
@@ -837,7 +837,7 @@ double WSImpl::Operation_Ping (const String& address) const
     static const Duration kInterSampleTime_{"PT0.1S"};
 
     Ping::Options options{};
-    options.fPacketPayloadSize = Ping::Options::kAllowedICMPPayloadSizeRange.Pin (packetSize - sizeof (ICMP::V4::PacketHeader));
+    options.fPacketPayloadSize = Ping::Options::kAllowedICMPPayloadSizeRange.Clamp (packetSize - sizeof (ICMP::V4::PacketHeader));
     options.fMaxHops           = maxHops;
     //   options.fSampleInfo                   = Ping::Options::SampleInfo{kInterSampleTime_, sampleCount};
 
@@ -874,7 +874,7 @@ Operations::TraceRouteResults WSImpl::Operation_TraceRoute (const String& addres
     static const Duration kInterSampleTime_{"PT0.1S"};
 
     Traceroute::Options options{};
-    options.fPacketPayloadSize = Ping::Options::kAllowedICMPPayloadSizeRange.Pin (packetSize - sizeof (ICMP::V4::PacketHeader));
+    options.fPacketPayloadSize = Ping::Options::kAllowedICMPPayloadSizeRange.Clamp (packetSize - sizeof (ICMP::V4::PacketHeader));
     options.fMaxHops           = maxHops;
 
     options.fTimeout    = Duration{5.0};

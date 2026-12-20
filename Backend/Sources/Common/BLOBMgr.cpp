@@ -127,7 +127,7 @@ namespace {
     static Synchronized<shared_ptr<DBConn_>> sConn_; // Set/Unset in  BLOBMgr::Activator CTOR/DTOR
 
     // Called with sConn_ locked (lk), so the lookup and the add are one operation: a blob two threads add at once is stored once
-    GUID AddBLOB_ (decltype (sConn_)::WritableReference& lk, const BLOB& b, const optional<InternetMediaType>& ct)
+    GUID AddBLOB_ (decltype (sConn_)::WriteLock& lk, const BLOB& b, const optional<InternetMediaType>& ct)
     {
         if (optional<GUID> id = lk.cref ()->Lookup (b, ct)) {
             return *id;
@@ -191,12 +191,7 @@ GUID BLOBMgr::AddBLOBFromURL (const URI& url, bool recheckIfExpired)
     auto fetchData = [recheckIfExpired] (const URI& url) {
         // fetch the data from the given URI through a cache, so we don't needlessly ping remote servers for icons etc: within
         // its lifetime a resource is not fetched at all, after it with a conditional GET. Not recheckIfExpired: no cache, a full GET
-        static Transfer::Cache::Ptr sHttpCache_ = [] () {
-            Transfer::Cache::DefaultOptions options;
-            options.fCacheSize          = 25;
-            options.fDefaultResourceTTL = kURLRecheckInterval_;
-            return Transfer::Cache::CreateDefault (options);
-        }();
+        static Transfer::Cache::Ptr sHttpCache_ = Transfer::Cache::New ({.fCacheSize = 25, .fDefaultResourceTTL = kURLRecheckInterval_});
         using IO::Network::Transfer::Connection::Options;
         Options options{};
         if (recheckIfExpired) {

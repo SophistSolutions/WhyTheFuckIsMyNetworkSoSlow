@@ -40,7 +40,6 @@ using namespace Stroika::Foundation::IO::Network;
 
 using Execution::Logger;
 using Execution::Synchronized;
-using Stroika::Foundation::Common::DefaultNames;
 
 namespace Thread = Execution::Thread;
 
@@ -85,7 +84,7 @@ String MeasurementSeries::GetCanonicalText () const
         return sb.str ();
     };
     StringBuilder sb;
-    sb << "kind="sv << DefaultNames<Kind>::k.GetName (fKind);
+    sb << "kind="sv << Characters::ToString (fKind);
     sb << ";interfaces="sv << members (fInterfaces);
     sb << ";networkAddresses="sv << members (fNetworkAddresses);
     sb << ";gateways="sv << members (fGateways);
@@ -234,7 +233,7 @@ namespace {
                     try {
                         (void)pinger->RunOnce (*probe.fTTL); // reached the target itself: the path got shorter
                     }
-                    catch (const InternetProtocol::ICMP::V4::TTLExpiredException& e) {
+                    catch (const InternetProtocol::ICMP::TTLExpiredException& e) {
                         // from another router, the path changed: not this series' answer
                         if (e.GetUnreachedIP () == probe.fSeries.fTarget) {
                             rtt = elapsedMS ();
@@ -313,7 +312,7 @@ namespace {
         catch (const Thread::AbortException&) {
             Execution::ReThrow ();
         }
-        catch (const InternetProtocol::ICMP::V4::TTLExpiredException& e) {
+        catch (const InternetProtocol::ICMP::TTLExpiredException& e) {
             if (optional<Network> n = networks.First ([&] (const Network& n) { return n.fGateways.Contains (e.GetUnreachedIP ()); })) {
                 return n;
             }
@@ -346,13 +345,13 @@ namespace {
             catch (const Thread::AbortException&) {
                 Execution::ReThrow ();
             }
-            catch (const InternetProtocol::ICMP::V4::TTLExpiredException& e) {
+            catch (const InternetProtocol::ICMP::TTLExpiredException& e) {
                 InternetAddress a = e.GetUnreachedIP ();
                 if (not a.IsPrivateAddress () and not a.IsLinkLocalAddress () and not a.IsLocalhostAddress ()) {
                     return make_pair (a, ttl);
                 }
             }
-            catch (const InternetProtocol::ICMP::V4::DestinationUnreachableException&) {
+            catch (const InternetProtocol::ICMP::DestinationUnreachableException&) {
                 return nullopt;
             }
             catch (...) {

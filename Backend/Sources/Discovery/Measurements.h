@@ -58,9 +58,33 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
             eErrors,            ///< an interface's receive and transmit errors, per second
             ePacketsDropped,    ///< an interface's packets dropped, per second
             eTCPRetransmits,    ///< this host's TCP segments retransmitted, per second
-
-            Stroika_Define_Enum_Bounds (eGateway, eTCPRetransmits)
         };
+        friend constexpr Stroika::Foundation::Common::EnumBounds<Kind> EnumBoundsOf (Kind)
+        {
+            return {Kind::eGateway, Kind::eTCPRetransmits};
+        }
+        friend Stroika::Foundation::Common::StroikaNaming          EnumNamingRule (Kind);
+        friend constexpr Stroika::Foundation::Common::EnumNameText EnumeratorName (Kind e, Stroika::Foundation::Common::EnumNameText byRule)
+        {
+            switch (e) {
+                case Kind::eWiFiSignalQuality:
+                    return "WiFi-Signal-Quality";
+                case Kind::eWiFiReceiveRate:
+                    return "WiFi-Receive-Rate";
+                case Kind::eWiFiTransmitRate:
+                    return "WiFi-Transmit-Rate";
+                case Kind::eBytesReceived:
+                    return "Bytes-Received";
+                case Kind::eBytesSent:
+                    return "Bytes-Sent";
+                case Kind::ePacketsDropped:
+                    return "Packets-Dropped";
+                case Kind::eTCPRetransmits:
+                    return "TCP-Retransmits";
+                default:
+                    return byRule;
+            }
+        }
         Kind                      fKind{};
         Set<String>               fInterfaces;       ///< the network's interfaces (or the one interface read), by the IDs the OS gives them
         Set<CIDR>                 fNetworkAddresses; ///< the network as seen: its address ranges,

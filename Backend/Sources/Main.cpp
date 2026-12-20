@@ -133,17 +133,26 @@ int main (int argc, const char* argv[])
         IO::FileSystem::FileOutputStream::New (STDOUT_FILENO, IO::FileSystem::FileStream::AdoptFDPolicy::eDisconnectOnDestruction)));
 
     /*
-     *  --data-dir: set before anything reads the data directory - AppSettings first
+     *  The command line: the service's commands (Main::CommandOptions) and WTF's own options - any other is an error
      */
+    using StandardCommandLineOptions::kHelp;
+    using StandardCommandLineOptions::kVersion;
+    const CommandLine::Option           kDataDirOpt_{.fLongName = "data-dir"sv, .fSupportsArgument = true, .fHelpArgName = "DIR"sv};
+    optional<CommandLine::OptionValues> options;
     try {
-        const CommandLine::Option kDataDirOpt_{.fLongName = "data-dir"sv, .fSupportsArgument = true, .fHelpArgName = "DIR"sv};
-        if (optional<String> dataDir = args.GetArgument (kDataDirOpt_)) {
-            BackendApp::Common::SetDataDirectory (dataDir->As<filesystem::path> ());
-        }
+        options = args.ApplyOptions (Sequence<CommandLine::Option>{Main::CommandOptions::kAll} +
+                                     Sequence<CommandLine::Option>{kHelp, kVersion, kDataDirOpt_});
     }
     catch (const Execution::InvalidCommandLineArgument& e) {
-        cerr << "Error: " << e.As<String> () << endl;
+        cerr << "Error: " << e.As<String> () << " (--help lists the options)" << endl;
         return EXIT_FAILURE;
+    }
+
+    /*
+     *  --data-dir: set before anything reads the data directory - AppSettings first
+     */
+    if (optional<String> dataDir = options->GetArgument (kDataDirOpt_)) {
+        BackendApp::Common::SetDataDirectory (dataDir->As<filesystem::path> ());
     }
     BackendApp::Common::gAppConfiguration.AssureLoaded ();
 
@@ -249,16 +258,15 @@ int main (int argc, const char* argv[])
      *  Run request.
      */
     try {
-        const CommandLine::Option kStatusOpt_ = CommandLine::Option{.fLongName = "status"sv};
-        if (args.Has (kStatusOpt_)) {
+        if (options->Has (Main::CommandOptions::kStatus)) {
             cout << m.GetServiceStatusMessage ().AsUTF8<string> ();
             return EXIT_SUCCESS;
         }
-        else if (args.Has (StandardCommandLineOptions::kHelp)) {
+        else if (options->Has (kHelp)) {
             ShowUsage_ (m);
             return EXIT_SUCCESS;
         }
-        else if (args.Has (StandardCommandLineOptions::kVersion)) {
+        else if (options->Has (kVersion)) {
             cout << m.GetServiceDescription ().fPrettyName.AsNarrowSDKString () << ": "sv
                  << Characters::ToString (AppVersion::kVersion).AsNarrowSDKString () << endl;
             return EXIT_SUCCESS;
@@ -267,7 +275,7 @@ int main (int argc, const char* argv[])
             /*
              *  Run the commands, and capture/display exceptions
              */
-            m.Run (args);
+            m.Run (*options);
         }
     }
     catch (const Execution::InvalidCommandLineArgument& e) {

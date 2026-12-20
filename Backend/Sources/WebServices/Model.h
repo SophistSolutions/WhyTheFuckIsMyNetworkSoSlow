@@ -282,7 +282,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
      *  \brief NetworkInterfaceCollection = KeyedCollection<NetworkInterface by ID>
      */
     using NetworkInterfaceCollection =
-        Containers::KeyedCollection<NetworkInterface, GUID, Containers::KeyedCollection_DefaultTraits<NetworkInterface, GUID, Private_::NetworkInterface_Key_Extractor_>>;
+        Containers::KeyedCollection<NetworkInterface, GUID, Containers::KeyedCollectionSupport::DefaultTraits<NetworkInterface, GUID, Private_::NetworkInterface_Key_Extractor_>>;
 
     /**
      */
@@ -381,9 +381,27 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
             eAddressRangeGatewayAndInterface, ///< a tunnel, PPP, cellular: no gateway MAC to see
             eAddressRangeAndInterface,        ///< no gateway: Hyper-V, WSL, a direct link
             eInterface,                       ///< a host-internal network (a docker bridge, say): all seen through its interface
-
-            Stroika_Define_Enum_Bounds (eGatewayHardwareAddress, eInterface)
         };
+        friend constexpr Stroika::Foundation::Common::EnumBounds<IdentifiedBy> EnumBoundsOf (IdentifiedBy)
+        {
+            return {IdentifiedBy::eGatewayHardwareAddress, IdentifiedBy::eInterface};
+        }
+        friend Stroika::Foundation::Common::StroikaNaming EnumNamingRule (IdentifiedBy);
+        friend constexpr Stroika::Foundation::Common::EnumNameText EnumeratorName (IdentifiedBy e, Stroika::Foundation::Common::EnumNameText byRule)
+        {
+            switch (e) {
+                case IdentifiedBy::eGatewayHardwareAddress:
+                    return "Gateway-Hardware-Address";
+                case IdentifiedBy::eAddressRangeAndGateway:
+                    return "Address-Range-And-Gateway";
+                case IdentifiedBy::eAddressRangeGatewayAndInterface:
+                    return "Address-Range-Gateway-And-Interface";
+                case IdentifiedBy::eAddressRangeAndInterface:
+                    return "Address-Range-And-Interface";
+                default:
+                    return byRule;
+            }
+        }
 
         /**
          *  Set on a rolled up network only, by the rollup - not stored in the database.
@@ -465,7 +483,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
      *  \brief NetworkCollection = KeyedCollection<Network by ID>
      */
     using NetworkCollection =
-        KeyedCollection<Network, GUID, Containers::KeyedCollection_DefaultTraits<Network, GUID, Private_::Network_Key_Extractor_>>;
+        KeyedCollection<Network, GUID, Containers::KeyedCollectionSupport::DefaultTraits<Network, GUID, Private_::Network_Key_Extractor_>>;
 
     /**
      * Subset of (interesting) intformation about a Network (wrt its attachment to a device)
@@ -509,9 +527,31 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
             eTV,
             eVirtualMachine,
             eWTFCollector,
-
-            Stroika_Define_Enum_Bounds (eMediaPlayer, eWTFCollector)
         };
+        friend constexpr Stroika::Foundation::Common::EnumBounds<DeviceType> EnumBoundsOf (DeviceType)
+        {
+            return {DeviceType::eMediaPlayer, DeviceType::eWTFCollector};
+        }
+        friend Stroika::Foundation::Common::StroikaNaming EnumNamingRule (DeviceType);
+        friend constexpr Stroika::Foundation::Common::EnumNameText EnumeratorName (DeviceType e, Stroika::Foundation::Common::EnumNameText byRule)
+        {
+            switch (e) {
+                case DeviceType::eMediaPlayer:
+                    return "Media-Player";
+                case DeviceType::eNetworkAttachedStorage:
+                    return "Network-Attached-Storage";
+                case DeviceType::eNetworkInfrastructure:
+                    return "Network-Infrastructure";
+                case DeviceType::ePC:
+                    return "Personal-Computer";
+                case DeviceType::eVirtualMachine:
+                    return "Virtual-Machine";
+                case DeviceType::eWTFCollector:
+                    return "WTFIMNSS-Collector";
+                default:
+                    return byRule;
+            }
+        }
 
         /**
          *  missing is unknown type of device
@@ -676,7 +716,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
     /**
      *  \brief DeviceCollection = KeyedCollection<Device by ID>
      */
-    using DeviceCollection = KeyedCollection<Device, GUID, Containers::KeyedCollection_DefaultTraits<Device, GUID, Private_::Device_Key_Extractor_>>;
+    using DeviceCollection =
+        KeyedCollection<Device, GUID, Containers::KeyedCollectionSupport::DefaultTraits<Device, GUID, Private_::Device_Key_Extractor_>>;
 
     /**
      *  A rollup's history (Documentation/Design.md, "Snapshots"): the snapshots rolled into it
@@ -731,9 +772,33 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
                 eErrors,            ///< an interface's receive and transmit errors, per second
                 ePacketsDropped,    ///< an interface's packets dropped, per second
                 eTCPRetransmits,    ///< this host's TCP segments retransmitted, per second
-
-                Stroika_Define_Enum_Bounds (eGateway, eTCPRetransmits)
             };
+            friend constexpr Stroika::Foundation::Common::EnumBounds<Kind> EnumBoundsOf (Kind)
+            {
+                return {Kind::eGateway, Kind::eTCPRetransmits};
+            }
+            friend Stroika::Foundation::Common::StroikaNaming EnumNamingRule (Kind);
+            friend constexpr Stroika::Foundation::Common::EnumNameText EnumeratorName (Kind e, Stroika::Foundation::Common::EnumNameText byRule)
+            {
+                switch (e) {
+                    case Kind::eWiFiSignalQuality:
+                        return "WiFi-Signal-Quality";
+                    case Kind::eWiFiReceiveRate:
+                        return "WiFi-Receive-Rate";
+                    case Kind::eWiFiTransmitRate:
+                        return "WiFi-Transmit-Rate";
+                    case Kind::eBytesReceived:
+                        return "Bytes-Received";
+                    case Kind::eBytesSent:
+                        return "Bytes-Sent";
+                    case Kind::ePacketsDropped:
+                        return "Packets-Dropped";
+                    case Kind::eTCPRetransmits:
+                        return "TCP-Retransmits";
+                    default:
+                        return byRule;
+                }
+            }
             Kind                      fKind{};
             Set<String>               fInterfaces; ///< the network's interfaces (or the one interface read), by the IDs the OS gives them
             Set<CIDR>                 fNetworkAddresses;         ///< the network as seen: its address ranges,
@@ -792,9 +857,12 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
                 eSlow,
                 eBad,
                 eDown, ///< probed, and nothing answered
-
-                Stroika_Define_Enum_Bounds (eNone, eDown)
             };
+            friend constexpr Stroika::Foundation::Common::EnumBounds<Status> EnumBoundsOf (Status)
+            {
+                return {Status::eNone, Status::eDown};
+            }
+            friend Stroika::Foundation::Common::StroikaNaming EnumNamingRule (Status);
 
             /**
              *  A hop or a watched device: the probes of its series (all of one kind; for a device, of one address) together
@@ -889,9 +957,23 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
                 eSQLite,
                 eJSONFile,
                 eJSONDirectory,
-
-                Stroika_Define_Enum_Bounds (eSQLite, eJSONDirectory)
             };
+            friend constexpr Stroika::Foundation::Common::EnumBounds<Kind> EnumBoundsOf (Kind)
+            {
+                return {Kind::eSQLite, Kind::eJSONDirectory};
+            }
+            friend Stroika::Foundation::Common::StroikaNaming EnumNamingRule (Kind);
+            friend constexpr Stroika::Foundation::Common::EnumNameText EnumeratorName (Kind e, Stroika::Foundation::Common::EnumNameText byRule)
+            {
+                switch (e) {
+                    case Kind::eJSONFile:
+                        return "JSON-File";
+                    case Kind::eJSONDirectory:
+                        return "JSON-Directory";
+                    default:
+                        return byRule;
+                }
+            }
             Kind             fKind{};
             filesystem::path fPath; ///< the file, or for eJSONDirectory, the directory
         };
@@ -922,10 +1004,14 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
                 ePriority,
                 eName,
                 eType,
-
-                Stroika_Define_Enum_Bounds (eAddress, eType)
             };
-            By             fBy{By::eEND};
+            friend constexpr Stroika::Foundation::Common::EnumBounds<By> EnumBoundsOf (By)
+            {
+                return {By::eAddress, By::eType};
+            }
+            friend Stroika::Foundation::Common::StroikaNaming EnumNamingRule (By);
+
+            By             fBy{};
             optional<bool> fAscending;
 
             nonvirtual String ToString () const;

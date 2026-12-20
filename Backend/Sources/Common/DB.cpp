@@ -6,7 +6,6 @@
 #include "Stroika/Foundation/Cache/TimedCache.h"
 #include "Stroika/Foundation/Common/GUID.h"
 #include "Stroika/Foundation/Common/KeyValuePair.h"
-#include "Stroika/Foundation/Common/Property.h"
 #include "Stroika/Foundation/Containers/KeyedCollection.h"
 #include "Stroika/Foundation/Containers/Set.h"
 #include "Stroika/Foundation/DataExchange/ObjectVariantMapper.h"
@@ -66,33 +65,33 @@ namespace {
  ********* WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common::DB ******************
  ********************************************************************************
  */
-const ReadOnlyProperty<filesystem::path> WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common::DB::pFileName{
-    [] ([[maybe_unused]] const auto* property) -> filesystem::path {
-        DatabaseConfigurationType dbConfig{BackendApp::Common::gAppConfiguration->fDatabase};
-        if (SingleFileJSONStorage* osjs = get_if<SingleFileJSONStorage> (&dbConfig)) {
-            filesystem::path p = osjs->fFile;
-            if (p.empty ()) {
-                p = "db-fs-single-v1";
-            }
-            return RegularizeLocalFilePathFromConfigs_ (p);
+filesystem::path WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common::DB::GetFileName ()
+{
+    DatabaseConfigurationType dbConfig{BackendApp::Common::gAppConfiguration->fDatabase};
+    if (SingleFileJSONStorage* osjs = get_if<SingleFileJSONStorage> (&dbConfig)) {
+        filesystem::path p = osjs->fFile;
+        if (p.empty ()) {
+            p = "db-fs-single-v1";
         }
-        else if (DirectoryJSONStorage* odjs = get_if<DirectoryJSONStorage> (&dbConfig)) {
-            filesystem::path p = odjs->fRoot;
-            if (p.empty ()) {
-                p = "db-fs-v1";
-            }
-            return RegularizeLocalFilePathFromConfigs_ (p);
+        return RegularizeLocalFilePathFromConfigs_ (p);
+    }
+    else if (DirectoryJSONStorage* odjs = get_if<DirectoryJSONStorage> (&dbConfig)) {
+        filesystem::path p = odjs->fRoot;
+        if (p.empty ()) {
+            p = "db-fs-v1";
         }
-        else if (SQLiteStorage* osqlite = get_if<SQLiteStorage> (&dbConfig)) {
-            filesystem::path p = osqlite->fFile;
-            if (p.empty ()) {
-                p = "db-doc-v1.db";
-            }
-            return RegularizeLocalFilePathFromConfigs_ (p);
+        return RegularizeLocalFilePathFromConfigs_ (p);
+    }
+    else if (SQLiteStorage* osqlite = get_if<SQLiteStorage> (&dbConfig)) {
+        filesystem::path p = osqlite->fFile;
+        if (p.empty ()) {
+            p = "db-doc-v1.db";
         }
-        AssertNotReached ();
-        return RegularizeLocalFilePathFromConfigs_ ("db-fs-v1");
-    }};
+        return RegularizeLocalFilePathFromConfigs_ (p);
+    }
+    AssertNotReached ();
+    return RegularizeLocalFilePathFromConfigs_ ("db-fs-v1");
+}
 
 uintmax_t WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common::DB::GetFileSize () const
 {
@@ -186,7 +185,7 @@ Database::Document::Connection::Ptr WhyTheFuckIsMyNetworkSoSlow::BackendApp::Com
         return nullopt;
     }();
 
-    auto f = pFileName ();
+    auto f = GetFileName ();
     if (get_if<SingleFileJSONStorage> (&dbConfig)) {
         LocalDocumentDB::Options options;
         options = LocalDocumentDB::Options{.fInternallySynchronizedLetter = Execution::eInternallySynchronized,
