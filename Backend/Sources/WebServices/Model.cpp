@@ -866,10 +866,10 @@ Device Device::Merge (const Device& baseDevice, const Device& priorityDevice)
 
 Device Device::Rollup (const Device& rollupDevice, const Device& instanceDevice2Add)
 {
-    // Use seen.Ever() to decide which 'device' gets precedence in merging. Give the most
-    // recent device precedence
-    Device d = (rollupDevice.fSeen.EverSeen () == nullopt or
-                rollupDevice.fSeen.EverSeen ()->GetUpperBound () < instanceDevice2Add.fSeen.EverSeen ()->GetUpperBound ())
+    // The device seen last takes precedence in the merge (the second argument to Merge); one never seen, none
+    optional<Range<DateTime>> rollupSeen   = rollupDevice.fSeen.EverSeen ();
+    optional<Range<DateTime>> instanceSeen = instanceDevice2Add.fSeen.EverSeen ();
+    Device d = (rollupSeen == nullopt or (instanceSeen and rollupSeen->GetUpperBound () < instanceSeen->GetUpperBound ()))
                    ? Merge (rollupDevice, instanceDevice2Add)
                    : Merge (instanceDevice2Add, rollupDevice);
     d.fID    = rollupDevice.fID; // regardless of dates, keep the rollupDevice GUID
