@@ -1052,6 +1052,13 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
         struct APIServerInfo {
 
             Version fVersion;
+
+            /**
+             *  A Debug build: Stroika's assertions checked (qStroika_Foundation_Debug_AssertionsChecked), and usually not
+             *  optimized - much slower than a Release build, so no guide to WTF's performance.
+             */
+            bool fDebugBuild{qStroika_Foundation_Debug_AssertionsChecked};
+
             struct ComponentInfo {
                 String        fName;
                 String        fVersion;

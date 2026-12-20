@@ -31,6 +31,9 @@ const kUIComponents: IComponent[] = [
 
 const kRefreshFrequencyInSeconds_: number = 10;
 
+// Quasar sets it as it builds: true under quasar dev (npm run dev) and quasar build --debug
+const kUIDebugBuild_ = Boolean(process.env.DEBUGGING);
+
 const store = useNetStateStore();
 
 const { about } = storeToRefs(store);
@@ -201,6 +204,16 @@ function webServerMsg_(info: IWebServerStats, showShort: boolean): string {
               <div class="row" v-if="about">
                 <div class="col-3">Version</div>
                 <div class="col">{{ about.applicationVersion }}</div>
+              </div>
+              <div class="row" v-if="about?.serverInfo.debugBuild">
+                <div class="col-3"><q-icon name="mdi-alert-outline" color="warning" size="xs" class="q-mr-xs" />Debug build</div>
+                <div class="col">WTF's service is a Debug build: much slower than a Release build, so its speed is no guide
+                  to WTF's</div>
+              </div>
+              <div class="row" v-if="kUIDebugBuild_">
+                <div class="col-3"><q-icon name="mdi-alert-outline" color="warning" size="xs" class="q-mr-xs" />Debug build</div>
+                <div class="col">This web UI is a debug build (quasar dev, or quasar build --debug): slower than a production
+                  build</div>
               </div>
               <div class="row">
                 <div class="col-3"><q-tooltip>last successful message received</q-tooltip>Web Services URL</div>

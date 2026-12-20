@@ -1254,6 +1254,7 @@ String About::APIServerInfo::ToString () const
     StringBuilder sb;
     sb << "{"sv;
     sb << "version: "sv << fVersion;
+    sb << ", debug-build: "sv << fDebugBuild;
     sb << ", component-versions: "sv << fComponentVersions;
     sb << ", current-machine: "sv << fCurrentMachine;
     sb << ", current-process: "sv << fCurrentProcess;
@@ -1361,6 +1362,7 @@ const ObjectVariantMapper About::kMapper = [] () {
 
     mapper.AddClass<About::APIServerInfo> ({
         {"version"sv, &About::APIServerInfo::fVersion},
+        {"debugBuild"sv, &About::APIServerInfo::fDebugBuild},
         {"componentVersions"sv, &About::APIServerInfo::fComponentVersions},
         {"currentMachine"sv, &About::APIServerInfo::fCurrentMachine},
         {"currentProcess"sv, &About::APIServerInfo::fCurrentProcess},

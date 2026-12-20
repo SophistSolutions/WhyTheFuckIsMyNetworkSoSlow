@@ -45,6 +45,7 @@ export interface ICurrentProcess {
   workingOrResidentSetSize?: number;
 }
 export interface IServerInfo {
+  debugBuild?: boolean; // a Debug build of the backend - slower than a Release build (absent before WTF 1.0d22)
   apiEndpoint?: IAPIEndpoint;
   webServer?:IWebServerStats;
   componentVersions: IComponent[];

@@ -208,7 +208,14 @@ About WSImpl::GetAbout () const
     auto healthcheck = healthcheck_GET ();
 
     return About{AppVersion::kVersion,
-                 APIServerInfo{AppVersion::kVersion, kAPIServerComponents_, machineInfo, processInfo, apiStats, webServerStats, dbStats}, healthcheck};
+                 APIServerInfo{.fVersion           = AppVersion::kVersion,
+                               .fComponentVersions = kAPIServerComponents_,
+                               .fCurrentMachine    = machineInfo,
+                               .fCurrentProcess    = processInfo,
+                               .fAPIEndpoint       = apiStats,
+                               .fWebServer         = webServerStats,
+                               .fDatabase          = dbStats},
+                 healthcheck};
 }
 
 HealthStatus WSImpl::healthcheck_GET () const
