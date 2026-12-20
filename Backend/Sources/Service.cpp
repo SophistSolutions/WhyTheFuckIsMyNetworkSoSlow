@@ -67,7 +67,7 @@ void WTFAppServiceRep::MainLoop (const std::function<void ()>& startedCB)
     startedCB (); // Notify service control mgr that the service has started
     Logger::sThe.Log (Logger::eInfo, "{} (version {}) service started successfully"_f, kServiceDescription_.fPrettyName, AppVersion::kVersion);
 
-    [[maybe_unused]] auto&& cleanup = Execution::Finally ([&] () {
+    [[maybe_unused]] auto&& cleanup = Execution::Finally ([&] () noexcept {
         Execution::Thread::SuppressInterruptionInContext suppressSoWeActuallyShutDownOtherTaskWhenWereBeingShutDown;
         Logger::sThe.Log (Logger::eInfo, "Beginning service shutdown"_f);
         oDeclareActivity.emplace (&kShuttingDownServices_);

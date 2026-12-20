@@ -169,6 +169,11 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
         optional<Type> fType;
 
         /**
+        * @see IO::Network::Interface::fHostInternal
+         */
+        optional<bool> fHostInternal;
+
+        /**
         * @see IO::Network::Interface::fHardwareAddress
          */
         optional<String> fHardwareAddress;
@@ -941,8 +946,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
 
         struct TraceRouteResults {
             struct Hop {
-                Duration fTime;    // time to that hop
-                String   fAddress; // address of hop - can be InternetAddress or DNS address depending
+                optional<Duration> fTime;    // time to that hop - nullopt if it did not answer
+                String             fAddress; // address of hop - can be InternetAddress or DNS address depending
             };
             Sequence<Hop> fHops;
         };

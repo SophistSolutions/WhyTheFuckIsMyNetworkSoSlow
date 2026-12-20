@@ -15,7 +15,7 @@ tables, its release milestones (`3.0dNN`), `UPGRADE NOTE:`s in commit messages (
 
 "Why The Fuck Is My Network So Slow" (WTF): a service that finds the networks and devices it can see, keeps their
 history in a local database, and serves a web UI and a JSON API about them (`http://<host>/`, `http://<host>/api`). It
-installs as a Windows service or a systemd unit. Version in `VERSION`; branches `v1-Dev` (work) and `v1-Release`. Where
+installs as a Windows service or a systemd unit. Version in `APP_VERSION`; branches `v1-Dev` (work) and `v1-Release`. Where
 the README and the code disagree, trust the code.
 
 **Platforms** (LGP, 2026-10-21): on Linux, keep building for the older Ubuntu LTS releases as well as the newest - that
@@ -56,7 +56,8 @@ version only when one is needed, a compiler bug say (LGP, 2026-10-23). On Window
 - `.github/workflows/build-N-test.yml` - CI on every push: builds on Ubuntu 22.04, 24.04 and 26.04, macOS and
   Windows, and keeps the .deb and .msi installers; it runs nothing, but checks and publishes the Docker image. As in
   Stroika, `v1-Dev` runs only the matrix entries marked `"always"`.
-- `Workspaces/` - the VS Code workspace and Visual Studio solutions (Visual Studio is for debugging; make builds).
+- `Workspaces/` - the VS Code workspace. Visual Studio debugs WTF by opening its built executable (File > Open >
+  Project/Solution); make builds.
 - `Documentation/Design.md` - where the data model is headed (snapshots, identity, aging, measurements, peers), and the
   migration to it: read it before changing what Discovery stores or how the rollup identifies things.
 - `Documentation/Getting-Started.md` - for people trying WTF: installing it (.msi, .deb, Docker), settings, logs,
@@ -75,19 +76,24 @@ migration first.
 ## Build
 
 Stroika's build section applies. The WTF-specific parts:
-- One build root: the first `make` (`make build-root`) points StroikaRoot's `Builds`, `ConfigurationFiles` and
-  `IntermediateFiles` at WTF's own, so Stroika and WTF build into the same `Builds/<CONFIG>/`.
+- One build root, `IntermediateFiles/`, made once in each checkout by
+  `ThirdPartyComponents/Stroika/StroikaRoot/Build/Scripts/MakeBuildRoot` (`make` prints that command where there is
+  none): Stroika and WTF build into the same `Builds/<CONFIG>/`, and the configurations are in
+  `IntermediateFiles/ConfigurationFiles/`. In makefiles, `$(StroikaBuildsRoot)` and `$(StroikaIntermediateFilesRoot)`.
+- Building the third-party components needs Conan 2 (`conan` on the PATH; WTF's build images have it). Each is built once
+  per configuration per machine, and kept in Conan's cache.
 - `make default-configurations` makes WTF's list, from the top-level `Makefile`: Debug and Release everywhere;
   Release-Logging (Release with a trace file) on Linux and Windows; x86/x86_64 variants and Profile on Windows;
   raspberrypi-* where the cross compiler is installed. Then `make CONFIGURATION=Debug all -j8`. `make all` alone builds
   every default configuration - slow.
-- For one configuration, `make all` builds the Stroika libraries (with `QUICK_BUILD=1`, so libraries already there are
-  not rebuilt), the OUI file, `html` (`npm i`, `npm run typecheck` - vue-tsc: a type error fails the build - and
+- For one configuration, `make all` builds the Stroika libraries (with CMake, which rebuilds what a changed source or
+  header affects), the OUI file, `html` (`npm i`, `npm run typecheck` - vue-tsc: a type error fails the build - and
   `npm run build`, logged to `IntermediateFiles/<CONFIG>/WhyTheFuckIsMyNetworkSoSlow/html/`), `Backend`, and whatever
   installers the host can make.
 - Output: `Builds/<CONFIG>/WhyTheFuckIsMyNetworkSoSlow/` - the executable, `html/`, `data/OSI-MAC-PREFIXES.txt`, the
   installers.
-- **A header edit rebuilds nothing, in WTF as in Stroika.** After editing a WTF `.h`/`.inl`, delete WTF's objects
+- **A header edit rebuilds nothing in WTF** (make's own build, with no header dependencies - unlike Stroika's, CMake's).
+  After editing a WTF `.h`/`.inl`, delete WTF's objects
   (`rm -rf IntermediateFiles/<CONFIG>/WhyTheFuckIsMyNetworkSoSlow-Backend`) before trusting a build. (A top-level
   `make CONFIGURATION=X clean` also redoes the html build and the OUI download.) After moving the Stroika submodule, see
   "Upgrading Stroika".

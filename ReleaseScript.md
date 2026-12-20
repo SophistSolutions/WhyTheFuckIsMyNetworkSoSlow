@@ -8,7 +8,7 @@ unzipped, one file per platform, named for it - so a tester downloads one file a
    release's notes (below), so it is for people trying WTF, and says anything an upgrade loses or changes (the database,
    a setting): Getting-Started.md's Upgrade section promises that. Then Change-Details.
 
-2. **VERSION**: drop the `x` (`1.0d21x` -> `1.0d21`), in the notes' commit ("release 1.0d21"). The build puts it in the
+2. **APP_VERSION**: drop the `x` (`1.0d21x` -> `1.0d21`), in the notes' commit ("release 1.0d21"). The build puts it in the
    executable and the installers' names, and CI tags the Docker image with it - and `:latest` for a version without an
    `x` - so it must be right before the push to `v1-Release`.
 
@@ -56,7 +56,7 @@ unzipped, one file per platform, named for it - so a tester downloads one file a
    `sophistsolutionsinc/whythefuckismynetworksoslow:$VER` (and `:latest`). By hand, if need be:
    [Installers/Docker/ReadMe.md](Installers/Docker/ReadMe.md).
 
-10. **Start the next version** on `v1-Dev`: VERSION `1.0d22x` ("start 1.0d22x").
+10. **Start the next version** on `v1-Dev`: APP_VERSION `1.0d22x` ("start 1.0d22x").
 
 ## The release's notes
 

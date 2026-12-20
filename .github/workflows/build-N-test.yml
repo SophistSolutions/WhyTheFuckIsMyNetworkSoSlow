@@ -67,8 +67,8 @@ jobs:
     strategy:
       matrix: ${{fromJson(needs.LinuxMatrixPrep.outputs.matrix)}}
     env:
-      # vm has 2 virtual CPUs, but 8GB ram, so jobs=3 (empirical), and QUICK_BUILD avoids some internal testing
-      MAKEFLAGS: "--jobs=3 QUICK_BUILD=1"
+      # vm has 2 virtual CPUs, but 8GB ram, so jobs=3 (empirical)
+      MAKEFLAGS: "--jobs=3"
     container: ${{ matrix.container_image }}
     steps:
       - uses: actions/checkout@v4
@@ -88,12 +88,12 @@ jobs:
       - name: Create build root structure
         shell: "bash"
         run: |
-          make build-root
+          ThirdPartyComponents/Stroika/StroikaRoot/Build/Scripts/MakeBuildRoot
       - name: Configure ${{ matrix.config_name }}
         run: |
           cd ThirdPartyComponents/Stroika/StroikaRoot;
-          ./configure ${{ matrix.config_name }} --compiler-driver ${{ matrix.compiler }} ${{ matrix.extra_config_args }} --cppstd-version ${{ matrix.cpp_version }}
-          cat ConfigurationFiles/${{ matrix.config_name }}.xml
+          TOP_ROOT=$(realpath ../../..)/ ./configure ${{ matrix.config_name }} --compiler-driver ${{ matrix.compiler }} ${{ matrix.extra_config_args }} --cppstd-version ${{ matrix.cpp_version }}
+          cat ../../../IntermediateFiles/ConfigurationFiles/${{ matrix.config_name }}.xml
       - name: Make all
         run: |
           make all
@@ -144,8 +144,8 @@ jobs:
     strategy:
       matrix: ${{fromJson(needs.MacOSMatrixPrep.outputs.matrix)}}
     env:
-      # vm has 2 virtual CPUs, but 8GB ram, so jobs=3 (empirical), and QUICK_BUILD avoids some internal testing
-      MAKEFLAGS: "--jobs=3 QUICK_BUILD=1"
+      # vm has 2 virtual CPUs, but 8GB ram, so jobs=3 (empirical)
+      MAKEFLAGS: "--jobs=3"
       # EXPERIMENTAL FIX TO LIBIDB2 not found https://github.com/actions/runner-images/issues/9638
       LIBRARY_PATH: "/opt/homebrew/lib"
       STROIKA_TOP_ROOT: "ThirdPartyComponents/Stroika/StroikaRoot"
@@ -174,16 +174,17 @@ jobs:
           brew install libtool
           brew install automake
           brew install pkg-config
+          brew install conan
           make --directory=${STROIKA_TOP_ROOT} install-realpath
       - name: Create build root structure
         shell: "bash"
         run: |
-          make build-root
+          ${STROIKA_TOP_ROOT}/Build/Scripts/MakeBuildRoot
       - name: Configure
         run: |
           cd ${STROIKA_TOP_ROOT}
-          ./configure ${{ matrix.config_name }} ${{ matrix.extra_config_args }}
-          cat ConfigurationFiles/${{ matrix.config_name }}.xml
+          TOP_ROOT=$(realpath ../../..)/ ./configure ${{ matrix.config_name }} ${{ matrix.extra_config_args }}
+          cat ../../../IntermediateFiles/ConfigurationFiles/${{ matrix.config_name }}.xml
       - name: Build All
         run: |
           make all
@@ -229,8 +230,8 @@ jobs:
     strategy:
       matrix: ${{fromJson(needs.WindowsMatrixPrep.outputs.matrix)}}
     env:
-      # see docker run for --cpus and --memory, and adjust --jobs accordingly (as Stroika's), and QUICK_BUILD avoids some internal testing
-      MAKEFLAGS: "--jobs=4 QUICK_BUILD=1"
+      # see docker run for --cpus and --memory, and adjust --jobs accordingly (as Stroika's)
+      MAKEFLAGS: "--jobs=4"
       WTF_TOP_ROOT: "c:/WhyTheFuckIsMyNetworkSoSlow/"
       STROIKA_TOP_ROOT: "c:/WhyTheFuckIsMyNetworkSoSlow/ThirdPartyComponents/Stroika/StroikaRoot/"
       USE_DOCKER_ROOT: "D:/docker"
@@ -298,12 +299,12 @@ jobs:
       - name: Create build root structure
         shell: "bash"
         run: |
-          docker exec --workdir ${WTF_TOP_ROOT} buildContainer sh -c "make build-root"
+          docker exec --workdir ${WTF_TOP_ROOT} buildContainer sh -c "ThirdPartyComponents/Stroika/StroikaRoot/Build/Scripts/MakeBuildRoot"
       - name: Configure
         shell: "bash"
         run: |
-          docker exec --workdir ${STROIKA_TOP_ROOT} buildContainer sh -c "./configure ${{ matrix.config_name }} ${{ matrix.extra_config_args }}"
-          docker exec --workdir ${STROIKA_TOP_ROOT} buildContainer cat ConfigurationFiles/${{ matrix.config_name }}.xml
+          docker exec --workdir ${STROIKA_TOP_ROOT} buildContainer sh -c "TOP_ROOT=${WTF_TOP_ROOT} ./configure ${{ matrix.config_name }} ${{ matrix.extra_config_args }}"
+          docker exec --workdir ${WTF_TOP_ROOT} buildContainer cat IntermediateFiles/ConfigurationFiles/${{ matrix.config_name }}.xml
       - name: Build All
         shell: "bash"
         run: |

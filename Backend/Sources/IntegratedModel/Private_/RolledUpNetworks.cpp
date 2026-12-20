@@ -51,6 +51,8 @@ using WebServices::Model::NetworkInterface;
 using WebServices::Model::NetworkInterfaceCollection;
 
 using IntegratedModel::Private_::RolledUpNetworks;
+using IntegratedModel::Private_::DBAccess::GetInterfaceKind;
+using IntegratedModel::Private_::DBAccess::InterfaceKind;
 using IntegratedModel::Private_::DBAccess::NetworkAnchor;
 using IntegratedModel::Private_::DBAccess::NetworkIdentity;
 
@@ -95,8 +97,6 @@ namespace {
             [] (const KeyValuePair<GUID, NetworkAnchor>& i) { return KeyValuePair<GUID, NetworkIdentity>{i.fKey, i.fValue.fIdentity}; });
     }
 
-    using InterfaceType = IO::Network::Interface::Type;
-
     // A network seen through Ethernet or Wi-Fi, with a gateway whose hardware address is not known yet, is not rolled up
     // until it is (ARP takes a moment), or this long has passed - then the gateway's IP and the address range identify it
     // (Network::IdentifiedBy::eAddressRangeAndGateway)
@@ -109,15 +109,15 @@ namespace {
         eHostInternal, // a docker bridge, a VM's host-only network, loopback
         eOther,        // a tunnel, PPP, cellular
     };
-    LinkType_ GetLinkType_ (const Set<InterfaceType>& types)
+    LinkType_ GetLinkType_ (const Set<InterfaceKind>& kinds)
     {
-        if (types.Contains (InterfaceType::eWiredEthernet) or types.Contains (InterfaceType::eWIFI)) {
+        if (kinds.Contains (InterfaceKind::eEthernet) or kinds.Contains (InterfaceKind::eWiFi)) {
             return LinkType_::eEthernetOrWiFi;
         }
-        if (types.Contains (InterfaceType::eTunnel) or types.Contains (InterfaceType::eOther)) {
+        if (kinds.Contains (InterfaceKind::eTunnel) or kinds.Contains (InterfaceKind::eOther)) {
             return LinkType_::eOther;
         }
-        return types.empty () ? LinkType_::eUnknown : LinkType_::eHostInternal;
+        return kinds.empty () ? LinkType_::eUnknown : LinkType_::eHostInternal;
     }
 
     InternetAddress::AddressFamily GetAddressFamily_ (const InternetAddress& a)
@@ -462,7 +462,7 @@ NetworkIdentity RolledUpNetworks::GetIdentity_ (const Network& net2MergeIn) cons
         .fExternalAddresses        = net2MergeIn.fExternalAddresses.value_or (Set<InternetAddress>{}),
         .fInterfaces               = fUseNetworkInterfaceRollups.MapAggregatedID2ItsRollupID (net2MergeIn.fAttachedInterfaces),
         .fInterfaceTypes           = fUseNetworkInterfaceRollups.GetRawNetworkInterfaces (net2MergeIn.fAttachedInterfaces)
-                                         .Map<Set<InterfaceType>> ([] (const NetworkInterface& i) { return i.fType; }),
+                                         .Map<Set<InterfaceKind>> ([] (const NetworkInterface& i) { return GetInterfaceKind (i); }),
     };
 }
 

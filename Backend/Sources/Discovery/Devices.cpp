@@ -101,13 +101,7 @@ namespace {
         static BackendApp::Common::SynchronizedTimedCache<InternetAddress, optional<String>> sCache_{kCacheTTL_};
         //sCache_.fHoldWriteLockDuringCacheFill = true; // see random false positive - see if this affects -LGP 2022-11-21 - assertexternally...https://stroika.atlassian.net/browse/STK-956
         try {
-            return sCache_.LookupValue (inetAddr, [] (const InternetAddress& inetAddr) {
-                // DNS::ReverseLookup can block for seconds (on Windows, an address with no PTR record), and is no interruption
-                // point - so a thread making many lookups (a pass over the ARP neighbors) would not stop until all were done.
-                // Once https://github.com/SophistSolutions/Stroika/issues/1277 makes it one, this check can go.
-                Thread::CheckForInterruption ();
-                return DNS::kThe.ReverseLookup (inetAddr);
-            });
+            return sCache_.LookupValue (inetAddr, [] (const InternetAddress& inetAddr) { return DNS::sThe.ReverseLookup (inetAddr); });
         }
         catch (const Thread::AbortException&) {
             Execution::ReThrow ();
@@ -125,10 +119,7 @@ namespace {
         static constexpr auto                                                           kCacheTTL_{5min};
         static BackendApp::Common::SynchronizedTimedCache<String, Set<InternetAddress>> sCache_{kCacheTTL_};
         return sCache_.LookupValue (hostOrIPAddress, [] (const String& hostOrIPAddress) -> Set<InternetAddress> {
-            // as in ReverseDNSLookup_: DNS::GetHostAddresses is no interruption point either
-            // (https://github.com/SophistSolutions/Stroika/issues/1277)
-            Thread::CheckForInterruption ();
-            return Set<InternetAddress>{DNS::kThe.GetHostAddresses (hostOrIPAddress)};
+            return Set<InternetAddress>{DNS::sThe.GetHostAddresses (hostOrIPAddress)};
         });
     }
 }
@@ -602,10 +593,10 @@ namespace {
                                                                 Mapping<String, VariantValue> {
                                                                     fSSDPInfo->fDeviceType2FriendlyNameMap
                                                                 }},
-                                     pair<String, VariantValue>{"alive"sv, fSSDPInfo->fAlive},
+                                     pair<String, VariantValue>{"alive"sv, VariantValue::FromOptional (fSSDPInfo->fAlive)},
                                      pair<String, VariantValue>{"USNs"sv, kMyMapper_.FromObject (fSSDPInfo->fUSNs)},
-                                     pair<String, VariantValue>{"server"sv, fSSDPInfo->fServer},
-                                     pair<String, VariantValue>{"manufacturer"sv, fSSDPInfo->fManufacturer},
+                                     pair<String, VariantValue>{"server"sv, VariantValue::FromOptional (fSSDPInfo->fServer)},
+                                     pair<String, VariantValue>{"manufacturer"sv, VariantValue::FromOptional (fSSDPInfo->fManufacturer)},
                                      pair<String, VariantValue>{"manufacturer-URL"sv, kMyMapper_.FromObject (fSSDPInfo->fManufacturerURI)},
                                      pair<String, VariantValue>{"lastAdvertisement"sv, kMyMapper_.FromObject (fSSDPInfo->fLastAdvertisement)},
                                      pair<String, VariantValue>{"lastSSDPMessageReceivedAt"sv, fSSDPInfo->fLastSSDPMessageRecievedAt},

@@ -4,7 +4,7 @@
 #include "Stroika/Frameworks/StroikaPreComp.h"
 
 #include "Stroika/Foundation/Cache/TimedCache.h"
-#include "Stroika/Foundation/Characters/String2Int.h"
+#include "Stroika/Foundation/Characters/Number.h"
 #include "Stroika/Foundation/Common/GUID.h"
 #include "Stroika/Foundation/Common/KeyValuePair.h"
 #include "Stroika/Foundation/Containers/KeyedCollection.h"
@@ -53,6 +53,8 @@ using WebServices::Model::NetworkInterface;
 using WebServices::Model::NetworkInterfaceCollection;
 
 using IntegratedModel::Private_::RolledUpNetworkInterfaces;
+using IntegratedModel::Private_::DBAccess::GetInterfaceKind;
+using IntegratedModel::Private_::DBAccess::InterfaceKind;
 using IntegratedModel::Private_::DBAccess::NetworkInterfaceAnchor;
 using IntegratedModel::Private_::DBAccess::NetworkInterfaceIdentity;
 
@@ -73,7 +75,7 @@ namespace {
             hardwareAddress->All ([] (Character c) { return c == '0' or c == ':' or c == '-'; })) {
             return nullopt;
         }
-        if (HexString2Int (hardwareAddress->SubString (0, 2)) & 0x02) {
+        if (Characters::Number::ParseQuietly<unsigned int> (hardwareAddress->SubString (0, 2), {.fRadix = 16}).value_or (0) & 0x02) {
             return nullopt;
         }
         return hardwareAddress;
@@ -87,12 +89,12 @@ namespace {
      */
     NetworkInterfaceIdentity GetIdentity_ (const NetworkInterface& n)
     {
-        if ((n.fType == NetworkInterface::Type::eDeviceVirtualInternalNetwork or n.fType == NetworkInterface::Type::eLoopback) and
-            not n.fFriendlyName.empty ()) {
-            return NetworkInterfaceIdentity{.fPlatformInterfaceID = n.fInternalInterfaceID, .fType = n.fType, .fHostInternalName = n.fFriendlyName};
+        optional<InterfaceKind> kind = GetInterfaceKind (n);
+        if ((kind == InterfaceKind::eHostInternal or kind == InterfaceKind::eLoopback) and not n.fFriendlyName.empty ()) {
+            return NetworkInterfaceIdentity{.fPlatformInterfaceID = n.fInternalInterfaceID, .fType = kind, .fHostInternalName = n.fFriendlyName};
         }
         return NetworkInterfaceIdentity{.fPlatformInterfaceID     = n.fInternalInterfaceID,
-                                        .fType                    = n.fType,
+                                        .fType                    = kind,
                                         .fBurnedInHardwareAddress = GetBurnedInHardwareAddress_ (n.fHardwareAddress)};
     }
 

@@ -21,6 +21,7 @@ export interface INetworkInterface {
   friendlyName: string;
   description?: string;
   type: string;
+  hostInternal?: boolean;
   hardwareAddress?: string;
   transmitSpeedBaud?: number;
   receiveLinkSpeedBaud?: number;

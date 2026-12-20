@@ -36,9 +36,10 @@ using namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices;
 using namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model;
 
 namespace {
-    // lower-camel-case names happier in javascript?
+    // lower-camel-case names happier in javascript? Its openness written only where not fully closed (none are)
     const ObjectVariantMapper::TypeMappingDetails kDateRangeMapper_ =
-        ObjectVariantMapper::MakeCommonSerializer<Range<DateTime>> (ObjectVariantMapper::RangeSerializerOptions{"lowerBound"sv, "upperBound"sv});
+        ObjectVariantMapper::MakeCommonSerializer<Range<DateTime>> (ObjectVariantMapper::RangeSerializerOptions{
+            .fLowerBoundFieldName = "lowerBound"sv, .fUpperBoundFieldName = "upperBound"sv, .fDefaultOpenness = Traversal::RangeOpenness::eFullyClosed});
 
     const ObjectVariantMapper::TypeMappingDetails kOptionalDateRangeMapper_ =
         ObjectVariantMapper::MakeCommonSerializer<optional<Range<DateTime>>> (ObjectVariantMapper::OptionalSerializerOptions{kDateRangeMapper_});
@@ -171,6 +172,9 @@ String NetworkInterface::ToString () const
     if (fType) {
         sb << "Type: "sv << *fType << ", "sv;
     }
+    if (fHostInternal) {
+        sb << "Host-Internal: "sv << *fHostInternal << ", "sv;
+    }
     if (fHardwareAddress) {
         sb << "Hardware-Address: "sv << *fHardwareAddress << ", "sv;
     }
@@ -203,11 +207,49 @@ String NetworkInterface::ToString () const
     return sb;
 }
 
+namespace {
+    /*
+     *  ENUM_TYPE's names, as ObjectVariantMapper writes them - and read, besides, as Stroika v3.0d25 named it: the records
+     *  stored before WTF moved to Stroika v3.0d26 hold those names (its upgrade notes, "Enumerations and names"). Most
+     *  lost only their hyphens ("Not-Ready" is "NotReady"); otherOldNames gives those that changed otherwise.
+     */
+    template <typename ENUM_TYPE>
+    ObjectVariantMapper::TypeMappingDetails NamesReadingStroikaV3d25s_ (const Mapping<String, ENUM_TYPE>& otherOldNames = {})
+    {
+        ObjectVariantMapper::TypeMappingDetails current = ObjectVariantMapper::MakeCommonSerializer_NamedEnumerations<ENUM_TYPE> ();
+        ObjectVariantMapper::ToObjectMapperType<ENUM_TYPE> readCurrent = current.ToObjectMapper<ENUM_TYPE> ();
+        return ObjectVariantMapper::TypeMappingDetails{
+            current.FromObjectMapper<ENUM_TYPE> (),
+            ObjectVariantMapper::ToObjectMapperType<ENUM_TYPE>{
+                [readCurrent, otherOldNames] (const ObjectVariantMapper& mapper, const VariantValue& d, ENUM_TYPE* intoObj) -> void {
+                    String name = d.As<String> ();
+                    if (Stroika::Foundation::Common::kDefaultNames<ENUM_TYPE>.PeekValue (name.As<wstring> ())) {
+                        readCurrent (mapper, d, intoObj);
+                    }
+                    else if (optional<ENUM_TYPE> e = otherOldNames.Lookup (name)) {
+                        *intoObj = *e;
+                    }
+                    else {
+                        readCurrent (mapper, VariantValue{name.ReplaceAll (String{"-"sv}, String{})}, intoObj);
+                    }
+                }}};
+    }
+
+    // Stroika v3.0d25's name for a host-internal interface's type, before Interface::fHostInternal said it
+    constexpr auto kV3d25HostInternalTypeName_ = "Device-Virtual-Internal-Network"sv;
+}
+
 const ObjectVariantMapper NetworkInterface::kMapper = [] () {
     ObjectVariantMapper mapper;
 
-    mapper.AddCommonType<NetworkInterface::Type> ();
+    using InterfaceType = NetworkInterface::Type;
+    mapper.Add (NamesReadingStroikaV3d25s_<InterfaceType> ({
+        {"Wired-Ethernet"sv, InterfaceType::eEthernet},
+        {"WIFI"sv, InterfaceType::eWiFi},
+        {String{kV3d25HostInternalTypeName_}, InterfaceType::eEthernet}, // and fHostInternal (fAfterTo, below)
+    }));
     mapper.AddCommonType<optional<NetworkInterface::Type>> ();
+    mapper.AddCommonType<optional<bool>> ();
     mapper.AddCommonType<InternetAddress> ();
     mapper.AddCommonType<optional<InternetAddress>> ();
     mapper.AddCommonType<Sequence<InternetAddress>> ();
@@ -219,15 +261,16 @@ const ObjectVariantMapper NetworkInterface::kMapper = [] () {
     mapper.AddCommonType<Collection<CIDR>> ();
     mapper.AddCommonType<Collection<InternetAddress>> ();
 
-    mapper.AddCommonType<IO::Network::Interface::WirelessInfo::State> ();
+    mapper.Add (NamesReadingStroikaV3d25s_<IO::Network::Interface::WirelessInfo::State> ());
     mapper.AddCommonType<optional<IO::Network::Interface::WirelessInfo::State>> ();
-    mapper.AddCommonType<IO::Network::Interface::WirelessInfo::ConnectionMode> ();
+    mapper.Add (NamesReadingStroikaV3d25s_<IO::Network::Interface::WirelessInfo::ConnectionMode> (
+        {{"Discover-Secrure"sv, IO::Network::Interface::WirelessInfo::ConnectionMode::eDiscoverSecure}}));
     mapper.AddCommonType<optional<IO::Network::Interface::WirelessInfo::ConnectionMode>> ();
     mapper.AddCommonType<IO::Network::Interface::WirelessInfo::BSSType> ();
     mapper.AddCommonType<optional<IO::Network::Interface::WirelessInfo::BSSType>> ();
     mapper.AddCommonType<IO::Network::Interface::WirelessInfo::PhysicalConnectionType> ();
     mapper.AddCommonType<optional<IO::Network::Interface::WirelessInfo::PhysicalConnectionType>> ();
-    mapper.AddCommonType<IO::Network::Interface::WirelessInfo::AuthAlgorithm> ();
+    mapper.Add (NamesReadingStroikaV3d25s_<IO::Network::Interface::WirelessInfo::AuthAlgorithm> ());
     mapper.AddCommonType<optional<IO::Network::Interface::WirelessInfo::AuthAlgorithm>> ();
 
     mapper.AddClass<NetworkInterface::WirelessInfo> ({
@@ -264,6 +307,7 @@ const ObjectVariantMapper NetworkInterface::kMapper = [] () {
             {"friendlyName"sv, &NetworkInterface::fFriendlyName},
             {"description"sv, &NetworkInterface::fDescription},
             {"type"sv, &NetworkInterface::fType},
+            {"hostInternal"sv, &NetworkInterface::fHostInternal},
             {"hardwareAddress"sv, &NetworkInterface::fHardwareAddress},
             {"transmitSpeedBaud"sv, &NetworkInterface::fTransmitSpeedBaud},
             {"receiveLinkSpeedBaud"sv, &NetworkInterface::fReceiveLinkSpeedBaud},
@@ -289,6 +333,9 @@ const ObjectVariantMapper NetworkInterface::kMapper = [] () {
          },
          .fAfterTo = [] (const ObjectVariantMapper& mapper, const VariantValue& d, NetworkInterface* intoObj) -> void {
              Mapping<String, VariantValue> m = d.As<Mapping<String, VariantValue>> ();
+             if (not intoObj->fHostInternal and m.Lookup ("type"sv) == VariantValue{String{kV3d25HostInternalTypeName_}}) {
+                 intoObj->fHostInternal = true;
+             }
              if (optional<VariantValue> o = m.Lookup ("boundAddressRanges"sv); o and *o != VariantValue{}) {
                  intoObj->fBindings.fAddressRanges = mapper.ToObject<Collection<CIDR>> (*o);
              }
@@ -310,6 +357,7 @@ NetworkInterface NetworkInterface::Rollup (const optional<NetworkInterface>& pre
     }
     Memory::CopyToIf (&r.fDescription, instanceNetwork2Add.fDescription);
     Memory::CopyToIf (&r.fType, instanceNetwork2Add.fType);
+    Memory::CopyToIf (&r.fHostInternal, instanceNetwork2Add.fHostInternal);
     Memory::CopyToIf (&r.fHardwareAddress, instanceNetwork2Add.fHardwareAddress);
     if (r.fAggregatesReversibly) {
         r.fAggregatesReversibly->Add (instanceNetwork2Add.fID);

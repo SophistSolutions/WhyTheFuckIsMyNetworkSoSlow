@@ -4,10 +4,12 @@
 mkdir Sandbox && cd Sandbox
 git clone --recurse-submodules https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow.git
 cd WhyTheFuckIsMyNetworkSoSlow
+ThirdPartyComponents/Stroika/StroikaRoot/Build/Scripts/MakeBuildRoot
 make all -j10
 ```
 
-`make all -j10` builds all defined (default) configurations.
+`MakeBuildRoot` makes the build root, `IntermediateFiles/` - once per checkout. `make all -j10` builds all defined
+(default) configurations. Building the third-party components needs Conan 2 (`conan` on the PATH): this image has it.
 
 Alternatively, you can replace the last step:
 
@@ -21,7 +23,7 @@ with:
 make default-configurations
 ```
 
-- review the created configurations in `ConfigurationFiles` - perhaps making more, or different ones.
+- review the created configurations in `IntermediateFiles/ConfigurationFiles` - perhaps making more, or different ones.
 
 then
 

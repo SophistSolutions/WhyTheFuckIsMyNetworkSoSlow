@@ -56,6 +56,7 @@ using WebServices::Model::NetworkInterface;
 
 using IntegratedModel::Private_::DBAccess::DeviceAnchor;
 using IntegratedModel::Private_::DBAccess::DeviceSnapshot;
+using IntegratedModel::Private_::DBAccess::InterfaceKind;
 using IntegratedModel::Private_::DBAccess::MeasurementDay;
 using IntegratedModel::Private_::DBAccess::MeasurementSeries;
 using IntegratedModel::Private_::DBAccess::Mgr;
@@ -66,6 +67,36 @@ using IntegratedModel::Private_::DBAccess::NetworkInterfaceIdentity;
 using IntegratedModel::Private_::DBAccess::NetworkInterfaceSnapshot;
 using IntegratedModel::Private_::DBAccess::NetworkSnapshot;
 using IntegratedModel::Private_::DBAccess::Settings;
+
+/*
+ ********************************************************************************
+ ************** IntegratedModel::Private_::DBAccess::GetInterfaceKind ***********
+ ********************************************************************************
+ */
+optional<InterfaceKind> IntegratedModel::Private_::DBAccess::GetInterfaceKind (const NetworkInterface& n)
+{
+    using Type = NetworkInterface::Type;
+    if (n.fType == Type::eLoopback) {
+        return InterfaceKind::eLoopback;
+    }
+    if (n.fHostInternal == true) {
+        return InterfaceKind::eHostInternal;
+    }
+    if (not n.fType) {
+        return nullopt;
+    }
+    switch (*n.fType) {
+        case Type::eEthernet:
+            return InterfaceKind::eEthernet;
+        case Type::eWiFi:
+            return InterfaceKind::eWiFi;
+        case Type::ePPP:
+        case Type::eTunnel:
+            return InterfaceKind::eTunnel;
+        default:
+            return InterfaceKind::eOther;
+    }
+}
 
 /*
  ********************************************************************************
@@ -198,14 +229,17 @@ const LazyInitialized<ObjectVariantMapper> Mgr::kDBObjectMapper_{[] () {
     mapper += Network::kMapper;
     mapper += Device::kMapper;
 
-    mapper.AddCommonType<Range<DateTime>> (ObjectVariantMapper::RangeSerializerOptions{"lowerBound"sv, "upperBound"sv}); // lower-camel-case names happier in javascript?
+    // lower-camel-case names happier in javascript? Its openness written only where not fully closed (none are)
+    mapper.AddCommonType<Range<DateTime>> (ObjectVariantMapper::RangeSerializerOptions{
+        .fLowerBoundFieldName = "lowerBound"sv, .fUpperBoundFieldName = "upperBound"sv, .fDefaultOpenness = Traversal::RangeOpenness::eFullyClosed});
 
     // Document::kID ("id") names each record's document, so AddOrUpdate replaces it, and Remove finds it
     mapper.AddClass<DeviceAnchor> ({
         {Document::kID, &DeviceAnchor::fID},
         {"hardwareAddresses"sv, &DeviceAnchor::fHardwareAddresses},
     });
-    mapper.AddCommonType<Set<IO::Network::Interface::Type>> ();
+    mapper.AddCommonType<InterfaceKind> ();
+    mapper.AddCommonType<Set<InterfaceKind>> ();
     mapper.AddClass<NetworkIdentity> ({
         {"addressRanges"sv, &NetworkIdentity::fAddressRanges},
         {"gateways"sv, &NetworkIdentity::fGateways},
@@ -219,7 +253,7 @@ const LazyInitialized<ObjectVariantMapper> Mgr::kDBObjectMapper_{[] () {
         {"identity"sv, &NetworkAnchor::fIdentity},
         {"createdAt"sv, &NetworkAnchor::fCreatedAt},
     });
-    mapper.AddCommonType<optional<IO::Network::Interface::Type>> ();
+    mapper.AddCommonType<optional<InterfaceKind>> ();
     mapper.AddCommonType<optional<String>> ();
     mapper.AddClass<NetworkInterfaceIdentity> ({
         {"platformInterfaceID"sv, &NetworkInterfaceIdentity::fPlatformInterfaceID},

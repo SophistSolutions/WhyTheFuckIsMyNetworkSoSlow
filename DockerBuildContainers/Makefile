@@ -1,18 +1,20 @@
 export TOP_ROOT=$(abspath ../)/
-StroikaRoot=$(TOP_ROOT)ThirdPartyComponents/Stroika/StroikaRoot/
+StroikaSourceRoot=$(TOP_ROOT)ThirdPartyComponents/Stroika/StroikaRoot/
 
 .DEFAULT_GOAL := help
 
-VERSION=$(shell dos2unix < ../VERSION | xargs echo -n)
-VERSION_Final=$(shell $(StroikaRoot)Build/Scripts/ExtractVersionInformation ../VERSION FinalBuild)
-DETECTED_HOST_OS=$(shell $(StroikaRoot)Build/Scripts/DetectedHostOS)
+VERSION=$(shell dos2unix < ../APP_VERSION | xargs echo -n)
+VERSION_Final=$(shell $(StroikaSourceRoot)Build/Scripts/ExtractVersionInformation ../APP_VERSION FinalBuild)
+DETECTED_HOST_OS=$(shell $(StroikaSourceRoot)Build/Scripts/DetectedHostOS)
 
 # The tag of the Stroika build images WTF's are built on (each Dockerfile's BASE_IMAGE): the Stroika release WTF's
 # submodule is (3.0d25), or for a development version the release before it (3.0d26x -> 3.0d25; by decrementing the
 # number, so not across stages - 3.0a1x). A release's images stay put, while v3 moves with every rebuild of Stroika's.
 # When the submodule needs newer images than that release's (an upgrade note says they changed), set this to v3 until
 # that release ships.
-STROIKA_BUILD_IMAGE_TAG?=$(shell v=$$(tr -d '\r\n' < $(StroikaRoot)STROIKA_VERSION); if [ "$${v%x}" != "$$v" ]; then v=$${v%x}; n=$${v##*[!0-9]}; v=$${v%$$n}$$((n-1)); fi; echo $$v)
+# v3 until Stroika v3.0d26 ships: 3.0d26 builds its third-party components with Conan, which 3.0d25's images lack
+STROIKA_BUILD_IMAGE_TAG?=v3
+STROIKA_BUILD_IMAGE_TAG?=$(shell v=$$(tr -d '\r\n' < $(StroikaSourceRoot)STROIKA_VERSION); if [ "$${v%x}" != "$$v" ]; then v=$${v%x}; n=$${v##*[!0-9]}; v=$${v%$$n}$$((n-1)); fi; echo $$v)
 
 
 help:
@@ -101,9 +103,9 @@ endif
 
 # --init: Docker's init as PID 1 reaps what is orphaned into it (the entrypoint ends exec'ing sshd -D), as in Stroika's
 dev-container-%: sophistsolutionsinc/whythefuckismynetworksoslow-ubuntu-%
-	cd ${StroikaRoot}Build/Docker && docker build -f Stroika-Dev/Dockerfile --build-arg BASED_ON_IMAGE=sophistsolutionsinc/whythefuckismynetworksoslow-ubuntu-$* -t sophistsolutionsinc/whythefuckismynetworksoslow-dev-$* .
+	cd ${StroikaSourceRoot}Build/Docker && docker build -f Stroika-Dev/Dockerfile --build-arg BASED_ON_IMAGE=sophistsolutionsinc/whythefuckismynetworksoslow-ubuntu-$* -t sophistsolutionsinc/whythefuckismynetworksoslow-dev-$* .
 	mkdir -p ${WTF_DEV_HOST_KEYS_DIR}/WTF-Dev-$* && chmod 700 ${WTF_DEV_HOST_KEYS_DIR}/WTF-Dev-$*
-	cd ${StroikaRoot} && SANDBOX_FROM=/Sandbox CONTAINER_NAME=WTF-Dev-$* CONTAINER_IMAGE=sophistsolutionsinc/whythefuckismynetworksoslow-dev-$* INCLUDE_EXTRA_PERSONAL_MOUNT_FILES=1 EXTRA_DOCKER_ARGS="--init --publish ${WTF_DEV_PORT_$*}:22 --restart=unless-stopped -v ${WTF_DEV_HOST_KEYS_DIR}/WTF-Dev-$*:/etc/ssh/persistent-host-keys" ECHO_DOCKER_COMMANDS=1 ACTUAL_RUN_CMD="/usr/local/bin/stroika-dev-entrypoint.sh" Build/Scripts/RunInDockerEnvironment
+	cd ${StroikaSourceRoot} && SANDBOX_FROM=/Sandbox CONTAINER_NAME=WTF-Dev-$* CONTAINER_IMAGE=sophistsolutionsinc/whythefuckismynetworksoslow-dev-$* INCLUDE_EXTRA_PERSONAL_MOUNT_FILES=1 EXTRA_DOCKER_ARGS="--init --publish ${WTF_DEV_PORT_$*}:22 --restart=unless-stopped -v ${WTF_DEV_HOST_KEYS_DIR}/WTF-Dev-$*:/etc/ssh/persistent-host-keys" ECHO_DOCKER_COMMANDS=1 ACTUAL_RUN_CMD="/usr/local/bin/stroika-dev-entrypoint.sh" Build/Scripts/RunInDockerEnvironment
 
 start-dev-containers:
 ifeq (${DETECTED_HOST_OS},Linux)

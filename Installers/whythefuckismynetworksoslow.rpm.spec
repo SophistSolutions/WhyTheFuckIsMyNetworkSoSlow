@@ -10,6 +10,7 @@ Summary: Why the Fuck is My Network So Slow
 Name: whythefuckismynetworksoslow
 License: Open-Source
 Group: System Environment/Daemons
+Requires: ca-certificates
 SOURCE0 : %{name}-%{version}.tar.gz
 URL: http://www.sophists.com/
 

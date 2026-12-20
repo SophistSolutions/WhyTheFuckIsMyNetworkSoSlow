@@ -177,6 +177,7 @@ namespace {
         nwi.fDescription         = n.fDescription;
         //nwi.fNetworkGUID         = n.fNetworkGUID;    INTENTIONALLY OMITTED because doesn't correspond to our network ID, misleading, and unhelpful
         nwi.fType                 = n.fType;
+        nwi.fHostInternal         = n.fHostInternal;
         nwi.fHardwareAddress      = n.fHardwareAddress;
         nwi.fTransmitSpeedBaud    = n.fTransmitSpeedBaud;
         nwi.fReceiveLinkSpeedBaud = n.fReceiveLinkSpeedBaud;

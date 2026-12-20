@@ -232,7 +232,7 @@ Two kinds of data, handled differently:
 | Snapshots carry no identity | Discovery gives each object a per-run ID before storing: devices sharing a MAC are one, or an IP when one of them has no MAC (`FindMatchingDevice_`); networks with the same gateway IPs and address ranges are one (`genProperNetworkIDAndSeen`) |
 | Stored by key, never overwritten | Snapshots as planned ("Step 2 in detail": `DeviceSnapshots`, `NetworkSnapshots`, `NetworkInterfaceSnapshots`, with the observer from `Instance`), written every 30 s - the only thing stored of what Discovery sees. The per-run records earlier builds stored (`Devices`, `Networks`, `NetworkInterfaces`) stay in their database, unread. A rollup's snapshots are its history: `GET /api/v1/{devices,networks,network-interfaces}/{id}/history`, a table on the UI's detail pages |
 | Rollup recomputed from snapshots | Yes - `RolledUpDevices`, `RolledUpNetworks`, `RolledUpNetworkInterfaces` are rebuilt at each start from the stored snapshots, and take in Discovery's objects as their current snapshots (`GetCurrentDeviceSnapshots`, ...) at each fill |
-| Identity is the attributes | Networks: yes, by the Matching rules (`Match_` in RolledUpNetworks.cpp), with Stroika 3.0d25's interface types; a network whose gateway MAC is not known yet waits up to 3 minutes for it. The API's `identifiedBy` names a network's strong attribute, and the UI marks one identified without its gateway MAC. Interfaces: yes, by the Matching rules (`Match_` in RolledUpNetworkInterfaces.cpp) |
+| Identity is the attributes | Networks: yes, by the Matching rules (`Match_` in RolledUpNetworks.cpp), by the kind of interface each was seen through (`InterfaceKind`, in DBAccess.h: Stroika's interface type, but host-internal whatever carries it - named, and classed, as Stroika 3.0d25 did, as the identities stored then are); a network whose gateway MAC is not known yet waits up to 3 minutes for it. The API's `identifiedBy` names a network's strong attribute, and the UI marks one identified without its gateway MAC. Interfaces: yes, by the Matching rules (`Match_` in RolledUpNetworkInterfaces.cpp) |
 | IDs are anchors | Automatic anchors, in their own tables, apart from user settings: a device anchor holds the first device's MAC set, a network or interface anchor the identity it was first seen with. Each starts an empty rollup, listed once something rolls into it. No aliases: two anchors' groups never become one |
 | User overrides | User settings - names, notes, tags, merges. A network merge names the merged networks' IDs (`aggregateNetworks`; each then names the network it was merged into), gateway MACs, or the IDs of the interfaces it is seen through (`aggregateNetworkInterfaces`). No splits |
 | Aging | None: every snapshot, and every anchor, is kept |
@@ -250,7 +250,9 @@ commits that each work alone.
    (a docker bridge, say) carries over. Built on Stroika 3.0d25, whose interface types the network rule (Matching) uses
    as they are: on Linux and macOS it reports every interface as Ethernet or Wi-Fi, so a VPN or docker bridge there
    takes the fallback - roughly right, which is enough (Goal). 3.0d26 renames the types and adds PPP, cellular and a
-   host-internal flag: mapped into the rule at that upgrade.
+   host-internal flag, mapped into the rule at the upgrade to it (`InterfaceKind`): PPP is a tunnel and cellular other, as
+   3.0d25 reported them, and an interface 3.0d25 typed wrongly - docker0 and Wi-Fi on Linux, as Ethernet - starts a new
+   rollup once.
 2. **Snapshots with no identity.** Discovery stops merging devices on a shared IP alone, and stores rows keyed by
    attributes and observer: one row per key, per observer, per run. (One row per key for all time would lose the gaps
    between runs: a device away for two weeks would look seen throughout.) An adapter turns the rows into the per-key

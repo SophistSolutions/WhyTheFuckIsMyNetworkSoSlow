@@ -368,7 +368,7 @@ namespace {
 // put most important interfaces at top of list
 #if 0
             // could figure from interfaceids, but probably not worth it
-            if ((i->fType == Interface::Type::eWiredEthernet or i->fType == Interface::Type::eWIFI)) {
+            if ((i->fType == Interface::Type::eEthernet or i->fType == Interface::Type::eWiFi)) {
                 score += 3;
             }
 #endif

@@ -834,7 +834,7 @@ double WSImpl::Operation_Ping (const String& address) const
     size_t packetSize = Ping::Options::kDefaultPayloadSize + sizeof (ICMP::V4::PacketHeader); // historically, the app ping has measured this including ICMP packet header, but not ip packet header size
     unsigned int          maxHops     = Ping::Options::kDefaultMaxHops;
     unsigned int          sampleCount = 3;
-    static const Duration kInterSampleTime_{"PT.1S"};
+    static const Duration kInterSampleTime_{"PT0.1S"};
 
     Ping::Options options{};
     options.fPacketPayloadSize = Ping::Options::kAllowedICMPPayloadSizeRange.Pin (packetSize - sizeof (ICMP::V4::PacketHeader));
@@ -842,7 +842,7 @@ double WSImpl::Operation_Ping (const String& address) const
     //   options.fSampleInfo                   = Ping::Options::SampleInfo{kInterSampleTime_, sampleCount};
 
     // write GetHostAddress () function in DNS that throws if not at least one
-    auto addrs = DNS::kThe.GetHostAddresses (address, InternetAddress::AddressFamily::V4);
+    auto addrs = DNS::sThe.GetHostAddresses (address, InternetAddress::AddressFamily::V4);
     if (addrs.size () < 1) {
         Throw (Exception{L"no addr"sv});
     }
@@ -871,7 +871,7 @@ Operations::TraceRouteResults WSImpl::Operation_TraceRoute (const String& addres
     size_t packetSize = Ping::Options::kDefaultPayloadSize + sizeof (ICMP::V4::PacketHeader); // historically, the app ping has measured this including ICMP packet header, but not ip packet header size
     unsigned int          maxHops     = Ping::Options::kDefaultMaxHops;
     unsigned int          sampleCount = 3;
-    static const Duration kInterSampleTime_{"PT.1S"};
+    static const Duration kInterSampleTime_{"PT0.1S"};
 
     Traceroute::Options options{};
     options.fPacketPayloadSize = Ping::Options::kAllowedICMPPayloadSizeRange.Pin (packetSize - sizeof (ICMP::V4::PacketHeader));
@@ -884,13 +884,13 @@ Operations::TraceRouteResults WSImpl::Operation_TraceRoute (const String& addres
 
     Model::Operations::TraceRouteResults results;
 
-    Sequence<Traceroute::Hop> hops = Traceroute::Run (DNS::kThe.GetHostAddress (address), options);
+    Sequence<Traceroute::Hop> hops = Traceroute::Run (DNS::sThe.GetHostAddress (address), options);
     // unsigned int              hopIdx{1};
     for (Traceroute::Hop h : hops) {
         String hopName = [=] () {
             String addrStr = h.fAddress.As<String> ();
             if (revDNS) {
-                if (auto rdnsName = DNS::kThe.QuietReverseLookup (h.fAddress)) {
+                if (auto rdnsName = DNS::sThe.ReverseLookupQuietly (h.fAddress)) {
                     return *rdnsName;
                 }
             }
@@ -918,7 +918,7 @@ Time::Duration WSImpl::Operation_DNS_CalculateNegativeLookupTime (optional<unsig
     for (unsigned int i = 0; i < useSamples; ++i) {
         String                 randomAddress = Characters::Format ("www.xxxabc{}.com"_f, allUInt16Distribution (sRng_));
         Time::TimePointSeconds startAt       = Time::GetTickCount ();
-        IgnoreExceptionsForCall (IO::Network::DNS::kThe.GetHostAddress (randomAddress));
+        IgnoreExceptionsForCall (IO::Network::DNS::sThe.GetHostAddress (randomAddress));
         measurements += Time::GetTickCount () - startAt;
     }
     Assert (measurements.Median ().has_value ());
@@ -931,7 +931,7 @@ Operations::DNSLookupResults WSImpl::Operation_DNS_Lookup (const String& name) c
     Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
     Operations::DNSLookupResults                    result;
     Time::TimePointSeconds                          startAt = Time::GetTickCount ();
-    IgnoreExceptionsForCall (result.fResult = Characters::ToString (IO::Network::DNS::kThe.GetHostAddress (name)));
+    IgnoreExceptionsForCall (result.fResult = Characters::ToString (IO::Network::DNS::sThe.GetHostAddress (name)));
     result.fLookupTime = Time::Duration{Time::GetTickCount () - startAt};
     return result;
 }
@@ -980,6 +980,6 @@ DataExchange::VariantValue WSImpl::Operation_Scan_Scan (const String& addr) cons
     Debug::TraceContextBumper                       ctx{"WSImpl::Operation_Scan_Scan"};
     Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
     InternetAddress                                 useAddr =
-        ClientErrorException::TreatExceptionsAsClientError ([&] () { return IO::Network::DNS::kThe.GetHostAddress (addr); });
+        ClientErrorException::TreatExceptionsAsClientError ([&] () { return IO::Network::DNS::sThe.GetHostAddress (addr); });
     return Discovery::DevicesMgr::sThe.ScanAndReturnReport (useAddr);
 }

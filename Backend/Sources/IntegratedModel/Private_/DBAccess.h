@@ -66,17 +66,57 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
     };
 
     /**
+     *  What a network interface is, to an identity (NetworkIdentity, NetworkInterfaceIdentity): its link type, but one whose
+     *  network lies wholly inside its host (IO::Network::Interface::fHostInternal) is eHostInternal, whatever carries it.
+     *
+     *  Named as Stroika v3.0d25 named its interface types, and with its classes (PPP a tunnel, cellular other): the
+     *  identities stored then hold those names, and a stored identity that no longer matches makes a new rollup, with a new
+     *  ID, orphaning the user settings stored under the old one.
+     */
+    enum class InterfaceKind {
+        eLoopback,
+        eEthernet,
+        eWiFi,
+        eTunnel,
+        eHostInternal,
+        eOther,
+    };
+    constexpr EnumBounds<InterfaceKind> EnumBoundsOf (InterfaceKind)
+    {
+        return {InterfaceKind::eLoopback, InterfaceKind::eOther};
+    }
+    StroikaNaming          EnumNamingRule (InterfaceKind);
+    constexpr EnumNameText EnumeratorName (InterfaceKind e, EnumNameText byRule)
+    {
+        switch (e) {
+            case InterfaceKind::eEthernet:
+                return "Wired-Ethernet";
+            case InterfaceKind::eWiFi:
+                return "WIFI";
+            case InterfaceKind::eHostInternal:
+                return "Device-Virtual-Internal-Network";
+            default:
+                return byRule;
+        }
+    }
+
+    /**
+     *  n's InterfaceKind: nullopt if neither its type nor whether it is host-internal is known
+     */
+    optional<InterfaceKind> GetInterfaceKind (const NetworkInterface& n);
+
+    /**
      *  What identifies a network (Documentation/Design.md, "Matching"): the attributes it was seen with, and the interfaces
      *  it was seen through. An empty set is unknown. A network rollup's identity gathers those of the networks rolled into
      *  it, so a value missing from one is filled in from another.
      */
     struct NetworkIdentity {
-        Set<CIDR>                         fAddressRanges;
-        Set<InternetAddress>              fGateways;
-        Set<String>                       fGatewayHardwareAddresses;
-        Set<InternetAddress>              fExternalAddresses;
-        Set<GUID>                         fInterfaces;     ///< the rolled up network interfaces it was seen through
-        Set<IO::Network::Interface::Type> fInterfaceTypes; ///< their types - the link type, which picks the rule
+        Set<CIDR>            fAddressRanges;
+        Set<InternetAddress> fGateways;
+        Set<String>          fGatewayHardwareAddresses;
+        Set<InternetAddress> fExternalAddresses;
+        Set<GUID>            fInterfaces;     ///< the rolled up network interfaces it was seen through
+        Set<InterfaceKind>   fInterfaceTypes; ///< their kinds - the link type, which picks the rule
 
         bool operator== (const NetworkIdentity&) const = default;
 
@@ -103,10 +143,10 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
      *  interface rollup's identity gathers those of the interfaces rolled into it.
      */
     struct NetworkInterfaceIdentity {
-        IO::Network::Interface::SystemIDType   fPlatformInterfaceID;
-        optional<IO::Network::Interface::Type> fType;
-        optional<String>                       fBurnedInHardwareAddress;
-        optional<String>                       fHostInternalName;
+        IO::Network::Interface::SystemIDType fPlatformInterfaceID;
+        optional<InterfaceKind>              fType;
+        optional<String>                     fBurnedInHardwareAddress;
+        optional<String>                     fHostInternalName;
 
         bool operator== (const NetworkInterfaceIdentity&) const = default;
 

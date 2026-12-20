@@ -1,10 +1,10 @@
 export TOP_ROOT=$(abspath ../../)/
-StroikaRoot=$(TOP_ROOT)ThirdPartyComponents/Stroika/StroikaRoot/
+StroikaSourceRoot=$(TOP_ROOT)ThirdPartyComponents/Stroika/StroikaRoot/
 
 .DEFAULT_GOAL := help
 
-VERSION=$(shell tr -d '\r\n' < $(TOP_ROOT)VERSION)
-VERSION_Final=$(shell $(StroikaRoot)Build/Scripts/ExtractVersionInformation $(TOP_ROOT)VERSION FinalBuild)
+VERSION=$(shell tr -d '\r\n' < $(TOP_ROOT)APP_VERSION)
+VERSION_Final=$(shell $(StroikaSourceRoot)Build/Scripts/ExtractVersionInformation $(TOP_ROOT)APP_VERSION FinalBuild)
 
 IMAGE?=sophistsolutionsinc/whythefuckismynetworksoslow
 # The image is made from a Release .deb built on the base image's Ubuntu (26.04 - WTF-Dev-2604, or CI's ubuntu-26.04 job)
