@@ -56,8 +56,8 @@ version only when one is needed, a compiler bug say (LGP, 2026-10-23). On Window
 - `.github/workflows/build-N-test.yml` - CI on every push: builds on Ubuntu 22.04, 24.04 and 26.04, macOS and
   Windows, and keeps the .deb and .msi installers; it runs nothing, but checks and publishes the Docker image. As in
   Stroika, `v1-Dev` runs only the matrix entries marked `"always"`.
-- `Workspaces/` - the VS Code workspace. Visual Studio debugs WTF by opening its built executable (File > Open >
-  Project/Solution); make builds.
+- `Workspaces/` - the VS Code workspace. Visual Studio opens the folder (File > Open > Folder), with a CMake preset per
+  configuration once `make apply-configurations` has written them; make builds.
 - `Documentation/Design.md` - where the data model is headed (snapshots, identity, aging, measurements, peers), and the
   migration to it: read it before changing what Discovery stores or how the rollup identifies things.
 - `Documentation/Getting-Started.md` - for people trying WTF: installing it (.msi, .deb, Docker), settings, logs,
@@ -88,15 +88,14 @@ Stroika's build section applies. The WTF-specific parts:
   every default configuration - slow.
 - For one configuration, `make all` builds the Stroika libraries (with CMake, which rebuilds what a changed source or
   header affects), the OUI file, `html` (`npm i`, `npm run typecheck` - vue-tsc: a type error fails the build - and
-  `npm run build`, logged to `IntermediateFiles/<CONFIG>/WhyTheFuckIsMyNetworkSoSlow/html/`), `Backend`, and whatever
-  installers the host can make.
+  `npm run build`, logged to `IntermediateFiles/<CONFIG>/WhyTheFuckIsMyNetworkSoSlow/html/`), `Backend` (with CMake:
+  `CMakeLists.txt`, by the configuration's preset in `CMakeUserPresets.json`, which applying it writes; built in
+  `IntermediateFiles/<CONFIG>/CMake/App/`), and whatever installers the host can make.
 - Output: `Builds/<CONFIG>/WhyTheFuckIsMyNetworkSoSlow/` - the executable, `html/`, `data/OSI-MAC-PREFIXES.txt`, the
   installers.
-- **A header edit rebuilds nothing in WTF** (make's own build, with no header dependencies - unlike Stroika's, CMake's).
-  After editing a WTF `.h`/`.inl`, delete WTF's objects
-  (`rm -rf IntermediateFiles/<CONFIG>/WhyTheFuckIsMyNetworkSoSlow-Backend`) before trusting a build. (A top-level
-  `make CONFIGURATION=X clean` also redoes the html build and the OUI download.) After moving the Stroika submodule, see
-  "Upgrading Stroika".
+- CMake tracks header dependencies: a header edit rebuilds what includes it, in WTF as in Stroika. A top-level
+  `make CONFIGURATION=X clean` starts the service's build afresh, and redoes the html build and the OUI download. After
+  moving the Stroika submodule, see "Upgrading Stroika".
 - Formatting: `make format-code` (Backend, with Stroika's clang-format rules); in `html/`, `npm run lint` and
   `npm run format`.
 - `html/.env` is local (untracked), and the build copies it in: a `VUE_APP_ROOT_API` there is baked into the built UI,
