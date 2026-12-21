@@ -59,7 +59,7 @@ const kProbes_: IMeasurementKind_[] = [
   {
     name: 'ISP',
     explanation:
-      "The ISP's first router - the first public address past yours, so past an ISP's own router in the house too: the ISP's line. Noisy: routers answer such probes last. Not on Windows yet: its firewall drops the routers' answers.",
+      "The ISP's first router - the first public address past yours, so past an ISP's own router in the house too: the ISP's line. Noisy: routers answer such probes last.",
     field: 'isp',
   },
   {

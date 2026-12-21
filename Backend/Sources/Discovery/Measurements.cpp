@@ -331,8 +331,7 @@ namespace {
      *  The ISP's first router: the first hop past the gateway, toward a public host, with a public address - so not a
      *  second router in the house, as an ISP's own often is (192.168.1.1 behind the user's router, say) - found as
      *  traceroute finds hops. A hop that does not answer is passed over. Its address and TTL, or nullopt if no hop
-     *  within kMaxISPHopTTL_ answers so - as on Windows, where no TTL-expired reply reaches a raw socket (Stroika v3.0d25):
-     *  https://github.com/SophistSolutions/Stroika/issues/1335
+     *  within kMaxISPHopTTL_ answers so.
      */
     optional<pair<InternetAddress, unsigned int>> FindISPRouter_ ()
     {
