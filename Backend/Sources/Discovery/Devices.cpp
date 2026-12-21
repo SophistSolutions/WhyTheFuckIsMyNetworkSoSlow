@@ -1005,9 +1005,6 @@ namespace {
             }
             try {
                 using namespace IO::Network::Transfer;
-                // as of Stroika 3.0d25, Windows' WinHTTP backend applies the timeout only between reads of the body - not to the
-                // connect, or the wait for a response (https://github.com/SophistSolutions/Stroika/issues/1246): there, a LOCATION
-                // that never accepts the connection takes Windows' own TCP give-up, about 21 seconds
                 static constexpr Time::DurationSeconds kFetchDescriptionTimeout_{5s};
                 Connection::Ptr                        c = Connection::New ();
                 c.SetTimeout (kFetchDescriptionTimeout_);
