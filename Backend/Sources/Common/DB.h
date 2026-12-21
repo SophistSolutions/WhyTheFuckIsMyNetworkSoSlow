@@ -6,6 +6,7 @@
 
 #include "Stroika/Frameworks/StroikaPreComp.h"
 
+#include "Stroika/Foundation/Common/Property.h"
 #include "Stroika/Foundation/Common/Version.h"
 #include "Stroika/Foundation/Database/Document/Collection.h"
 #include "Stroika/Foundation/Database/Document/Connection.h"
@@ -44,7 +45,14 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common {
         nonvirtual Database::Document::Connection::Ptr CreateCachedInternallySynchronizedConnection_ () const;
 
     public:
-        static filesystem::path GetFileName ();
+        /**
+         *  \brief the database's file, or directory, as AppSettings' Database names it - a relative name taken from WTF's
+         *         data directory
+         */
+        Stroika_StaticReadOnlyProperty (filesystem::path, fileName, GetFileName_);
+
+    private:
+        static filesystem::path GetFileName_ ();
 
     public:
         nonvirtual uintmax_t GetFileSize () const;

@@ -810,7 +810,7 @@ InstanceSettings WSImpl::GetInstanceSettings () const
     result.fDatabase.fKind = holds_alternative<AppConfigurationType::SingleFileJSONStorage> (cfg.fDatabase)  ? Kind::eJSONFile
                              : holds_alternative<AppConfigurationType::DirectoryJSONStorage> (cfg.fDatabase) ? Kind::eJSONDirectory
                                                                                                              : Kind::eSQLite;
-    result.fDatabase.fPath = Common::DB::GetFileName ();
+    result.fDatabase.fPath = Common::DB::fileName ();
     if (cfg.fBackupData) {
         // as DBAccess's BackupDB2_ makes it
         filesystem::path f = cfg.fBackupData->fFile.empty () ? filesystem::path{"backup.json"} : cfg.fBackupData->fFile;

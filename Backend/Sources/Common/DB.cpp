@@ -65,7 +65,7 @@ namespace {
  ********* WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common::DB ******************
  ********************************************************************************
  */
-filesystem::path WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common::DB::GetFileName ()
+filesystem::path WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common::DB::GetFileName_ ()
 {
     DatabaseConfigurationType dbConfig{BackendApp::Common::gAppConfiguration->fDatabase};
     if (SingleFileJSONStorage* osjs = get_if<SingleFileJSONStorage> (&dbConfig)) {
@@ -185,7 +185,7 @@ Database::Document::Connection::Ptr WhyTheFuckIsMyNetworkSoSlow::BackendApp::Com
         return nullopt;
     }();
 
-    auto f = GetFileName ();
+    auto f = fileName ();
     if (get_if<SingleFileJSONStorage> (&dbConfig)) {
         LocalDocumentDB::Options options;
         options = LocalDocumentDB::Options{.fInternallySynchronizedLetter = Execution::eInternallySynchronized,

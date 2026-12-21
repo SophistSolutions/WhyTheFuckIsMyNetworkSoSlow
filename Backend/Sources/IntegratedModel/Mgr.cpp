@@ -87,7 +87,7 @@ namespace {
         virtual void _OneTimeStartupLoadDB () override
         {
             Debug::TraceContextBumper ctx{"MyDBAccessRep_::_OneTimeStartupLoadDB"};
-            Logger::sThe.Log (Logger::eInfo, "Opening database: '{}'"_f, BackendApp::Common::DB::GetFileName ());
+            Logger::sThe.Log (Logger::eInfo, "Opening database: '{}'"_f, BackendApp::Common::DB::fileName ());
             inherited::_OneTimeStartupLoadDB ();
             Logger::sThe.Log (Logger::eInfo, "Loaded {} network interface, {} network and {} device snapshots from database; this instance {}, this run {}"_f,
                               GetNetworkInterfaceSnapshots ().size (), GetNetworkSnapshots ().size (), GetDeviceSnapshots ().size (),
