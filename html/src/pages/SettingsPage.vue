@@ -85,7 +85,7 @@ const kReadFromOS_: IMeasurementKind_[] = [
   {
     name: 'Traffic',
     explanation:
-      "This host's bytes in and out of each interface; on Linux, errors and drops too, and TCP retransmits. Windows and Linux, for now.",
+      "This host's bytes in and out of each interface, its errors and drops, and TCP retransmits. Windows and Linux, for now.",
     field: 'traffic',
   },
 ];

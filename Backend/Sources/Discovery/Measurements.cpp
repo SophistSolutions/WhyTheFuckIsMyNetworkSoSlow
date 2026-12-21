@@ -596,22 +596,19 @@ namespace {
                 }
                 if (options.fTraffic) {
                     const NetworkInstrument::IOStatistics& s = ii.fIOStatistics;
-                    // a rate from the OS's counters where it gives them (Linux), else the rate it gives (Windows)
+                    // a rate from the OS's counters, else the rate the instrument gives
                     AddRate_ (label (MeasurementSeries::Kind::eBytesReceived), s.fTotalBytesReceived, s.fBytesPerSecondReceived, at);
                     AddRate_ (label (MeasurementSeries::Kind::eBytesSent), s.fTotalBytesSent, s.fBytesPerSecondSent, at);
                     AddRate_ (label (MeasurementSeries::Kind::eErrors), s.fTotalErrors, nullopt, at);
                     AddRate_ (label (MeasurementSeries::Kind::ePacketsDropped), s.fTotalPacketsDropped, nullopt, at);
                 }
             }
-#if not qStroika_Platform_Windows
-            // not on Windows: Stroika v3.0d25's instrument adds the host's count there once per interface it matches -
-            // https://github.com/SophistSolutions/Stroika/issues/1336
+            // the host's: only the summary has TCP counts
             if (options.fTraffic and info.fSummaryIOStatistics) {
                 const NetworkInstrument::IOStatistics& s = *info.fSummaryIOStatistics;
                 AddRate_ (MeasurementSeries{.fKind = MeasurementSeries::Kind::eTCPRetransmits}, s.fTotalTCPRetransmittedSegments,
                           s.fTCPRetransmittedSegmentsPerSecond, at);
             }
-#endif
         }
 
         // the interval being read, summarized
