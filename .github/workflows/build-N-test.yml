@@ -192,7 +192,7 @@ jobs:
         if: always()
         run: |
           mkdir /tmp/LOGS-ARCHIVE
-          cp IntermediateFiles/${{ matrix.config_name }}/WhyTheFuckIsMyNetworkSoSlow/html/Build.txt /tmp/LOGS-ARCHIVE/npm-Build.txt || :
+          cp IntermediateFiles/${{ matrix.config_name }}/CMake/App/html/npm/Build.txt /tmp/LOGS-ARCHIVE/npm-Build.txt || :
           cp $TMPDIR/Trace*.txt /tmp/LOGS-ARCHIVE || :
       - name: DEBUG Workaround GitHub-Actions-MacOS Issue with env.TMPDIR
         if: always()
@@ -350,4 +350,4 @@ jobs:
           name: Log Results (${{ matrix.displayTargetName }})
           if-no-files-found: warn
           path: |
-            IntermediateFiles/${{ matrix.config_name }}/WhyTheFuckIsMyNetworkSoSlow/html/Build.txt
+            IntermediateFiles/${{ matrix.config_name }}/CMake/App/html/npm/Build.txt

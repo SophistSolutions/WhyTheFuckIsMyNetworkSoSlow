@@ -87,14 +87,15 @@ Stroika's build section applies. The WTF-specific parts:
   raspberrypi-* where the cross compiler is installed. Then `make CONFIGURATION=Debug all -j8`. `make all` alone builds
   every default configuration - slow.
 - For one configuration, `make all` builds the Stroika libraries (with CMake, which rebuilds what a changed source or
-  header affects), the OUI file, `html` (`npm i`, `npm run typecheck` - vue-tsc: a type error fails the build - and
-  `npm run build`, logged to `IntermediateFiles/<CONFIG>/WhyTheFuckIsMyNetworkSoSlow/html/`), `Backend` (with CMake:
-  `CMakeLists.txt`, by the configuration's preset in `CMakeUserPresets.json`, which applying it writes; built in
-  `IntermediateFiles/<CONFIG>/CMake/App/`), and whatever installers the host can make.
+  header affects), the OUI file, then with CMake (`CMakeLists.txt`, by the configuration's preset in
+  `CMakeUserPresets.json`, which applying it writes; built in `IntermediateFiles/<CONFIG>/CMake/App/`) `Backend` and
+  `html` - built again whenever one of its sources changes: `npm i`, `npm run typecheck` (vue-tsc: a type error fails the
+  build) and `npm run build`, in `IntermediateFiles/<CONFIG>/CMake/App/html/npm/`, each logged there - and whatever
+  installers the host can make. The web UI needs node 22 or later, and npm.
 - Output: `Builds/<CONFIG>/WhyTheFuckIsMyNetworkSoSlow/` - the executable, `html/`, `data/OSI-MAC-PREFIXES.txt`, the
   installers.
 - CMake tracks header dependencies: a header edit rebuilds what includes it, in WTF as in Stroika. A top-level
-  `make CONFIGURATION=X clean` starts the service's build afresh, and redoes the html build and the OUI download. After
+  `make CONFIGURATION=X clean` starts the service's and the web UI's build afresh, and redoes the OUI download. After
   moving the Stroika submodule, see "Upgrading Stroika".
 - Formatting: `make format-code` (Backend, with Stroika's clang-format rules); in `html/`, `npm run lint` and
   `npm run format`.
@@ -137,7 +138,8 @@ Between Stroika releases the submodule tracks Stroika's `v3-Dev`. To upgrade:
 3. Read Stroika's `Release-Notes.md`, "Upgrade Notes (X to Y)", for every release passed (`git describe` in the
    submodule, before and after). For each note, search WTF (excluding `ThirdPartyComponents/`); and compare WTF's
    Skel-derived files - the top `Makefile`, `Workspaces/`, `Installers/Makefile`, `html/` - with Stroika's
-   `Build/Shared/Skel-Templates/`.
+   `Build/Shared/Skel-Templates/`; and `html/CMakeLists.txt` and `html/BuildWebApp.cmake` with
+   `Samples/HTMLUI/QuasarBasedHTMLApp/`'s, which Skel's HTMLUI template copies.
 4. Check each Stroika issue WTF cites - a workaround, or work waiting on a fix:
    `git grep -n -E 'Stroika/issues/[0-9]+|Stroika #[0-9]+' -- ':!ThirdPartyComponents'` (TODO.md too; so cite one in
    either form). One closed is fixed in its milestone's release - on `v3-Dev`, as soon as it closes: remove the

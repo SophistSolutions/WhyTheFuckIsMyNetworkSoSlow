@@ -36,12 +36,11 @@ ifeq ($(CONFIGURATION),)
 		$(MAKE) --no-print-directory --silent all CONFIGURATION=$$i MAKE_INDENT_LEVEL=$$(($(MAKE_INDENT_LEVEL)+1)) || exit $$?;\
 	done
 else
-	@# Stroika's libraries for the configuration - which applies it, writing its preset here (CMakeUserPresets.json) - the
-	@# web UI, then the service (Backend), by that preset (CMakeLists.txt)
+	@# Stroika's libraries for the configuration - which applies it, writing its preset here (CMakeUserPresets.json) - then
+	@# the service (Backend) and the web UI (html), by that preset (CMakeLists.txt), then the installers
 	@$(MAKE) --directory=ThirdPartyComponents --no-print-directory all MAKE_INDENT_LEVEL=$$(($(MAKE_INDENT_LEVEL)+1))
 	@$(StroikaSourceRoot)/Build/Scripts/CheckValidConfiguration $(CONFIGURATION)
-	@$(MAKE) --directory=html --no-print-directory  MAKE_INDENT_LEVEL=$$(($(MAKE_INDENT_LEVEL)+1)) all
-	@$(StroikaSourceRoot)Build/Scripts/PrintProgressLine $$(($(MAKE_INDENT_LEVEL)+1)) "Building WhyTheFuckIsMyNetworkSoSlow/Backend {$(CONFIGURATION)}:"
+	@$(StroikaSourceRoot)Build/Scripts/PrintProgressLine $$(($(MAKE_INDENT_LEVEL)+1)) "Building WhyTheFuckIsMyNetworkSoSlow {$(CONFIGURATION)}:"
 	@$(StroikaCDResolvingSymbolicLinks) && $(StroikaFindCMake) && "$$cmake_" --preset $(CONFIGURATION)
 	@$(StroikaCDResolvingSymbolicLinks) && $(StroikaFindCMake) && $(StroikaFindJobs) && env -u MAKEFLAGS -u MFLAGS $${jobs_:+CMAKE_BUILD_PARALLEL_LEVEL=$$jobs_} "$$cmake_" --build --preset $(CONFIGURATION)
 	@$(MAKE) --silent installers MAKE_INDENT_LEVEL=$$(($(MAKE_INDENT_LEVEL)+1))
@@ -152,7 +151,6 @@ ifeq ($(CONFIGURATION_TAGS),)
 	@if [ "$@" = "clean" ] ; then \
 		rm -rf $(StroikaIntermediateFilesRoot)*/WhyTheFuckIsMyNetworkSoSlow* $(StroikaIntermediateFilesRoot)*/CMake/App;\
 	fi
-	@$(MAKE) --silent --directory html $@ MAKE_INDENT_LEVEL=$$(($(MAKE_INDENT_LEVEL)+1));
 	@$(MAKE) --silent --directory ThirdPartyComponents $@ MAKE_INDENT_LEVEL=$$(($(MAKE_INDENT_LEVEL)+1));
 else
 	@for i in $(APPLY_CONFIGS) ; do\
@@ -161,9 +159,8 @@ else
 endif
 else
 	@$(StroikaSourceRoot)/Build/Scripts/PrintProgressLine $(MAKE_INDENT_LEVEL) "WhyTheFuckIsMyNetworkSoSlow $(call FUNCTION_CAPITALIZE_WORD,$@) {$(CONFIGURATION)}:"
-	@# the service's CMake build (its preset's build directory), then the web UI's, then Stroika's
+	@# WTF's CMake build - the service's and the web UI's (its preset's build directory) - then Stroika's
 	@rm -rf $(StroikaIntermediateFilesRoot)$(CONFIGURATION)/CMake/App
-	@$(MAKE) --directory html --no-print-directory $@ MAKE_INDENT_LEVEL=$$(($(MAKE_INDENT_LEVEL)+1))
 	@$(MAKE) --directory ThirdPartyComponents --no-print-directory $@ MAKE_INDENT_LEVEL=$$(($(MAKE_INDENT_LEVEL)+1))
 endif
 
