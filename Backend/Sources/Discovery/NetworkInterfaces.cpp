@@ -15,8 +15,6 @@
 #include "Stroika/Foundation/IO/Network/Interface.h"
 #include "Stroika/Foundation/IO/Network/LinkMonitor.h"
 
-#include "../Common/SynchronizedTimedCache.h"
-
 #include "NetworkInterfaces.h"
 
 using namespace std;
@@ -157,8 +155,8 @@ Collection<NetworkInterface> Discovery::NetworkInterfacesMgr::CollectAllNetworkI
     Debug::TraceContextBumper ctx{"Discovery::CollectAllNetworkInterfaces"};
 #endif
     Require (sActive_);
-    Collection<NetworkInterface>                                                          results;
-    static BackendApp::Common::SynchronizedTimedCache<void, Collection<NetworkInterface>> sCache_;
+    Collection<NetworkInterface>                                             results;
+    static Cache::SynchronizedTimedCache<void, Collection<NetworkInterface>> sCache_;
     results = sCache_.LookupValue (allowedStaleness.value_or (kDefaultItemCacheLifetime_),
                                    [] () -> Collection<NetworkInterface> { return CollectAllNetworkInterfaces_ (); });
 #if USE_NOISY_TRACE_IN_THIS_MODULE_

@@ -16,7 +16,6 @@
 
 #include "../../Common/BLOBMgr.h"
 #include "../../Common/EthernetMACAddressOUIPrefixes.h"
-#include "../../Common/SynchronizedTimedCache.h"
 
 #include "../../Discovery/Devices.h"
 #include "../../Discovery/NetworkInterfaces.h"
@@ -348,7 +347,7 @@ RolledUpNetworks RolledUpNetworks::GetCached (DBAccess::Mgr* dbAccessMgr, Time::
     Debug::TimingTrace        ttrc{L"RolledUpNetworks::GetCached", 1s};
     // SynchronizedCallerStalenessCache object just assures one rollup RUNS internally at a time, and
     // that two calls in rapid succession, the second call re-uses the previous value
-    static BackendApp::Common::SynchronizedTimedCache<void, RolledUpNetworks> sCache_;
+    static Cache::SynchronizedTimedCache<void, RolledUpNetworks> sCache_;
     // Disable fHoldWriteLockDuringCacheFill due to https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/23
     // See also
     //      https://stroika.atlassian.net/browse/STK-906 - possible enhancement to this configuration to work better avoiding

@@ -25,8 +25,6 @@
 
 #include "Stroika/Frameworks/NetworkMonitor/Ping.h"
 
-#include "../Common/SynchronizedTimedCache.h"
-
 #include "NetworkInterfaces.h"
 
 #include "Networks.h"
@@ -54,7 +52,7 @@ using namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery;
 namespace {
     optional<InternetAddress> LookupExternalInternetAddress_ (optional<Time::DurationSeconds> allowedStaleness = {})
     {
-        static BackendApp::Common::SynchronizedTimedCache<void, optional<InternetAddress>> sCache_;
+        static Cache::SynchronizedTimedCache<void, optional<InternetAddress>> sCache_;
         return sCache_.LookupValue (allowedStaleness.value_or (30s), [] () -> optional<InternetAddress> {
             /*
              * Alternative sources for this information:
@@ -392,8 +390,8 @@ Sequence<Network> Discovery::NetworksMgr::CollectActiveNetworks (optional<Time::
     Debug::TraceContextBumper ctx{"Discovery::CollectAllNetworkInterfaces"};
 #endif
     Require (sActive_);
-    Sequence<Network>                                                          results;
-    static BackendApp::Common::SynchronizedTimedCache<void, Sequence<Network>> sCache_;
+    Sequence<Network>                                             results;
+    static Cache::SynchronizedTimedCache<void, Sequence<Network>> sCache_;
     results = sCache_.LookupValue (allowedStaleness.value_or (kDefaultItemCacheLifetime_), [] () { return CollectActiveNetworks_ (); });
 #if USE_NOISY_TRACE_IN_THIS_MODULE_
     DbgTrace ("returns: {}"_f, results);

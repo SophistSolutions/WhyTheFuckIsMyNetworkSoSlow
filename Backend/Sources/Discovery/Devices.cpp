@@ -38,7 +38,6 @@
 #include "Stroika/Frameworks/UPnP/SSDP/Client/CachingListener.h"
 
 #include "../Common/EthernetMACAddressOUIPrefixes.h"
-#include "../Common/SynchronizedTimedCache.h"
 
 #include "NetworkInterfaces.h"
 #include "PortScanner.h"
@@ -97,8 +96,8 @@ namespace {
 #if USE_NOISY_TRACE_IN_THIS_MODULE_
         Debug::TraceContextBumper ctx{Stroika_Foundation_Debug_OptionalizeTraceArgs ("{}::ReverseDNSLookup_", "inetAddr={}"_f, inetAddr)};
 #endif
-        static constexpr auto                                                                kCacheTTL_{5min};
-        static BackendApp::Common::SynchronizedTimedCache<InternetAddress, optional<String>> sCache_{kCacheTTL_};
+        static constexpr auto                                                   kCacheTTL_{5min};
+        static Cache::SynchronizedTimedCache<InternetAddress, optional<String>> sCache_{kCacheTTL_};
         //sCache_.fHoldWriteLockDuringCacheFill = true; // see random false positive - see if this affects -LGP 2022-11-21 - assertexternally...https://stroika.atlassian.net/browse/STK-956
         try {
             return sCache_.LookupValue (inetAddr, [] (const InternetAddress& inetAddr) { return DNS::sThe.ReverseLookup (inetAddr); });
@@ -116,8 +115,8 @@ namespace {
 #if USE_NOISY_TRACE_IN_THIS_MODULE_
         Debug::TraceContextBumper ctx{Stroika_Foundation_Debug_OptionalizeTraceArgs ("{}::DNSLookup_", "hostOrIPAddress={}"_f, hostOrIPAddress)};
 #endif
-        static constexpr auto                                                           kCacheTTL_{5min};
-        static BackendApp::Common::SynchronizedTimedCache<String, Set<InternetAddress>> sCache_{kCacheTTL_};
+        static constexpr auto                                              kCacheTTL_{5min};
+        static Cache::SynchronizedTimedCache<String, Set<InternetAddress>> sCache_{kCacheTTL_};
         return sCache_.LookupValue (hostOrIPAddress, [] (const String& hostOrIPAddress) -> Set<InternetAddress> {
             return Set<InternetAddress>{DNS::sThe.GetHostAddresses (hostOrIPAddress)};
         });
@@ -1674,8 +1673,8 @@ Collection<Discovery::Device> Discovery::DevicesMgr::GetActiveDevices (optional<
     Debug::TimingTrace ttrc{"Discovery::DevicesMgr::GetActiveDevices", 1.0s};
 
     Require (IsActive_ ());
-    Collection<Discovery::Device>                                                          results;
-    static BackendApp::Common::SynchronizedTimedCache<void, Collection<Discovery::Device>> sCache_;
+    Collection<Discovery::Device>                                             results;
+    static Cache::SynchronizedTimedCache<void, Collection<Discovery::Device>> sCache_;
     results = sCache_.LookupValue (allowedStaleness.value_or (kDefaultItemCacheLifetime_), [] () {
 #if USE_NOISY_TRACE_IN_THIS_MODULE_
         DbgTrace ("sDiscoveredDevices_: {}"_f, sDiscoveredDevices_.load ());
