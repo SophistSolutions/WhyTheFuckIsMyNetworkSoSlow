@@ -1032,16 +1032,7 @@ optional<String> Settings::FindProblem () const
 const ObjectVariantMapper Settings::kMapper = [] () {
     ObjectVariantMapper mapper;
     mapper.AddCommonType<InternetAddress> ();
-    // read by replacing what the field holds - its default - where AddCommonType's container mapper would add to it, and
-    // so Requires it empty (Stroika v3.0d25): https://github.com/SophistSolutions/Stroika/issues/1333
-    mapper.Add<Sequence<InternetAddress>> (
-        [] (const ObjectVariantMapper& m, const Sequence<InternetAddress>* obj) -> VariantValue {
-            return VariantValue{obj->Map<Sequence<VariantValue>> ([&] (const InternetAddress& a) { return m.FromObject (a); })};
-        },
-        [] (const ObjectVariantMapper& m, const VariantValue& d, Sequence<InternetAddress>* into) -> void {
-            *into = d.As<Sequence<VariantValue>> ().Map<Sequence<InternetAddress>> (
-                [&] (const VariantValue& v) { return m.ToObject<InternetAddress> (v); });
-        });
+    mapper.AddCommonType<Sequence<InternetAddress>> ();
     mapper.AddClass<Settings::Measurements> ({
         {"gateways"sv, &Settings::Measurements::fGateways},
         {"isp"sv, &Settings::Measurements::fISP},
