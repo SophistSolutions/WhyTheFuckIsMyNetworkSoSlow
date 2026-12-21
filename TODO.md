@@ -55,10 +55,6 @@ done.
   - A step in ReleaseScript.md, before "Push `v1-Dev`": each new report triaged - a Stroika race gets a Stroika issue,
     a WTF one gets fixed.
 
-- **SSDP "last seen"**: once https://github.com/SophistSolutions/Stroika/issues/1256 gives `SSDP::Advertisement` the
-  time it was heard, `SSDPDeviceDiscoverer_::Refresh_` extends seen.UDP to when each advertisement was last heard, not to
-  now - today a device that leaves without a byebye looks seen until its max-age runs out (often 30 minutes).
-
 - **Windows, SQLite database: a Debug run exiting after an error asserts** `winMutex_isInit==1` (sqlite3.c) and hangs in
   the assert dialog: `DB::sConn_` (Common/DB.h), a static, closes after Stroika's `sqlite3_shutdown`, itself run at
   static destruction - https://github.com/SophistSolutions/Stroika/issues/1276 (3.0d26). Once it is fixed, re-test with

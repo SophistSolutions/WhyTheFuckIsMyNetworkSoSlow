@@ -300,7 +300,7 @@ namespace {
             optional<URI>    fManufacturerURI;
             Mapping<String, String> fDeviceType2FriendlyNameMap; //  http://upnp.org/specs/arch/UPnP-arch-DeviceArchitecture-v1.1.pdf - <deviceType> - Page 44
             optional<URI>  fPresentationURL;
-            Time::DateTime fLastSSDPMessageRecievedAt{Time::DateTime::Now ()}; // when last merged: just heard, or still in force
+            Time::DateTime fLastSSDPMessageRecievedAt{Time::DateTime::Now ()}; // when an advertisement of it was last heard
 #if qStroika_Foundation_Debug_AssertionsChecked
             optional<SSDP::Advertisement> fLastAdvertisement;
 #endif
@@ -894,7 +894,7 @@ namespace {
      *  into sDiscoveredDevices_ - one change at a time, in order.
      *
      *  It reports changes, not each advertisement heard, so each minute the timer has fWorker_ merge what is still in force
-     *  again (@see Refresh_), extending each device's fSeen.fUDP. The timer also retries constructing the listener, if that
+     *  again (@see Refresh_), extending each device's fSeen.fUDP to when it was last heard. The timer also retries constructing the listener, if that
      *  failed (e.g. its socket could not be created or bound).
      */
     class SSDPDeviceDiscoverer_ {
@@ -1078,8 +1078,11 @@ namespace {
                 }
                 Assert (not di.GetInternetAddresses ().empty ()); // can happen if we find address in tmp.AddIPAddress_() that's not bound to any adapter (but that shouldn't happen so investigate but is for now so ignore briefly)
 
+                // an advertisement still in force was heard before now: a device that left with no ssdp:byebye stays in
+                // force till its max-age runs out (often 30 minutes), but is seen only till it was last heard
+                DateTime heardAt = a.fReceivedAt ? DateTime{*a.fReceivedAt}.AsLocalTime () : DateTime::Now (); // local, as Now ()
                 if (not di.fSSDPInfo) {
-                    di.fSSDPInfo = DiscoveryInfo_::SSDPInfo{};
+                    di.fSSDPInfo = DiscoveryInfo_::SSDPInfo{.fLastSSDPMessageRecievedAt = heardAt};
                 }
                 di.fSSDPInfo->fAlive = true;
 
@@ -1101,8 +1104,9 @@ namespace {
                 }
                 Memory::CopyToIf (&di.fSSDPInfo->fManufacturer, manufactureName);
 
-                di.fSSDPInfo->fLastSSDPMessageRecievedAt = Time::DateTime::Now ();
-                di.fSeen.fUDP = Memory::NullCoalesce (di.fSeen.fUDP).Extend (di.fSSDPInfo->fLastSSDPMessageRecievedAt);
+                // the latest of its advertisements' (one LOCATION's may have been heard before another's)
+                di.fSSDPInfo->fLastSSDPMessageRecievedAt = max (di.fSSDPInfo->fLastSSDPMessageRecievedAt, heardAt);
+                di.fSeen.fUDP                            = Memory::NullCoalesce (di.fSeen.fUDP).Extend (heardAt);
 
 #if qStroika_Foundation_Debug_AssertionsChecked
                 di.fSSDPInfo->fLastAdvertisement = a;
@@ -1157,14 +1161,16 @@ namespace {
             });
         }
 
-        // on fWorker_, each minute: what is still in force, merged again - one advertisement per LOCATION - so each device's
-        // fSeen.fUDP is extended, and its description fetched again if due
+        // on fWorker_, each minute: what is still in force, merged again - one advertisement per LOCATION, the one last heard -
+        // so each device's fSeen.fUDP is extended to when it was last heard, and its description fetched again if due
         void Refresh_ (const Collection<SSDP::Advertisement>& inForce)
         {
             Debug::TraceContextBumper         ctx{"SSDPDeviceDiscoverer_::Refresh_"};
             Mapping<URI, SSDP::Advertisement> byLocation;
             for (const SSDP::Advertisement& a : inForce) {
-                byLocation.Add (a.fLocation, a);
+                if (optional<SSDP::Advertisement> o = byLocation.Lookup (a.fLocation); not o or o->fReceivedAt < a.fReceivedAt) {
+                    byLocation.Add (a.fLocation, a);
+                }
             }
             for (const KeyValuePair<URI, SSDP::Advertisement>& i : byLocation) {
                 IgnoreExceptionsExceptThreadAbortForCall (Merge_ (i.fValue));
