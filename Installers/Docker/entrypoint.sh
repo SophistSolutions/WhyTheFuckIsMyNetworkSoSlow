@@ -9,8 +9,5 @@ jq --arg port "${WTF_PORT:-}" '
     | .Logging.ToStdOut |= (if . == null then true else . end)
     | .Logging.ToSysLog |= (if . == null then false else . end)' "$F" > "$F.tmp"
 mv "$F.tmp" "$F"
-# --run-as-service, not --run-directly: only it shuts down cleanly on SIGTERM (docker stop). Its pid file, if a killed run
-# left one, names PID 1 - this process - and it would refuse to start as "already running". Once
-# https://github.com/SophistSolutions/Stroika/issues/1273 is fixed, this can run --run-directly, with no pid file to delete.
-rm -f /run/WhyTheFuckIsMyNetworkSoSlow-Service.pid
-exec /opt/WhyTheFuckIsMyNetworkSoSlow/WhyTheFuckIsMyNetworkSoSlow-Backend --run-as-service "$@"
+# In the foreground, as the container's PID 1: docker stop's SIGTERM shuts it down cleanly.
+exec /opt/WhyTheFuckIsMyNetworkSoSlow/WhyTheFuckIsMyNetworkSoSlow-Backend --run-directly "$@"
