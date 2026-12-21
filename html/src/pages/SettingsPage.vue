@@ -78,8 +78,7 @@ const kProbes_: IMeasurementKind_[] = [
 const kReadFromOS_: IMeasurementKind_[] = [
   {
     name: 'Wi-Fi',
-    explanation:
-      "Signal quality and link rates of this host's Wi-Fi. Windows only, for now.",
+    explanation: "Signal quality and link rates of this host's Wi-Fi.",
     field: 'wifi',
   },
   {

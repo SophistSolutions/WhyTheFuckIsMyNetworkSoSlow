@@ -321,7 +321,7 @@ const emptyTabMessage = computed((): string | undefined => {
     case 'wifi':
       return wifiSignal.value.length > 0
         ? undefined
-        : "No Wi-Fi read on this day: WTF reads a connected Wi-Fi interface's signal quality and link rates - on Windows only, for now.";
+        : "No Wi-Fi read on this day: WTF reads a connected Wi-Fi interface's signal quality and link rates, unless Wi-Fi is off in Settings.";
     case 'traffic':
       return traffic.value.length > 0 || hasTroubleSeries.value
         ? undefined

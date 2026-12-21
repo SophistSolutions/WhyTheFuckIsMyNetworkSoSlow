@@ -371,9 +371,8 @@ the router over UPnP IGD.
   Probing through each interface (binding the source address) can come later.
 - Probes need raw ICMP sockets: root on Linux and macOS, as WTF runs when installed; Windows lets any process probe.
   Without them they are off, with a warning.
-- Stroika 3.0d25 reports Wi-Fi details on Windows only, and traffic counters on Windows and Linux. Wi-Fi on Linux and
-  macOS is https://github.com/SophistSolutions/Stroika/issues/1334 (once fixed, the Settings page's "Windows only"
-  goes); traffic on macOS, a Stroika issue too.
+- Stroika reads traffic counters on Windows and Linux only: traffic on macOS needs a Stroika issue. On macOS Wi-Fi has
+  no receive rate (CoreWLAN gives none), and no access point MAC for a daemon (that needs Location Services permission).
 
 **A series is labeled by what was seen**, as a snapshot is: the kind, the observer and its interface, the network as
 seen (address range, gateway IP and MAC), and the target (IP, and MAC when known; for Wi-Fi, the access point's MAC).
