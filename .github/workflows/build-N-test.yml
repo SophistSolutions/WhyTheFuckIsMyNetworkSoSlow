@@ -175,11 +175,11 @@ jobs:
           brew install automake
           brew install pkg-config
           brew install conan
-          make --directory=${STROIKA_TOP_ROOT} install-realpath
       - name: Create build root structure
         shell: "bash"
         run: |
           ${STROIKA_TOP_ROOT}/Build/Scripts/MakeBuildRoot
+          make --directory=${STROIKA_TOP_ROOT} TOP_ROOT=$(pwd)/ install-realpath
       - name: Configure
         run: |
           cd ${STROIKA_TOP_ROOT}

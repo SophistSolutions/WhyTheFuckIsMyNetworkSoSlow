@@ -114,6 +114,7 @@ $(TARGET_OUT_INSTALLER_DEB): $(BUILT_SERVICE_EXE) Makefile ${BUILT_DATA_DIR} ${B
 ifeq ($(CONFIGURATION),)
 	$(error Cannot make installer-deb without a configuration argument)
 endif
+	@mkdir -p $(dir $(DEB_BUILD_OUT))
 	@#NB: This installs control scripts for systemd, so assumes ubuntu 15 or later --LGP 2017-07-29
 	@#Make directories to be created by the installer
 	@mkdir -p $(DEB_WORKDIR)$(BASIC_NAME_LC)-$(DEB_VERSION)/DEBIAN
