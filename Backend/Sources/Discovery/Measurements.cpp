@@ -59,7 +59,7 @@ namespace NetworkInstrument = Stroika::Frameworks::SystemPerformance::Instrument
  */
 bool MeasurementSeries::IsProbed () const
 {
-    return fKind == Kind::eGateway or fKind == Kind::eISP or fKind == Kind::eInternet or fKind == Kind::eDevice;
+    return fKind == Kind::eGateway or fKind == Kind::eGatewayByLink or fKind == Kind::eISP or fKind == Kind::eInternet or fKind == Kind::eDevice;
 }
 
 bool MeasurementSeries::IsDNS () const
@@ -173,9 +173,10 @@ namespace {
     // What a burst probes: its series' target - or, with fTTL, toward fPingTarget with that TTL, answered by the series'
     // target's TTL-expired reply (as traceroute times a hop). A DNS series has no target: its burst is lookups.
     struct Probe_ {
-        MeasurementSeries      fSeries;
-        InternetAddress        fPingTarget{};
-        optional<unsigned int> fTTL;
+        MeasurementSeries        fSeries;
+        InternetAddress          fPingTarget{};
+        optional<unsigned int>   fTTL;
+        optional<InterfaceIndex> fInterfaceIndex{}; // the interface to probe through - none: the one the OS picks
     };
 
     // The ISP's first router, as last looked for, and for which network
@@ -226,12 +227,17 @@ namespace {
     {
         optional<Ping::Pinger> pinger;
         try {
-            pinger.emplace (probe.fPingTarget, Ping::Options{.fTimeout = options.fProbeTimeout});
+            pinger.emplace (probe.fPingTarget, Ping::Options{.fTimeout = options.fProbeTimeout, .fInterfaceIndex = probe.fInterfaceIndex});
         }
         catch (const Thread::AbortException&) {
             Execution::ReThrow ();
         }
         catch (...) {
+            if (probe.fInterfaceIndex) {
+                // that interface may be gone since it was listed; if no probe can be sent at all, the others say so
+                DbgTrace ("Measurements: cannot probe through interface {}: {}"_f, probe.fSeries.fInterfaces, current_exception ());
+                return nullopt;
+            }
             static once_flag sWarned_;
             call_once (sWarned_, [] () {
                 Logger::sThe.Log (Logger::eWarning, "Measurements: cannot probe ({}) - probing needs raw ICMP sockets: root, on Linux and macOS"_f,
@@ -469,9 +475,9 @@ namespace {
     }
 
     /*
-     *  What to probe now: each network's gateways, the devices the user watches, and through the network holding the
-     *  default route the ISP's first router, the public hosts, and DNS lookups - as options say, and over IPv4 only, as
-     *  Stroika's Ping is (v3.0d25).
+     *  What to probe now: each network's gateways (over each link to one, too, where there are several), the devices
+     *  the user watches, and through the network holding the default route the ISP's first router, the public hosts,
+     *  and DNS lookups - as options say, and over IPv4 only, as Stroika's Ping is (v3.0d25).
      */
     Sequence<Probe_> CurrentProbes_ (const MeasurementOptions& options, optional<ISPHop_>* ispHop)
     {
@@ -494,6 +500,20 @@ namespace {
                 for (const InternetAddress& g : n.fGateways) {
                     if (g.GetAddressFamily () == InternetAddress::AddressFamily::V4) {
                         result += Probe_{.fSeries = label (MeasurementSeries::Kind::eGateway, n, g), .fPingTarget = g};
+                        // That goes by the link the OS prefers (wired over Wi-Fi). With several links to the gateway, each is
+                        // probed on its own as well, so they can be compared
+                        Sequence<NetworkInterface> links{interfaces.Where ([&] (const NetworkInterface& i) {
+                            return n.fAttachedNetworkInterfaces.Contains (i.fGUID) and i.fIndex and i.fStatus and
+                                   i.fStatus->Contains (NetworkInterface::Status::eRunning) and
+                                   i.fBindings.fAddressRanges.Any ([&] (const CIDR& c) { return c.GetRange ().Contains (g); });
+                        })};
+                        if (links.size () > 1) {
+                            for (const NetworkInterface& i : links) {
+                                Probe_ p{.fSeries = label (MeasurementSeries::Kind::eGatewayByLink, n, g), .fPingTarget = g, .fInterfaceIndex = i.fIndex};
+                                p.fSeries.fInterfaces = Set<String>{i.fInterfaceID};
+                                result += p;
+                            }
+                        }
                     }
                 }
             }

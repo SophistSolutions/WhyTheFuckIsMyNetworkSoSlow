@@ -48,6 +48,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
          */
         enum class Kind {
             eGateway,           ///< round-trip time to a network's gateway, ms
+            eGatewayByLink,     ///< the same, over one of several links this host has to that network (wired and Wi-Fi), ms
             eISP,               ///< round-trip time to the ISP's first router: the first public address past the gateway, ms
             eInternet,          ///< round-trip time to a public host, through the network holding the default route, ms
             eDevice,            ///< round-trip time to a device the user watches, at an address it has now, ms
@@ -70,6 +71,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
         friend constexpr Stroika::Foundation::Common::EnumNameText EnumeratorName (Kind e, Stroika::Foundation::Common::EnumNameText byRule)
         {
             switch (e) {
+                case Kind::eGatewayByLink:
+                    return "Gateway-By-Link";
                 case Kind::eDNSPopular:
                     return "DNS-Popular";
                 case Kind::eWiFiSignalQuality:
@@ -158,7 +161,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
      *  What to measure, and how often - the defaults are what is measured until SetOptions says otherwise
      */
     struct MeasurementOptions {
-        bool fGateways{true};       ///< each network's (IPv4) gateways
+        bool fGateways{true};       ///< each network's (IPv4) gateways - and over each link to it, where this host has several
         bool fISP{true};            ///< the ISP's first router, past the gateway of the network holding the default route
         bool fInternet{true};       ///< fPublicHosts, through the network holding the default route
         bool fDNS{true};            ///< how long DNS lookups take, through the OS's resolver

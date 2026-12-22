@@ -354,6 +354,7 @@ the router over UPnP IGD.
 | Series | Target | Value |
 |---|---|---|
 | Gateway | each active network's gateways | round-trip time; no answer is lost |
+| Gateway-By-Link | the same, through each of this host's links to that network, where it has several (e.g. wired and Wi-Fi): collected to compare them - the network's health goes by Gateway, over the link the OS prefers | round-trip time, lost |
 | ISP | the ISP's first router: the first hop past the gateway with a public address - so not an ISP's own router in the house (192.168.1.1 behind the user's router, on LGP's network), which tells nothing of the line. Found by probes toward 1.1.1.1 with TTLs from 2 (a silent hop passed over), again when the network changes or the router stops answering; then probed with its TTL (timed the Traceroute way, from its TTL-expired reply) | round-trip time, lost |
 | Internet | 1.1.1.1, 8.8.8.8, 9.9.9.9 - three operators, so one's bad day does not look like the network's; on a network with IPv6, also 2606:4700:4700::1111, 2001:4860:4860::8888, 2620:fe::fe (IPv6 often takes another path) | round-trip time, lost |
 | Device | none by default: the devices the user watches, at the addresses each has now (a gateway is probed as one) | round-trip time, lost |

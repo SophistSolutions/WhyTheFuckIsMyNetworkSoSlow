@@ -761,6 +761,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
              */
             enum class Kind {
                 eGateway,           ///< round-trip time to a network's gateway, ms
+                eGatewayByLink,     ///< the same, over one of several links this host has to that network (wired and Wi-Fi), ms
                 eISP,               ///< round-trip time to the ISP's first router: the first public address past the gateway, ms
                 eInternet,          ///< round-trip time to a public host, through the network holding the default route, ms
                 eDevice,            ///< round-trip time to a device the user watches (Device's fWatch), at an address it has now, ms
@@ -783,6 +784,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
             friend constexpr Stroika::Foundation::Common::EnumNameText EnumeratorName (Kind e, Stroika::Foundation::Common::EnumNameText byRule)
             {
                 switch (e) {
+                    case Kind::eGatewayByLink:
+                        return "Gateway-By-Link";
                     case Kind::eDNSPopular:
                         return "DNS-Popular";
                     case Kind::eWiFiSignalQuality:
@@ -922,7 +925,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
          *  What to measure, and how often (Documentation/Design.md, "Measurements: the first slice")
          */
         struct Measurements {
-            bool fGateways{true};       ///< probe each network's gateways
+            bool fGateways{true};       ///< probe each network's gateways - and over each link to it, where this host has several
             bool fISP{true};            ///< probe the ISP's first router, past the gateway of the network holding the default route
             bool fInternet{true};       ///< probe fPublicHosts, through the network holding the default route
             bool fDNS{true};            ///< time DNS lookups, through the OS's resolver: of made-up names, and of popular ones

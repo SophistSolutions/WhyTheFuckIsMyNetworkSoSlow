@@ -24,6 +24,7 @@ import { kPublicHostOperators } from 'src/utils/PublicHosts';
 // The kinds charted together, in the order listed
 export const kProbedKinds: MeasurementKind[] = [
   'Gateway',
+  'Gateway-By-Link',
   'Device',
   'ISP',
   'Internet',
@@ -185,6 +186,12 @@ function seriesLabel_(
   switch (s.kind) {
     case 'Gateway':
       return { name: `Gateway ${s.target ?? ''}`, detail: network };
+    case 'Gateway-By-Link':
+      return {
+        name: `Gateway ${s.target ?? ''} over ${interfaceName ?? '?'}`,
+        detail: `one of ${host}'s links to ${network}`,
+        interfaceName,
+      };
     case 'Device': {
       const target = s.target ?? '';
       const name = names.devices.get(target);
@@ -250,7 +257,7 @@ function valueAt_(column: (number | null)[] | undefined, i: number) {
 
 // What is drawn as one line: what a stored series is, but a probed one by its network's addresses and gateways, not
 // the interfaces it was seen through - so an interface joining that network (Wi-Fi beside Ethernet) does not start a new
-// line, as it starts a new stored series
+// line, as it starts a new stored series; one by link is that interface's alone
 function chartKey_(s: IMeasurementSeries): string {
   const set = (values?: string[]) => [...(values ?? [])].sort().join(',');
   return [
@@ -260,7 +267,10 @@ function chartKey_(s: IMeasurementSeries): string {
     s.ssid ?? '',
     set(s.networkAddresses),
     set(s.gateways),
-    [...kProbedKinds, ...kDNSKinds].includes(s.kind) ? '' : set(s.interfaces),
+    [...kProbedKinds, ...kDNSKinds].includes(s.kind) &&
+    s.kind !== 'Gateway-By-Link'
+      ? ''
+      : set(s.interfaces),
   ].join('|');
 }
 
@@ -546,6 +556,7 @@ export function formatValue(
   const c = chartValue(kind, v);
   switch (kind) {
     case 'Gateway':
+    case 'Gateway-By-Link':
     case 'Device':
     case 'ISP':
     case 'Internet':
@@ -566,6 +577,7 @@ export function formatValue(
 }
 export const kKindNames: Record<MeasurementKind, string> = {
   Gateway: 'Round-trip time',
+  'Gateway-By-Link': 'Round-trip time',
   Device: 'Round-trip time',
   ISP: 'Round-trip time',
   Internet: 'Round-trip time',

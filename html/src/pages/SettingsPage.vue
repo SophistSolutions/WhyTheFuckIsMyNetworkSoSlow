@@ -54,7 +54,8 @@ interface IMeasurementKind_ {
 const kProbes_: IMeasurementKind_[] = [
   {
     name: 'Gateway',
-    explanation: "Round-trip time and loss to each network's router.",
+    explanation:
+      "Round-trip time and loss to each network's router - and over each link, where this host has several to one network (e.g. wired and Wi-Fi).",
     field: 'gateways',
   },
   {

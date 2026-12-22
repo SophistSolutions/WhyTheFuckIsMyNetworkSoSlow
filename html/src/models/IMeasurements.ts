@@ -3,6 +3,7 @@
  */
 export type MeasurementKind =
   | 'Gateway' // round-trip time, ms
+  | 'Gateway-By-Link' // the same, over one of several links to that network (wired and Wi-Fi), ms
   | 'ISP' // round-trip time to the ISP's first router, ms
   | 'Internet' // round-trip time to a public host, ms
   | 'Device' // round-trip time to a device the user watches, ms
