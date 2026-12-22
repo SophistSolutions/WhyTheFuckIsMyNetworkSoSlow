@@ -102,17 +102,24 @@ namespace {
      *  the rollup with identity rollup - a type or burned-in hardware address known on both sides that differs, or another
      *  strong attribute (a host-internal interface's name, any other's ID from its operating system); else how many
      *  attributes they share - of the rollups it matches, it goes in the one sharing most.
+     *
+     *  A rollup's type Ethernet differs from no other: Stroika v3.0d25 reported nearly every Linux and macOS interface as
+     *  Ethernet (docker0, a VPN's, Linux's Wi-Fi), and rollups were stored with that type, and with no host-internal name.
+     *  So it counts as a type they share, too: where a rollup with the right type has been stored as well, the two tie, and
+     *  the older - which any user settings were made for - is the one.
      */
     optional<unsigned int> Match_ (const NetworkInterfaceIdentity& rollup, const NetworkInterfaceIdentity& sighting)
     {
-        if ((rollup.fType and sighting.fType and *rollup.fType != *sighting.fType) or
-            (rollup.fBurnedInHardwareAddress and sighting.fBurnedInHardwareAddress and *rollup.fBurnedInHardwareAddress != *sighting.fBurnedInHardwareAddress)) {
+        bool sameType = rollup.fType and sighting.fType and (rollup.fType == sighting.fType or rollup.fType == InterfaceKind::eEthernet);
+        if ((rollup.fType and sighting.fType and not sameType) or (rollup.fBurnedInHardwareAddress and sighting.fBurnedInHardwareAddress and
+                                                                   *rollup.fBurnedInHardwareAddress != *sighting.fBurnedInHardwareAddress)) {
             return nullopt;
         }
-        if (sighting.fHostInternalName ? rollup.fHostInternalName != sighting.fHostInternalName : rollup.fPlatformInterfaceID != sighting.fPlatformInterfaceID) {
+        if (sighting.fHostInternalName and rollup.fHostInternalName ? rollup.fHostInternalName != sighting.fHostInternalName
+                                                                    : rollup.fPlatformInterfaceID != sighting.fPlatformInterfaceID) {
             return nullopt;
         }
-        return 1u + static_cast<unsigned int> (rollup.fType and rollup.fType == sighting.fType) +
+        return 1u + static_cast<unsigned int> (sameType) +
                static_cast<unsigned int> (rollup.fBurnedInHardwareAddress and rollup.fBurnedInHardwareAddress == sighting.fBurnedInHardwareAddress);
     }
 }

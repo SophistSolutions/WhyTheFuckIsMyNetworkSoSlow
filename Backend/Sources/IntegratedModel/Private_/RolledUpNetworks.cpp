@@ -187,9 +187,12 @@ namespace {
     {
         LinkType_ linkType       = GetLinkType_ (sighting.fInterfaceTypes);
         LinkType_ rollupLinkType = GetLinkType_ (rollup.fInterfaceTypes);
+        bool      interfaces     = Share_ (rollup.fInterfaces, sighting.fInterfaces);
         // 1. no attribute known on both sides differs - but for a host-internal network only the link type: all that is
-        //    seen through one host-internal interface is one network, whatever its addresses
-        if ((linkType != LinkType_::eUnknown and rollupLinkType != LinkType_::eUnknown and linkType != rollupLinkType) or
+        //    seen through one host-internal interface is one network, whatever its addresses. And seen through the same
+        //    interface, the link type is the same, whatever was stored (RolledUpNetworkInterfaces.cpp's Match_ says why
+        //    a stored one can be wrong).
+        if ((not interfaces and linkType != LinkType_::eUnknown and rollupLinkType != LinkType_::eUnknown and linkType != rollupLinkType) or
             (linkType != LinkType_::eHostInternal and
              (Differ_ (rollup.fAddressRanges, sighting.fAddressRanges) or Differ_ (rollup.fGateways, sighting.fGateways) or
               Differ_ (rollup.fGatewayHardwareAddresses, sighting.fGatewayHardwareAddresses) or
@@ -200,7 +203,6 @@ namespace {
         bool gateways        = Share_ (rollup.fGateways, sighting.fGateways);
         bool gatewayHardware = Share_ (rollup.fGatewayHardwareAddresses, sighting.fGatewayHardwareAddresses);
         bool external        = Share_ (rollup.fExternalAddresses, sighting.fExternalAddresses);
-        bool interfaces      = Share_ (rollup.fInterfaces, sighting.fInterfaces);
         // 2. they share a strong attribute: the sighting's
         bool strong = [&] () {
             switch (GetIdentifiedBy_ (sighting)) {

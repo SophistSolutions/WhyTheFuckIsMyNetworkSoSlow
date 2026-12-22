@@ -251,8 +251,8 @@ commits that each work alone.
    as they are: on Linux and macOS it reports every interface as Ethernet or Wi-Fi, so a VPN or docker bridge there
    takes the fallback - roughly right, which is enough (Goal). 3.0d26 renames the types and adds PPP, cellular and a
    host-internal flag, mapped into the rule at the upgrade to it (`InterfaceKind`): PPP is a tunnel and cellular other, as
-   3.0d25 reported them, and an interface 3.0d25 typed wrongly - docker0 and Wi-Fi on Linux, as Ethernet - starts a new
-   rollup once.
+   3.0d25 reported them. 3.0d25 typed some interfaces wrongly - docker0 and Wi-Fi on Linux, as Ethernet - so a rollup
+   stored as Ethernet matches an interface of any type with its ID, and keeps its own ID and user settings.
 2. **Snapshots with no identity.** Discovery stops merging devices on a shared IP alone, and stores rows keyed by
    attributes and observer: one row per key, per observer, per run. (One row per key for all time would lose the gaps
    between runs: a device away for two weeks would look seen throughout.) An adapter turns the rows into the per-key
