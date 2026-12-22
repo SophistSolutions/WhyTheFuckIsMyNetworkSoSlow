@@ -8,3 +8,17 @@ export function PluralizeNoun(t: string, n: number): string {
   }
   return result;
 }
+
+/*
+ *  A time as a person reads it: the hour and minute if it is today, else with the day too.
+ */
+export function TimeText(d: Date): string {
+  return d.toDateString() === new Date().toDateString()
+    ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleString([], {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+}

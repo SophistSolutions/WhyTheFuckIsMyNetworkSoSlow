@@ -5,6 +5,7 @@ import { useQuasar } from "quasar";
 import { useRoute, useRouter } from "vue-router";
 
 import EssentialLink from "components/EssentialLink.vue";
+import ServerContactWarning from "components/ServerContactWarning.vue";
 import ToolbarBreadcrumbs from "components/ToolbarBreadcrumbs.vue";
 import { IBreadcrumb, IContextMenuItem } from "src/router/RouteMeta";
 import { useViewOptions } from "src/utils/ViewOptions";
@@ -137,6 +138,7 @@ onMounted(() => {
           </q-menu>
         </q-btn>
       </q-toolbar>
+      <ServerContactWarning />
       <div class="row" id="CHILD_HEADER_SECTION" />
     </q-header>
 

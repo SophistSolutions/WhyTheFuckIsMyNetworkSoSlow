@@ -25,6 +25,7 @@ import { IDateTimeRange } from 'src/models/common/IDateTimeRange';
 import { IHistoryRowFields } from 'src/models/common/IHistoryRow';
 
 import { kCompileTimeConfiguration } from '../config/config';
+import { requestEnded, requestStarted } from '../utils/ServerContact';
 
 // On Chrome, CORS frequently fails - not sure why. In chrome debugger, Access-Control-Allow-Origin
 // lines not showing up but do in other browsers (edge)
@@ -33,6 +34,27 @@ import { kCompileTimeConfiguration } from '../config/config';
 // I BELIEVE this was fixed by:
 //      https://github.com/SophistSolutions/Stroika/commit/cf5a8c8537b0f954729a0911cea51c333ad428de
 const kFetchOptions_: RequestInit = {};
+
+// fetch, telling ServerContact whether WTF answered
+async function fetch_(
+  input: RequestInfo | URL,
+  init?: RequestInit
+): Promise<Response> {
+  const token = requestStarted();
+  try {
+    const response = await fetch(input, init);
+    requestEnded(
+      token,
+      response.status >= 500
+        ? `WTF answers ${response.status} ${response.statusText}`.trim()
+        : undefined
+    );
+    return response;
+  } catch (e) {
+    requestEnded(token, 'no answer from WTF');
+    throw e;
+  }
+}
 
 function throwIfError_(response: Response): Response {
   if (response.status >= 400 && response.status < 500) {
@@ -51,7 +73,7 @@ function throwIfError_(response: Response): Response {
 
 export async function fetchNetworks(): Promise<string[]> {
   try {
-    const response: Response = await fetch(
+    const response: Response = await fetch_(
       `${gRuntimeConfiguration.API_ROOT}/api/v1/networks`,
       kFetchOptions_
     );
@@ -131,7 +153,7 @@ function jsonPatch2IDevice_(d: IDevice) {
 
 export async function fetchNetwork(id: string): Promise<INetwork> {
   try {
-    const response: Response = await fetch(
+    const response: Response = await fetch_(
       `${gRuntimeConfiguration.API_ROOT}/api/v1/networks/${id}`,
       kFetchOptions_
     );
@@ -152,7 +174,7 @@ export async function fetchNetwork(id: string): Promise<INetwork> {
 // every network, with its details (GET /api/v1/networks?recurse=true)
 export async function fetchAllNetworks(): Promise<INetwork[]> {
   try {
-    const response: Response = await fetch(
+    const response: Response = await fetch_(
       `${gRuntimeConfiguration.API_ROOT}/api/v1/networks?recurse=true`,
       kFetchOptions_
     );
@@ -171,7 +193,7 @@ export async function fetchAllNetworks(): Promise<INetwork[]> {
 
 export async function fetchAllActiveNetworkInterfaces(): Promise<string[]> {
   try {
-    const response: Response = await fetch(
+    const response: Response = await fetch_(
       `${gRuntimeConfiguration.API_ROOT}/api/v1/network-interfaces`,
       kFetchOptions_
     );
@@ -187,7 +209,7 @@ export async function fetchAllActiveNetworkInterfaces(): Promise<string[]> {
 // every network interface, with its details (GET /api/v1/network-interfaces?recurse=true)
 export async function fetchNetworkInterfaces(): Promise<INetworkInterface[]> {
   try {
-    const response: Response = await fetch(
+    const response: Response = await fetch_(
       `${gRuntimeConfiguration.API_ROOT}/api/v1/network-interfaces?recurse=true`,
       kFetchOptions_
     );
@@ -207,7 +229,7 @@ export async function fetchNetworkInterface(
   id: string
 ): Promise<INetworkInterface> {
   try {
-    const response: Response = await fetch(
+    const response: Response = await fetch_(
       `${gRuntimeConfiguration.API_ROOT}/api/v1/network-interfaces/${id}`,
       kFetchOptions_
     );
@@ -232,7 +254,7 @@ async function fetchHistory_<ROW extends IHistoryRowFields>(
   patchObject: (row: ROW) => void
 ): Promise<ROW[]> {
   try {
-    const response: Response = await fetch(
+    const response: Response = await fetch_(
       `${gRuntimeConfiguration.API_ROOT}/api/v1/${kind}/${id}/history`,
       kFetchOptions_
     );
@@ -278,7 +300,7 @@ export async function fetchNetworkInterfaceHistory(
 
 export async function rescanDevice(deviceID: string): Promise<void> {
   try {
-    const response: Response = await fetch(
+    const response: Response = await fetch_(
       `${gRuntimeConfiguration.API_ROOT}/api/v1/operations/scan/FullRescan?deviceID=${deviceID}`,
       kFetchOptions_
     );
@@ -305,7 +327,7 @@ export async function fetchMeasurements(
       ? `devices/${of.device}/measurements`
       : `networks/${of.network}/measurements`;
   try {
-    const response: Response = await fetch(
+    const response: Response = await fetch_(
       `${gRuntimeConfiguration.API_ROOT}/api/v1/${path}?day=${day}`,
       kFetchOptions_
     );
@@ -333,7 +355,7 @@ export async function fetchRecentMeasurements(
       ? `devices/${of.device}/measurements/recent`
       : `networks/${of.network}/measurements/recent`;
   try {
-    const response: Response = await fetch(
+    const response: Response = await fetch_(
       `${gRuntimeConfiguration.API_ROOT}/api/v1/${path}`,
       kFetchOptions_
     );
@@ -354,7 +376,7 @@ export async function fetchNetworkHealth(
   networkID: string
 ): Promise<INetworkHealth> {
   try {
-    const response: Response = await fetch(
+    const response: Response = await fetch_(
       `${gRuntimeConfiguration.API_ROOT}/api/v1/networks/${networkID}/health`,
       kFetchOptions_
     );
@@ -372,7 +394,7 @@ export async function fetchNetworkHealth(
 
 export async function fetchSettings(): Promise<ISettings> {
   try {
-    const response: Response = await fetch(
+    const response: Response = await fetch_(
       `${gRuntimeConfiguration.API_ROOT}/api/v1/settings`,
       kFetchOptions_
     );
@@ -387,7 +409,7 @@ export async function fetchSettings(): Promise<ISettings> {
 // the settings as stored - or throws, with the server's reason when it refuses them
 export async function putSettings(settings: ISettings): Promise<ISettings> {
   try {
-    const response: Response = await fetch(
+    const response: Response = await fetch_(
       `${gRuntimeConfiguration.API_ROOT}/api/v1/settings`,
       {
         ...kFetchOptions_,
@@ -414,7 +436,7 @@ export async function putSettings(settings: ISettings): Promise<ISettings> {
 
 export async function fetchInstanceSettings(): Promise<IInstanceSettings> {
   try {
-    const response: Response = await fetch(
+    const response: Response = await fetch_(
       `${gRuntimeConfiguration.API_ROOT}/api/v1/settings/instance`,
       kFetchOptions_
     );
@@ -428,7 +450,7 @@ export async function fetchInstanceSettings(): Promise<IInstanceSettings> {
 
 async function patchCallHelper_(url: string, ops: object[]): Promise<void> {
   try {
-    const response: Response = await fetch(url, {
+    const response: Response = await fetch_(url, {
       ...kFetchOptions_,
       method: 'PATCH',
       headers: {
@@ -559,7 +581,7 @@ export async function fetchDevices(
       )}`
     : `${gRuntimeConfiguration.API_ROOT}/api/v1/devices`;
   try {
-    const response: Response = await fetch(url, kFetchOptions_);
+    const response: Response = await fetch_(url, kFetchOptions_);
     throwIfError_(response);
     const data = await response.json();
     // should validate array of strings (using json schema)
@@ -576,7 +598,7 @@ export async function fetchDevices(
 // every device, with its details (GET /api/v1/devices?recurse=true)
 export async function fetchAllDevices(): Promise<IDevice[]> {
   try {
-    const response: Response = await fetch(
+    const response: Response = await fetch_(
       `${gRuntimeConfiguration.API_ROOT}/api/v1/devices?recurse=true`,
       kFetchOptions_
     );
@@ -596,7 +618,7 @@ export async function fetchAllDevices(): Promise<IDevice[]> {
 // fresh: past the browser's cache, which the API lets keep a device for seconds - as after a change to it
 export async function fetchDevice(id: string, fresh = false): Promise<IDevice> {
   try {
-    const response: Response = await fetch(
+    const response: Response = await fetch_(
       `${gRuntimeConfiguration.API_ROOT}/api/v1/devices/${id}`,
       fresh ? { ...kFetchOptions_, cache: 'no-cache' } : kFetchOptions_
     );
@@ -612,7 +634,7 @@ export async function fetchDevice(id: string, fresh = false): Promise<IDevice> {
 
 export async function fetchAboutInfo(): Promise<IAbout> {
   try {
-    const response: Response = await fetch(
+    const response: Response = await fetch_(
       `${gRuntimeConfiguration.API_ROOT}/api/v1/about`,
       kFetchOptions_
     );

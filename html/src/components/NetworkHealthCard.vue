@@ -22,7 +22,7 @@ import {
   GetNetworkLink,
   GetNetworkName,
 } from 'src/models/network/Utils';
-import { PluralizeNoun } from 'src/utils/Linguistics';
+import { PluralizeNoun, TimeText } from 'src/utils/Linguistics';
 import { fetchNetworkHealth, fetchRecentMeasurements } from 'src/proxy/API';
 import { kPublicHostOperators } from 'src/utils/PublicHosts';
 import {
@@ -96,16 +96,6 @@ onUnmounted(() => clearInterval(timer));
 const stale = computed(
   () => loadError.value !== undefined && health.value !== undefined
 );
-function timeText(d: Date): string {
-  return d.toDateString() === new Date().toDateString()
-    ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    : d.toLocaleString([], {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-}
 const errorText = computed((): string | undefined => {
   const e = loadError.value;
   if (e === undefined) {
@@ -116,7 +106,7 @@ const errorText = computed((): string | undefined => {
       ? 'No answer from WTF'
       : `An error from WTF: ${e.message}`;
   }
-  const since = timeText(answeredAt.value);
+  const since = TimeText(answeredAt.value);
   return `${
     e.noAnswer
       ? `No answer from WTF since ${since}`
