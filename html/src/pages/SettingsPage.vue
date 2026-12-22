@@ -475,12 +475,6 @@ const kRememberedViews_: { page: string; what: string }[] = [
                 </q-item-section>
               </q-item>
             </q-list>
-            <div class="note">
-              <q-icon name="mdi-information-outline" /> Probes (but DNS) need
-              raw ICMP sockets: on Linux and macOS, WTF running as root (as the
-              installed service does); Windows lets any process probe. Without
-              them probes are off, with a warning.
-            </div>
           </q-card-section>
 
           <q-card-section :class="{ faded: !m.internet }">

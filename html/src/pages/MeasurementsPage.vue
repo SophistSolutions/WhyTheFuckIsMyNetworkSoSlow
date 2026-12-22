@@ -324,7 +324,7 @@ const emptyTabMessage = computed((): string | undefined => {
     case 'roundTrip':
       return probed.value.length > 0
         ? undefined
-        : 'Nothing probed on this day. On Linux and macOS, probing needs WTF running as root; what is probed is in Settings.';
+        : 'Nothing probed on this day. What is probed is in Settings; on Linux without root, the system may not allow probes.';
     case 'dns':
       return dns.value.length > 0
         ? undefined
@@ -856,8 +856,8 @@ const readSummaries = computed(() =>
             traffic from this host.
           </template>
           <template v-else>
-            Nothing measured on this day. WTF measures every few minutes (see
-            Settings); on Linux and macOS, probing needs WTF running as root.
+            Nothing measured on this day. WTF measures every few minutes; what
+            it measures is in Settings.
           </template>
         </q-card-section>
       </q-card>

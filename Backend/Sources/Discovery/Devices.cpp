@@ -1518,9 +1518,10 @@ namespace {
 
                         {
                             // also add check for ICMP PING
-                            Frameworks::NetworkMonitor::Ping::Pinger p{ia};
                             try {
-                                auto r = p.RunOnce (); //incomplete
+                                // in the try, as making it throws where this process may not ping: the port scan's results still count
+                                Frameworks::NetworkMonitor::Ping::Pinger p{ia};
+                                auto                                     r = p.RunOnce (); //incomplete
                                 // @todo document TTL arg to Pinger...
                                 scanResults.fDiscoveredOpenPorts.Add (L"icmp:ping"sv);
                             }

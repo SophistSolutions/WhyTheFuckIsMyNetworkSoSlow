@@ -220,8 +220,8 @@ namespace {
 
     /*
      *  A burst of probes: each sent when, and its round-trip time in milliseconds (none if not answered) - or nullopt if
-     *  this process cannot probe at all: that needs raw ICMP sockets, so root on Linux and macOS (as the installed service
-     *  is); Windows lets any process probe.
+     *  this process cannot probe at all: on Linux without root, where net.ipv4.ping_group_range leaves out its group
+     *  (@see Ping::Pinger).
      */
     optional<Sequence<MeasurementSample>> Burst_ (const Probe_& probe, const MeasurementOptions& options)
     {
@@ -240,7 +240,7 @@ namespace {
             }
             static once_flag sWarned_;
             call_once (sWarned_, [] () {
-                Logger::sThe.Log (Logger::eWarning, "Measurements: cannot probe ({}) - probing needs raw ICMP sockets: root, on Linux and macOS"_f,
+                Logger::sThe.Log (Logger::eWarning, "Measurements: cannot probe ({}) - on Linux that needs root, or net.ipv4.ping_group_range to include WTF's group"_f,
                                   current_exception ());
             });
             return nullopt;
@@ -393,14 +393,24 @@ namespace {
      *  The ISP's first router: the first hop past the gateway, toward a public host, with a public address - so not a
      *  second router in the house, as an ISP's own often is (192.168.1.1 behind the user's router, say) - found as
      *  traceroute finds hops. A hop that does not answer is passed over. Its address and TTL, or nullopt if no hop
-     *  within kMaxISPHopTTL_ answers so.
+     *  within kMaxISPHopTTL_ answers so, or if this process cannot probe (@see Burst_, which warns of that).
      */
     optional<pair<InternetAddress, unsigned int>> FindISPRouter_ ()
     {
-        Ping::Pinger pinger{kPathProbeTarget_, Ping::Options{.fTimeout = kPathProbeTimeout_}};
+        optional<Ping::Pinger> pinger;
+        try {
+            pinger.emplace (kPathProbeTarget_, Ping::Options{.fTimeout = kPathProbeTimeout_});
+        }
+        catch (const Thread::AbortException&) {
+            Execution::ReThrow ();
+        }
+        catch (...) {
+            DbgTrace ("Measurements: cannot look for the ISP's router: {}"_f, current_exception ());
+            return nullopt;
+        }
         for (unsigned int ttl = 2; ttl <= kMaxISPHopTTL_; ++ttl) {
             try {
-                (void)pinger.RunOnce (ttl);
+                (void)pinger->RunOnce (ttl);
                 return nullopt; // reached the target, with no public router before it
             }
             catch (const Thread::AbortException&) {

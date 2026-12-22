@@ -64,9 +64,10 @@ namespace {
         Debug::TraceContextSuppressor traceSuppress;
 #endif
         // also add check for ICMP PING
-        Frameworks::NetworkMonitor::Ping::Pinger p{ia};
         try {
-            auto r = p.RunOnce (); //incomplete
+            // in the try, as making it throws where this process may not ping: the caller's TCP scans can still find ia
+            Frameworks::NetworkMonitor::Ping::Pinger p{ia};
+            auto                                     r = p.RunOnce (); //incomplete
             results->fDiscoveredOpenPorts.Add ("icmp:ping"sv);
             results->fIncludedICMP = true;
         }

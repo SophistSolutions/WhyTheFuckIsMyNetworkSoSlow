@@ -371,8 +371,8 @@ the router over UPnP IGD.
   public hosts is not real loss.
 - Public hosts and the ISP hop are probed through the default route, so they measure the network that holds it.
   Probing through each interface (binding the source address) can come later.
-- Probes need raw ICMP sockets: root on Linux and macOS, as WTF runs when installed; Windows lets any process probe.
-  Without them they are off, with a warning.
+- Probes need no special rights, except on Linux: there, WTF must run as root, or in a group that the system's
+  `net.ipv4.ping_group_range` includes (systemd's default includes every group). Otherwise probes are off, with a warning.
 - Stroika reads traffic counters on Windows and Linux only: traffic on macOS needs a Stroika issue. On macOS Wi-Fi has
   no receive rate (CoreWLAN gives none), and no access point MAC for a daemon (that needs Location Services permission).
 
