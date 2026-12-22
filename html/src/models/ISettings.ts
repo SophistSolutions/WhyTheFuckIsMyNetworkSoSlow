@@ -5,6 +5,7 @@ export interface IMeasurementSettings {
   gateways: boolean;
   isp: boolean;
   internet: boolean;
+  dns: boolean; // time DNS lookups
   wifi: boolean;
   traffic: boolean;
   watchedDevices: boolean; // probe the devices watched (each device's own setting), at the addresses each has now

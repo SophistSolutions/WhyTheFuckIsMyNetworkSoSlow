@@ -46,6 +46,7 @@ interface IMeasurementKind_ {
     | 'gateways'
     | 'isp'
     | 'internet'
+    | 'dns'
     | 'watchedDevices'
     | 'wifi'
     | 'traffic'; // none: planned
@@ -67,6 +68,12 @@ const kProbes_: IMeasurementKind_[] = [
     explanation:
       "The public hosts below - three operators, so one's bad day is not taken for the network's.",
     field: 'internet',
+  },
+  {
+    name: 'DNS',
+    explanation:
+      "How long this host's DNS lookups take: a few names made up in well-known domains (e.g. github.io), which no cache knows, and a few popular ones (e.g. www.google.com), often cached.",
+    field: 'dns',
   },
   {
     name: 'Watched devices',
@@ -468,10 +475,10 @@ const kRememberedViews_: { page: string; what: string }[] = [
               </q-item>
             </q-list>
             <div class="note">
-              <q-icon name="mdi-information-outline" /> Probes need raw ICMP
-              sockets: on Linux and macOS, WTF running as root (as the installed
-              service does); Windows lets any process probe. Without them probes
-              are off, with a warning.
+              <q-icon name="mdi-information-outline" /> Probes (but DNS) need
+              raw ICMP sockets: on Linux and macOS, WTF running as root (as the
+              installed service does); Windows lets any process probe. Without
+              them probes are off, with a warning.
             </div>
           </q-card-section>
 

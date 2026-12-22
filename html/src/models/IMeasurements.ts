@@ -6,6 +6,8 @@ export type MeasurementKind =
   | 'ISP' // round-trip time to the ISP's first router, ms
   | 'Internet' // round-trip time to a public host, ms
   | 'Device' // round-trip time to a device the user watches, ms
+  | 'DNS' // time to look up a made-up name, which no cache knows, ms
+  | 'DNS-Popular' // time to look up a name many use, often cached, ms
   | 'WiFi-Signal-Quality' // %
   | 'WiFi-Receive-Rate' // bit/s
   | 'WiFi-Transmit-Rate' // bit/s
@@ -57,7 +59,7 @@ export interface IProbedHealth {
  *  Measurements::Health)
  */
 export interface INetworkHealth {
-  hops: IProbedHealth[]; // Gateway, ISP, Internet, in that order
+  hops: IProbedHealth[]; // Gateway, ISP, Internet, in that order - then DNS
   watchedDevices?: IProbedHealth[];
   status: HealthStatus;
   troubleAt?: MeasurementKind;
@@ -72,7 +74,7 @@ export interface IMeasurementSeries {
   networkAddresses?: string[];
   gateways?: string[];
   gatewayHardwareAddresses?: string[];
-  target?: string; // what is probed - none for what is read from the OS
+  target?: string; // what is probed - none for DNS lookups, and what is read from the OS
   targetHardwareAddress?: string; // for Wi-Fi, the access point's (its BSSID)
   ssid?: string; // for Wi-Fi, the network's name
 }

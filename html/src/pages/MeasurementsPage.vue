@@ -2,7 +2,7 @@
 /**
  *  The Measurements page: one local day's measurements (GET /api/v1/measurements?day= - its days are UTC, so the two the
  *  local day overlaps are read), as charts - the probed series' round-trip times (a statistic of each interval's burst)
- *  and loss; then what is read from this host's OS, its Wi-Fi and traffic - and a summary of each series. Today's
+ *  and loss, and how long DNS lookups took; then what is read from this host's OS, its Wi-Fi and traffic - and a summary of each series. Today's
  *  refreshes every minute. With ?device=ID or ?network=ID, only that device's or network's (from its measurements API);
  *  ?tab= opens a tab.
  */
@@ -34,6 +34,8 @@ import {
   IPoint,
   IReadoutParam,
   ISeries,
+  kDNSKinds,
+  kFailedLookupMarksName,
   kGrid,
   kKindNames,
   kProbedKinds,
@@ -65,9 +67,10 @@ const kStatistics_: { label: string; value: Statistic_ }[] = [
 const kRefreshInterval_ = 60 * 1000;
 
 // The page's tabs - one per section, and All for every section at once
-type Tab_ = 'roundTrip' | 'wifi' | 'traffic' | 'bySeries' | 'all';
+type Tab_ = 'roundTrip' | 'dns' | 'wifi' | 'traffic' | 'bySeries' | 'all';
 const kTabs_: { name: Tab_; label: string }[] = [
   { name: 'roundTrip', label: 'Round-trip time and loss' },
+  { name: 'dns', label: 'DNS' },
   { name: 'wifi', label: 'Wi-Fi' },
   { name: 'traffic', label: 'Traffic' },
   { name: 'bySeries', label: 'By series' },
@@ -89,7 +92,7 @@ if (!kStatistics_.some((s) => s.value === pageUserOptions.value.Statistic)) {
 }
 // Today's last hour - each probe and each reading, which WTF keeps in memory - in place of the day's charts
 const lastHour = ref(false);
-const kLastHourSections_ = ['roundTrip', 'wifi', 'traffic'] as const;
+const kLastHourSections_ = ['roundTrip', 'dns', 'wifi', 'traffic'] as const;
 const lastHourSections = computed(() =>
   kLastHourSections_.filter(
     (s) =>
@@ -278,6 +281,7 @@ function seriesOf_(kinds: MeasurementKind[]): ISeries[] {
   return seriesOfKinds(allSeries.value, kinds);
 }
 const probed = computed(() => seriesOf_(kProbedKinds));
+const dns = computed(() => seriesOf_(kDNSKinds));
 const wifiSignal = computed(() => seriesOf_(['WiFi-Signal-Quality']));
 const wifiRates = computed(() =>
   seriesOf_(['WiFi-Receive-Rate', 'WiFi-Transmit-Rate'])
@@ -291,7 +295,9 @@ const trouble = computed(() =>
   seriesOf_(kTroubleKinds).filter((s) => s.points.some((p) => (p.max ?? 0) > 0))
 );
 const readFromOS = computed(() =>
-  allSeries.value.filter((s) => !kProbedKinds.includes(s.kind))
+  allSeries.value.filter(
+    (s) => !kProbedKinds.includes(s.kind) && !kDNSKinds.includes(s.kind)
+  )
 );
 const hasTroubleSeries = computed(() =>
   allSeries.value.some((s) => kTroubleKinds.includes(s.kind))
@@ -305,6 +311,7 @@ const emptyTabMessage = computed((): string | undefined => {
   if (measuredOf.value !== undefined) {
     const has = {
       roundTrip: probed.value.length > 0,
+      dns: dns.value.length > 0,
       wifi: wifiSignal.value.length > 0,
       traffic: traffic.value.length > 0 || hasTroubleSeries.value,
     };
@@ -318,6 +325,10 @@ const emptyTabMessage = computed((): string | undefined => {
       return probed.value.length > 0
         ? undefined
         : 'Nothing probed on this day. On Linux and macOS, probing needs WTF running as root; what is probed is in Settings.';
+    case 'dns':
+      return dns.value.length > 0
+        ? undefined
+        : 'No DNS lookups timed on this day: WTF times some with each burst of probes, unless DNS is off in Settings.';
     case 'wifi':
       return wifiSignal.value.length > 0
         ? undefined
@@ -332,13 +343,22 @@ const emptyTabMessage = computed((): string | undefined => {
 });
 
 // The charts, each with its series' IDs suffixed by its name; those of one section share a time picked
-type Chart_ = 'rtt' | 'loss' | 'signal' | 'rate' | 'traffic' | 'trouble';
-type Section_ = 'probed' | 'wifi' | 'traffic';
+type Chart_ =
+  | 'rtt'
+  | 'loss'
+  | 'dns'
+  | 'signal'
+  | 'rate'
+  | 'traffic'
+  | 'trouble';
+type Section_ = 'probed' | 'dns' | 'wifi' | 'traffic';
 function section_(chart: Chart_): Section_ {
   switch (chart) {
     case 'rtt':
     case 'loss':
       return 'probed';
+    case 'dns':
+      return 'dns';
     case 'signal':
     case 'rate':
       return 'wifi';
@@ -350,6 +370,8 @@ function seriesOfSection_(section: Section_): ISeries[] {
   switch (section) {
     case 'probed':
       return probed.value;
+    case 'dns':
+      return dns.value;
     case 'wifi':
       return [...wifiSignal.value, ...wifiRates.value];
     default:
@@ -361,6 +383,7 @@ function seriesOfSection_(section: Section_): ISeries[] {
 function chartValueText_(chart: Chart_, s: ISeries, p: IPoint): string {
   switch (chart) {
     case 'rtt':
+    case 'dns':
       return roundTripText(s.kind, p, p[statistic.value]);
     case 'loss':
       return `${Math.round(lossPercent(p))}%`;
@@ -458,12 +481,21 @@ const details = computed(() => {
             f(p.jitter),
             `${Math.round(lossPercent(p))}% (${p.answered} of ${p.tried})`,
           ]
+        : section === 'dns'
+        ? [
+            f(p.average),
+            f(p.min),
+            f(p.max),
+            `${p.tried - p.answered} of ${p.tried}`,
+          ]
         : [f(p.average), f(p.min), f(p.max), `${p.answered} of ${p.tried}`];
     return [
       {
         id: s.id,
         name:
-          section === 'probed' ? s.name : `${s.name}: ${kKindNames[s.kind]}`,
+          section === 'probed' || section === 'dns'
+            ? s.name
+            : `${s.name}: ${kKindNames[s.kind]}`,
         detail: s.detail,
         cells,
         intervalSeconds: p.intervalSeconds,
@@ -480,6 +512,8 @@ const details = computed(() => {
     columns:
       section === 'probed'
         ? ['Probed', 'Average', 'Min', 'p95', 'Max', 'Jitter', 'Loss']
+        : section === 'dns'
+        ? ['Looked up', 'Average', 'Min', 'Max', 'Failed']
         : ['Read from the OS', 'Average', 'Min', 'Max', 'Samples'],
     rows,
   };
@@ -506,15 +540,20 @@ function lines_(
   }));
 }
 
-// whether the round-trip chart's legend shows the lost probes' key (the lines hide their own marks)
-const roundTripLegend = ref<Record<string, boolean>>({});
-const roundTripOption = computed(() => {
+// Times, as lines of the statistic chosen, with a mark where some were lost (keyName: what the marks are, in the legend).
+// legendShown: whether the legend shows the marks' key (the lines hide their own marks)
+function timesOption_(
+  chart: Chart_,
+  list: ISeries[],
+  legendShown: Record<string, boolean>,
+  keyName?: string
+) {
   const value = (p: IPoint) => p[statistic.value];
-  const marks = lossMarks(probed.value, value, roundTripLegend.value);
+  const marks = lossMarks(list, value, legendShown, keyName);
   const series = [
-    ...lines_('rtt', probed.value, value).map((line, i) => ({
+    ...lines_(chart, list, value).map((line, i) => ({
       ...line,
-      markPoint: marks.markPointOf(probed.value[i]),
+      markPoint: marks.markPointOf(list[i]),
     })),
     ...marks.key,
   ];
@@ -530,7 +569,15 @@ const roundTripOption = computed(() => {
     },
     series,
   };
-});
+}
+const roundTripLegend = ref<Record<string, boolean>>({});
+const roundTripOption = computed(() =>
+  timesOption_('rtt', probed.value, roundTripLegend.value)
+);
+const dnsLegend = ref<Record<string, boolean>>({});
+const dnsOption = computed(() =>
+  timesOption_('dns', dns.value, dnsLegend.value, kFailedLookupMarksName)
+);
 
 const lossOption = computed(() => ({
   ...commonOption.value,
@@ -660,13 +707,13 @@ function maxOf_(values: number[]): number | undefined {
   return values.length === 0 ? undefined : Math.max(...values);
 }
 const probedSummaries = computed(() =>
-  probed.value.map((s) => {
+  [...probed.value, ...dns.value].map((s) => {
     const tried = s.points.reduce((sum, p) => sum + p.tried, 0);
     const answered = s.points.reduce((sum, p) => sum + p.answered, 0);
     const f = (v: number | undefined) => formatValue(s.kind, v);
     return {
       id: s.id,
-      name: s.name,
+      name: kDNSKinds.includes(s.kind) ? `DNS: ${s.name}` : s.name,
       detail: s.detail,
       intervals: s.points.length,
       intervalsWithLoss: s.points.filter((p) => p.answered < p.tried).length,
@@ -805,8 +852,8 @@ const readSummaries = computed(() =>
             Nothing measured of {{ measuredOfText }} on this day. WTF probes
             each network's gateways, the devices you watch (on a device's
             Details tab), and the ISP and public hosts through the network
-            holding the default route; it reads Wi-Fi and traffic from this
-            host.
+            holding the default route; it times DNS lookups, and reads Wi-Fi and
+            traffic from this host.
           </template>
           <template v-else>
             Nothing measured on this day. WTF measures every few minutes (see
@@ -892,6 +939,50 @@ const readSummaries = computed(() =>
           </q-card-section>
         </q-card>
       </template>
+
+      <q-card v-if="shows_('dns') && dns.length > 0" class="pageCard chartCard">
+        <q-card-section class="row items-center q-pb-none">
+          <div class="text-h6">DNS lookups</div>
+          <q-space />
+          <q-btn-toggle
+            v-model="pageUserOptions.Statistic"
+            :options="kStatistics_"
+            dense
+            no-caps
+            unelevated
+            toggle-color="primary"
+            class="statisticToggle"
+          />
+        </q-card-section>
+        <q-card-section class="caption q-pt-xs">
+          How long {{ hosts }} lookups took: a few of each kind with each burst
+          of probes, as their
+          {{ kStatistics_.find((s) => s.value === statistic)?.label }}. New
+          names are made up, so no cache knows them: the DNS server must ask
+          others, as when a site is opened for the first time. Popular names are
+          often in the cache of this host, or of the DNS server. If only new
+          names are slow, the trouble is past the DNS server; if both are, it is
+          the server, or the way to it. A red mark: failed lookups. Click a time
+          for the details.
+        </q-card-section>
+        <q-card-section class="q-pt-none">
+          <div class="roundTripChart">
+            <EChart
+              :option="dnsOption"
+              group="measurements"
+              @pick="(x: number) => pin_('dns', x)"
+              @legend="(shown) => (dnsLegend = shown)"
+            />
+          </div>
+          <MeasurementsDetails
+            v-if="details?.chart === 'dns'"
+            :title="details.title"
+            :columns="details.columns"
+            :rows="details.rows"
+            @close="pinned = undefined"
+          />
+        </q-card-section>
+      </q-card>
 
       <q-card
         v-if="shows_('wifi') && wifiSignal.length > 0"

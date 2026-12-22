@@ -8,6 +8,7 @@
 #include <concepts>
 #include <mutex>
 #include <numeric>
+#include <random>
 #include <vector>
 
 #include "Stroika/Foundation/Characters/StringBuilder.h"
@@ -20,6 +21,7 @@
 #include "Stroika/Foundation/Execution/Synchronized.h"
 #include "Stroika/Foundation/Execution/Thread.h"
 #include "Stroika/Foundation/Execution/WaitableEvent.h"
+#include "Stroika/Foundation/IO/Network/DNS.h"
 #include "Stroika/Foundation/IO/Network/InternetProtocol/ICMP.h"
 #include "Stroika/Foundation/Time/Realtime.h"
 
@@ -58,6 +60,11 @@ namespace NetworkInstrument = Stroika::Frameworks::SystemPerformance::Instrument
 bool MeasurementSeries::IsProbed () const
 {
     return fKind == Kind::eGateway or fKind == Kind::eISP or fKind == Kind::eInternet or fKind == Kind::eDevice;
+}
+
+bool MeasurementSeries::IsDNS () const
+{
+    return fKind == Kind::eDNS or fKind == Kind::eDNSPopular;
 }
 
 String MeasurementSeries::GetCanonicalText () const
@@ -144,6 +151,17 @@ namespace {
     // how often to look for the ISP's first router again, when none was found
     constexpr Time::DurationSeconds kISPHopRetry_{1h};
 
+    // A burst's DNS lookups: one of each name, fProbeSpacing apart (each is sent to others' servers, so not as many as the
+    // probes). A trailing dot marks a name as complete, so the resolver does not also try it in the search domains.
+    //
+    // Any name made up in these domains has an address - whoever has a site there gets a name - so the answer to one shows
+    // that DNS works, and no cache can give it. (A made-up name that does not exist would not do: the OS gives the same
+    // answer when it cannot reach a DNS server.)
+    constexpr string_view kDNSMadeUpNameDomains_[]{"github.io."sv, "blogspot.com."sv, "wordpress.com."sv, "netlify.app."sv, "myshopify.com."sv};
+    constexpr string_view kDNSPopularNames_[]{"www.google.com."sv, "www.microsoft.com."sv, "www.amazon.com."sv, "www.apple.com."sv, "www.cloudflare.com."sv};
+    // over 5 seconds, which many resolvers wait for one DNS server before asking the next: so that lookup counts as slow, not lost
+    constexpr Time::DurationSeconds kDNSTimeout_{8s};
+
     Synchronized<MeasurementOptions>                                     sOptions_;
     Synchronized<function<Set<InternetAddress> ()>>                      sWatchedDeviceAddresses_; // SetWatchedDeviceAddresses
     unique_ptr<Execution::WaitableEvent>                                 sOptionsChanged_;         // while the Activator exists
@@ -153,10 +171,10 @@ namespace {
     Thread::Ptr                                                                         sSamplesThread_;
 
     // What a burst probes: its series' target - or, with fTTL, toward fPingTarget with that TTL, answered by the series'
-    // target's TTL-expired reply (as traceroute times a hop)
+    // target's TTL-expired reply (as traceroute times a hop). A DNS series has no target: its burst is lookups.
     struct Probe_ {
         MeasurementSeries      fSeries;
-        InternetAddress        fPingTarget;
+        InternetAddress        fPingTarget{};
         optional<unsigned int> fTTL;
     };
 
@@ -253,6 +271,44 @@ namespace {
             }
             result += MeasurementSample{.fAt = sent, .fValue = rtt};
             Execution::SleepUntil (start + options.fProbeSpacing);
+        }
+        return result;
+    }
+
+    // a name in domain nobody has looked up before
+    String MakeUpName_ (string_view domain)
+    {
+        random_device rd;
+        return "wtf-{:08x}{:08x}.{}"_f(static_cast<uint32_t> (rd ()), static_cast<uint32_t> (rd ()), String{domain});
+    }
+
+    /*
+     *  A burst of DNS lookups, one after another: each started when, and how long it took in milliseconds (none if it failed,
+     *  or got no answer within kDNSTimeout_). madeUpNames: of names made up in kDNSMadeUpNameDomains_; else of kDNSPopularNames_.
+     */
+    Sequence<MeasurementSample> DNSBurst_ (const DNS::Ptr& resolver, bool madeUpNames, const MeasurementOptions& options)
+    {
+        span<const string_view> names = madeUpNames ? span<const string_view>{kDNSMadeUpNameDomains_} : span<const string_view>{kDNSPopularNames_};
+        auto name = [&] (size_t i) { return madeUpNames ? MakeUpName_ (names[i % names.size ()]) : String{names[i % names.size ()]}; };
+        Sequence<MeasurementSample> result;
+        for (size_t i = 0; i < names.size (); ++i) {
+            DateTime               sent       = DateTime::NowUTC ();
+            Time::TimePointSeconds burstStart = Time::GetTickCount ();
+            optional<double>       took; // none: not answered
+            // twice, with another name, before it counts as lost: one domain may go away, or stop answering for such names
+            for (size_t n : {i, i + 1}) {
+                Time::TimePointSeconds start  = Time::GetTickCount ();
+                auto                   answer = resolver.GetHostAddressesQuietly (name (n));
+                if (answer) {
+                    took = (Time::GetTickCount () - start).count () * 1000;
+                    break;
+                }
+                if (answer.error ().code () == errc::timed_out) {
+                    break; // DNS itself, not that name
+                }
+            }
+            result += MeasurementSample{.fAt = sent, .fValue = took};
+            Execution::SleepUntil (burstStart + options.fProbeSpacing);
         }
         return result;
     }
@@ -414,14 +470,14 @@ namespace {
 
     /*
      *  What to probe now: each network's gateways, the devices the user watches, and through the network holding the
-     *  default route the ISP's first router and the public hosts - as options say, and over IPv4 only, as Stroika's Ping
-     *  is (v3.0d25).
+     *  default route the ISP's first router, the public hosts, and DNS lookups - as options say, and over IPv4 only, as
+     *  Stroika's Ping is (v3.0d25).
      */
     Sequence<Probe_> CurrentProbes_ (const MeasurementOptions& options, optional<ISPHop_>* ispHop)
     {
         Sequence<Network>            networks   = NetworksMgr::sThe.CollectActiveNetworks ();
         Collection<NetworkInterface> interfaces = NetworkInterfacesMgr::sThe.CollectAllNetworkInterfaces ();
-        auto                         label      = [&] (MeasurementSeries::Kind kind, const Network& n, const InternetAddress& target) {
+        auto                         label = [&] (MeasurementSeries::Kind kind, const Network& n, const optional<InternetAddress>& target) {
             Set<String> networkInterfaces;
             for (const NetworkInterface& i : interfaces) {
                 if (n.fAttachedNetworkInterfaces.Contains (i.fGUID)) {
@@ -457,7 +513,7 @@ namespace {
                 }
             }
         }
-        if (options.fISP or (options.fInternet and not options.fPublicHosts.empty ())) {
+        if (options.fISP or options.fDNS or (options.fInternet and not options.fPublicHosts.empty ())) {
             if (optional<Network> n = DefaultRouteNetwork_ (networks)) {
                 if (options.fISP) {
                     if (optional<pair<InternetAddress, unsigned int>> router = ISPRouter_ (*n, ispHop)) {
@@ -469,6 +525,11 @@ namespace {
                 if (options.fInternet) {
                     for (const InternetAddress& h : options.fPublicHosts) {
                         result += Probe_{.fSeries = label (MeasurementSeries::Kind::eInternet, *n, h), .fPingTarget = h};
+                    }
+                }
+                if (options.fDNS) {
+                    for (MeasurementSeries::Kind kind : {MeasurementSeries::Kind::eDNS, MeasurementSeries::Kind::eDNSPopular}) {
+                        result += Probe_{.fSeries = label (kind, *n, nullopt)};
                     }
                 }
             }
@@ -494,6 +555,9 @@ namespace {
     {
         Debug::TraceContextBumper ctx{"Discovery::ProbesLoop_"};
         optional<ISPHop_>         ispHop;
+        // its own, not DNS::sThe: the lookups of devices' names use that one's few threads, and these would wait for them. More
+        // threads than bursts, as a lookup given up holds its thread until the OS gives up too.
+        const DNS::Ptr dnsResolver = DNS::NativePlatform::New ({{.fTimeout = kDNSTimeout_}, 4});
         while (true) {
             try {
                 MeasurementOptions options = sOptions_.load ();
@@ -514,8 +578,15 @@ namespace {
                 });
                 for (const Probe_& p : probes) {
                     bursts += Thread::New (
-                        [&finished, &options, p, start] () {
-                            if (optional<Sequence<MeasurementSample>> samples = Burst_ (p, options)) {
+                        [&finished, &options, &dnsResolver, p, start] () {
+                            if (p.fSeries.IsDNS ()) {
+                                Sequence<MeasurementSample> samples =
+                                    DNSBurst_ (dnsResolver, p.fSeries.fKind == MeasurementSeries::Kind::eDNS, options);
+                                // no jitter: each lookup is of another name
+                                finished.rwget ()->Append (make_pair (p.fSeries, Summarize_ (start, options.fInterval, Values_ (samples), false)));
+                                KeepRecent_ (p.fSeries, samples);
+                            }
+                            else if (optional<Sequence<MeasurementSample>> samples = Burst_ (p, options)) {
                                 finished.rwget ()->Append (make_pair (p.fSeries, Summarize_ (start, options.fInterval, Values_ (*samples), true)));
                                 KeepRecent_ (p.fSeries, *samples);
                             }

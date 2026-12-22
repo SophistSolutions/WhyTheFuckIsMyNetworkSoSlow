@@ -427,7 +427,7 @@ namespace {
 
     /*
      *  Whether a series measures the device id names: probing it, at an address it has on the network the series was
-     *  measured on - or, for this host's device, read from its OS. nullopt if there is no such device.
+     *  measured on - or, for this host's device, read from its OS, or its DNS lookups. nullopt if there is no such device.
      */
     optional<SeriesFilter_> DeviceSeriesFilter_ (const GUID& id)
     {
@@ -438,7 +438,8 @@ namespace {
             return nullopt;
         }
         auto networkRollups = RollupSummary_::RolledUpNetworks::GetCached (sDBAccessMgr_.get ());
-        // what is read from the OS is this host's: WTF stores only what it measured itself (Documentation/Design.md, Peers)
+        // what is read from the OS, and DNS lookups through it, are this host's: WTF stores only what it measured itself
+        // (Documentation/Design.md, Peers)
         bool isThisHost = ThisHostRollupID_ (deviceRollups) == device->fID;
         return [=] (const Measurements::Series& s) {
             if (not s.fTarget) {
@@ -534,6 +535,8 @@ namespace {
                 return {30, 100};
             case Kind_::eInternet:
                 return {60, 150};
+            case Kind_::eDNS:
+                return {150, 500}; // the DNS server asks others, some far away
             default:
                 return {50, 200}; // a watched device: often on Wi-Fi, often asleep
         }
@@ -647,7 +650,9 @@ optional<Measurements::Health> IntegratedModel::Mgr::GetNetworkHealth (const GUI
         }
         normalPast = normalPast or normal;
     }
-    // where the trouble starts: the nearest hop not normal
+    // after them, as it is no hop: DNS working says nothing of the ISP's router or the public hosts, nor they of it
+    result.fHops += JudgeProbed_ (Kind_::eDNS, [] (const Measurements::Series& s) { return s.fKind == Kind_::eDNS; }, recent, past, now);
+    // where the trouble starts: the nearest hop not normal - DNS only if every hop is
     if (result.fHops.All ([] (const Measurements::Health::Probed& h) { return h.fStatus == HealthStatus_::eNone; })) {
         result.fStatus = HealthStatus_::eNone;
     }

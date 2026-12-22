@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- *  Measurements as one chart - round-trip times, Wi-Fi signal or traffic, a toggle choosing among those there are -
+ *  Measurements as one chart - round-trip times, DNS lookups, Wi-Fi signal or traffic, a toggle choosing among those there are -
  *  over the last 24 hours (each interval, from the day documents) or the last hour (each probe and each reading, which
  *  WTF keeps in memory). Of a device or a network, on its page, with a link to all of them on the Measurements page; or
  *  of every one, one section only, as the Measurements page shows the last hour. A spinner until the first fetch
@@ -31,8 +31,11 @@ import {
   ISeries,
   keyShown,
   legendWithKeyFirst,
+  kDNSKinds,
+  kFailedLookupMarksName,
   kGrid,
   kLostColor,
+  kLostMarksName,
   kProbedKinds,
   kTrafficKinds,
   lineData,
@@ -52,7 +55,7 @@ import {
 import { useViewOptions } from 'src/utils/ViewOptions';
 
 type Range_ = '24h' | '1h';
-type Section_ = 'roundTrip' | 'wifi' | 'traffic';
+type Section_ = 'roundTrip' | 'dns' | 'wifi' | 'traffic';
 
 const props = defineProps<{
   of?: MeasurementsOf; // none: every one's
@@ -70,6 +73,7 @@ const kRefreshIntervals_: Record<Range_, number> = {
 };
 const kSections_: { name: Section_; label: string }[] = [
   { name: 'roundTrip', label: 'Round-trip time' },
+  { name: 'dns', label: 'DNS' },
   { name: 'wifi', label: 'Wi-Fi signal' },
   { name: 'traffic', label: 'Traffic' },
 ];
@@ -214,6 +218,7 @@ const bySection = computed((): Record<Section_, Charted_[]> => {
   const onGatewayNetworks = traffic.filter((s) => s.onGatewayNetwork);
   return {
     roundTrip: seriesOfKinds(all, kProbedKinds),
+    dns: seriesOfKinds(all, kDNSKinds),
     wifi: seriesOfKinds(all, ['WiFi-Signal-Quality']),
     // beside a network with a gateway, this host's own (docker's) are left out, as on the Measurements page
     traffic: onGatewayNetworks.length > 0 ? onGatewayNetworks : traffic,
@@ -234,6 +239,10 @@ const section = computed(
 );
 const shown = computed(() =>
   section.value === undefined ? [] : bySection.value[section.value]
+);
+// a time per probe or lookup, some lost - not values read from the OS
+const isTimed = computed(
+  () => section.value === 'roundTrip' || section.value === 'dns'
 );
 const shownById = computed(() => new Map(shown.value.map((s) => [s.id, s])));
 
@@ -260,7 +269,7 @@ const emptyText = computed(() => {
   }
   return range.value === '1h'
     ? `${nothing} WTF keeps the last hour's samples in memory, so none from before it started.`
-    : `${nothing} WTF probes each network's gateways, the devices you watch (on a device's Details tab), and the ISP and public hosts through the network holding the default route; it reads Wi-Fi and traffic from this host.`;
+    : `${nothing} WTF probes each network's gateways, the devices you watch (on a device's Details tab), and the ISP and public hosts through the network holding the default route; it times DNS lookups, and reads Wi-Fi and traffic from this host.`;
 });
 
 // The readout, the 24 hours: each line's interval average at the time pointed at
@@ -276,7 +285,7 @@ function dayTooltip_(params: unknown): string {
     if (s !== undefined && p !== undefined) {
       lines.push({
         color: param.color,
-        value: kProbedKinds.includes(s.kind)
+        value: isTimed.value
           ? roundTripText(s.kind, p, p.average)
           : formatValue(s.kind, p.average),
         name: shortName(s),
@@ -315,7 +324,11 @@ function sampleTooltip_(params: unknown): string {
       t ??= at[0];
       lines.push({
         color: lost ? kLostColor : param.color,
-        value: lost ? 'lost' : formatValue(s.kind, param.data.raw),
+        value: lost
+          ? section.value === 'dns'
+            ? 'failed'
+            : 'lost'
+          : formatValue(s.kind, param.data.raw),
         name: shortName(s),
       });
     }
@@ -347,10 +360,14 @@ function dayOption_() {
   const traffic = section.value === 'traffic';
   const shownDays = shown.value as ISeries[];
   const names = [...new Set(shownDays.map((s) => s.name))];
-  const marks =
-    section.value === 'roundTrip'
-      ? lossMarks(shownDays, (p) => p.average, legendShown.value)
-      : undefined;
+  const marks = isTimed.value
+    ? lossMarks(
+        shownDays,
+        (p) => p.average,
+        legendShown.value,
+        section.value === 'dns' ? kFailedLookupMarksName : kLostMarksName
+      )
+    : undefined;
   return {
     animation: false,
     tooltip: readoutTooltip(dayTooltip_),
@@ -395,7 +412,7 @@ function dayOption_() {
 // The last hour: each probe a dot - a lost one a red mark along the plot's top - and each reading a point of its line;
 // traffic received above the axis and sent below it, one color per interface
 function sampleOption_() {
-  const roundTrip = section.value === 'roundTrip';
+  const timed = isTimed.value;
   const traffic = section.value === 'traffic';
   const shownSamples = shown.value as IRecentSeries[];
   const names = [...new Set(shownSamples.map((s) => s.name))];
@@ -405,9 +422,9 @@ function sampleOption_() {
   );
   const top = Math.max(1, Math.ceil(Math.max(0, ...answered) * 1.15));
   // the lost probes: each series' own marks, along the top - and the legend's key, if any were lost
-  const kLostName = 'Lost probes';
+  const kLostName = section.value === 'dns' ? 'Failed lookups' : 'Lost probes';
   const anyLost =
-    roundTrip &&
+    timed &&
     shownSamples.some((s) => s.samples.some((x) => x.value === undefined));
   const lostMarksOf = (s: IRecentSeries) => ({
     symbol: 'triangle',
@@ -423,7 +440,7 @@ function sampleOption_() {
   });
   return {
     animation: false,
-    tooltip: roundTrip
+    tooltip: timed
       ? { ...readoutTooltip(sampleTooltip_), trigger: 'item' }
       : readoutTooltip(sampleTooltip_),
     grid: kGrid,
@@ -432,13 +449,13 @@ function sampleOption_() {
       min: start.value.toMillis(),
       max: end.value.toMillis(),
     },
-    yAxis: roundTrip
+    yAxis: timed
       ? { type: 'value', name: 'ms', min: 0, max: top }
       : yAxis_(section.value),
     series: [
       ...shownSamples.map((s, i) => {
         const c = color(traffic ? names.indexOf(s.name) : i);
-        if (roundTrip) {
+        if (timed) {
           return {
             id: s.id,
             name: s.name,

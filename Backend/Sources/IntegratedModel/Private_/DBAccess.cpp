@@ -151,6 +151,7 @@ namespace {
             .fGateways       = m.fGateways,
             .fISP            = m.fISP,
             .fInternet       = m.fInternet,
+            .fDNS            = m.fDNS,
             .fWiFi           = m.fWiFi,
             .fTraffic        = m.fTraffic,
             .fWatchedDevices = m.fWatchedDevices,
@@ -196,11 +197,11 @@ namespace {
         setAt (d->fJitter, interval.fJitter);
     }
 
-    // a round-trip time, timed from probes - not read from the OS
+    // a time the health of a network is judged by (Mgr::GetNetworkHealth) - a round trip, or a DNS lookup - not read from the OS
     bool IsRoundTrip_ (MeasurementSeries::Kind kind)
     {
         using Kind = MeasurementSeries::Kind;
-        return kind == Kind::eGateway or kind == Kind::eISP or kind == Kind::eInternet or kind == Kind::eDevice;
+        return kind == Kind::eGateway or kind == Kind::eISP or kind == Kind::eInternet or kind == Kind::eDevice or kind == Kind::eDNS;
     }
 
     // of days, the round-trip series' that observer measured, with only their averages

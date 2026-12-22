@@ -764,6 +764,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
                 eISP,               ///< round-trip time to the ISP's first router: the first public address past the gateway, ms
                 eInternet,          ///< round-trip time to a public host, through the network holding the default route, ms
                 eDevice,            ///< round-trip time to a device the user watches (Device's fWatch), at an address it has now, ms
+                eDNS,               ///< time to look up a made-up name, which no cache knows - the DNS server must ask others, ms
+                eDNSPopular,        ///< time to look up a name many use, which the OS or the DNS server often has cached, ms
                 eWiFiSignalQuality, ///< a Wi-Fi interface's signal quality, % (0 is -100 dBm, 100 is -50 dBm)
                 eWiFiReceiveRate,   ///< a Wi-Fi interface's receive link rate, bit/s
                 eWiFiTransmitRate,  ///< a Wi-Fi interface's transmit link rate, bit/s
@@ -781,6 +783,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
             friend constexpr Stroika::Foundation::Common::EnumNameText EnumeratorName (Kind e, Stroika::Foundation::Common::EnumNameText byRule)
             {
                 switch (e) {
+                    case Kind::eDNSPopular:
+                        return "DNS-Popular";
                     case Kind::eWiFiSignalQuality:
                         return "WiFi-Signal-Quality";
                     case Kind::eWiFiReceiveRate:
@@ -804,7 +808,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
             Set<CIDR>                 fNetworkAddresses;         ///< the network as seen: its address ranges,
             Set<InternetAddress>      fGateways;                 ///< its gateways,
             Set<String>               fGatewayHardwareAddresses; ///< and their hardware addresses
-            optional<InternetAddress> fTarget;                   ///< what is probed - none for what is read from the OS
+            optional<InternetAddress> fTarget;                   ///< what is probed - none for DNS lookups, and what is read from the OS
             optional<String>          fTargetHardwareAddress;    ///< for Wi-Fi, the access point's (its BSSID)
             optional<String>          fSSID;                     ///< for Wi-Fi, the network's name
 
@@ -846,7 +850,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
         };
 
         /**
-         *  How a network is doing now: each hop on the way out - its gateway, the ISP's first router, the public hosts - and
+         *  How a network is doing now: each hop on the way out - its gateway, the ISP's first router, the public hosts - DNS, and
          *  each device watched on it, judged from the probes of the last 15 minutes against its own usual; and where any
          *  trouble starts. Computed when asked for, never stored.
          */
@@ -888,6 +892,9 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
              *  The gateway, the ISP's first router and the public hosts, in that order (Series::Kind's eGateway, eISP,
              *  eInternet). Each fStatus is as the hop bears on the traffic out: normal if a hop past it is, as the traffic
              *  passes through it - a router answers a probe of its own from its control plane, slowly and at a limited rate.
+             *
+             *  Then DNS (eDNS: the lookups of made-up names) - not a hop, so it says nothing of those before it, but what
+             *  makes everything slow to start while each of them is normal.
              */
             Sequence<Probed> fHops;
 
@@ -918,6 +925,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
             bool fGateways{true};       ///< probe each network's gateways
             bool fISP{true};            ///< probe the ISP's first router, past the gateway of the network holding the default route
             bool fInternet{true};       ///< probe fPublicHosts, through the network holding the default route
+            bool fDNS{true};            ///< time DNS lookups, through the OS's resolver: of made-up names, and of popular ones
             bool fWiFi{true};           ///< read each Wi-Fi interface's signal quality and link rates
             bool fTraffic{true};        ///< read each interface's bytes, errors and drops, and this host's TCP retransmits
             bool fWatchedDevices{true}; ///< probe the devices the user watches (Device's fWatch), at the addresses each has now

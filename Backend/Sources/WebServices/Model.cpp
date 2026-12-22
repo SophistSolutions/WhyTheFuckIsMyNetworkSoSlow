@@ -1037,6 +1037,7 @@ const ObjectVariantMapper Settings::kMapper = [] () {
         {"gateways"sv, &Settings::Measurements::fGateways},
         {"isp"sv, &Settings::Measurements::fISP},
         {"internet"sv, &Settings::Measurements::fInternet},
+        {"dns"sv, &Settings::Measurements::fDNS},
         {"wifi"sv, &Settings::Measurements::fWiFi},
         {"traffic"sv, &Settings::Measurements::fTraffic},
         {"watchedDevices"sv, &Settings::Measurements::fWatchedDevices},

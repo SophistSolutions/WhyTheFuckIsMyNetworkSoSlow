@@ -20,7 +20,8 @@
 
 /**
  *  Measurements (Documentation/Design.md, "Measurements: the first slice"): every interval (5 minutes, unless the Settings
- *  say otherwise), a burst of probes along the path out of each network, each target's burst summarized as one interval;
+ *  say otherwise), a burst of probes along the path out of each network, each target's burst summarized as one interval,
+ *  and a few timed DNS lookups;
  *  and every few seconds, this host's Wi-Fi and traffic counters read from the OS, each series' samples in an interval
  *  summarized the same way - held here until the database thread (IntegratedModel's DBAccess) stores them. Each series'
  *  samples of the last hour are kept too, in memory, for detail views. Like the rest of Discovery, no IDs: what a series
@@ -50,6 +51,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
             eISP,               ///< round-trip time to the ISP's first router: the first public address past the gateway, ms
             eInternet,          ///< round-trip time to a public host, through the network holding the default route, ms
             eDevice,            ///< round-trip time to a device the user watches, at an address it has now, ms
+            eDNS,               ///< time to look up a made-up name, which no cache knows - the DNS server must ask others, ms
+            eDNSPopular,        ///< time to look up a name many use, which the OS or the DNS server often has cached, ms
             eWiFiSignalQuality, ///< a Wi-Fi interface's signal quality, % (0 is -100 dBm, 100 is -50 dBm)
             eWiFiReceiveRate,   ///< a Wi-Fi interface's receive link rate, bit/s
             eWiFiTransmitRate,  ///< a Wi-Fi interface's transmit link rate, bit/s
@@ -67,6 +70,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
         friend constexpr Stroika::Foundation::Common::EnumNameText EnumeratorName (Kind e, Stroika::Foundation::Common::EnumNameText byRule)
         {
             switch (e) {
+                case Kind::eDNSPopular:
+                    return "DNS-Popular";
                 case Kind::eWiFiSignalQuality:
                     return "WiFi-Signal-Quality";
                 case Kind::eWiFiReceiveRate:
@@ -90,7 +95,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
         Set<CIDR>                 fNetworkAddresses; ///< the network as seen: its address ranges,
         Set<InternetAddress>      fGateways;         ///< its gateways,
         Set<String>               fGatewayHardwareAddresses; ///< and their hardware addresses
-        optional<InternetAddress> fTarget;                   ///< what is probed - none for what is read from the OS
+        optional<InternetAddress> fTarget;                   ///< what is probed - none for DNS lookups, and what is read from the OS
         optional<String>          fTargetHardwareAddress;    ///< for Wi-Fi, the access point's (its BSSID)
         optional<String>          fSSID;                     ///< for Wi-Fi, the network's name
 
@@ -100,6 +105,11 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
          *  A round-trip time, timed from probes - not read from the OS
          */
         nonvirtual bool IsProbed () const;
+
+        /**
+         *  The time DNS lookups take
+         */
+        nonvirtual bool IsDNS () const;
 
         /**
          *  The label as text, the same whatever order its sets hold their members in
@@ -151,6 +161,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
         bool fGateways{true};       ///< each network's (IPv4) gateways
         bool fISP{true};            ///< the ISP's first router, past the gateway of the network holding the default route
         bool fInternet{true};       ///< fPublicHosts, through the network holding the default route
+        bool fDNS{true};            ///< how long DNS lookups take, through the OS's resolver
         bool fWiFi{true};           ///< each Wi-Fi interface's signal quality and link rates, read from the OS
         bool fTraffic{true};        ///< each interface's bytes, errors and drops, and this host's TCP retransmits, read from the OS
         bool fWatchedDevices{true}; ///< the devices the user watches, at the addresses each has now (SetWatchedDeviceAddresses)

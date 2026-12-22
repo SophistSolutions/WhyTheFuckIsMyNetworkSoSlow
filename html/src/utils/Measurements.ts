@@ -28,6 +28,7 @@ export const kProbedKinds: MeasurementKind[] = [
   'ISP',
   'Internet',
 ];
+export const kDNSKinds: MeasurementKind[] = ['DNS', 'DNS-Popular'];
 export const kTrafficKinds: MeasurementKind[] = [
   'Bytes-Received',
   'Bytes-Sent',
@@ -205,6 +206,16 @@ function seriesLabel_(
         detail: `through ${network}`,
       };
     }
+    case 'DNS':
+      return {
+        name: 'New names',
+        detail: `made up, so no cache knows them, through ${network}`,
+      };
+    case 'DNS-Popular':
+      return {
+        name: 'Popular names',
+        detail: `often cached, through ${network}`,
+      };
     case 'WiFi-Signal-Quality':
     case 'WiFi-Receive-Rate':
     case 'WiFi-Transmit-Rate':
@@ -249,7 +260,7 @@ function chartKey_(s: IMeasurementSeries): string {
     s.ssid ?? '',
     set(s.networkAddresses),
     set(s.gateways),
-    kProbedKinds.includes(s.kind) ? '' : set(s.interfaces),
+    [...kProbedKinds, ...kDNSKinds].includes(s.kind) ? '' : set(s.interfaces),
   ].join('|');
 }
 
@@ -438,10 +449,12 @@ export function legendWithKeyFirst(series: object[]) {
 // a series merged keeps its markPoint, so none is an empty one); key: the legend's key, if any were lost; top: the y
 // axis' max, for the marks along the top - none if there are none
 export const kLostMarksName = 'Lost probes (the bigger, the more)';
+export const kFailedLookupMarksName = 'Failed lookups (the bigger, the more)';
 export function lossMarks(
   list: ISeries[],
   value: (p: IPoint) => number | undefined,
-  shown: Record<string, boolean>
+  shown: Record<string, boolean>,
+  keyName = kLostMarksName
 ): {
   markPointOf: (s: ISeries) => object;
   key: object[];
@@ -449,7 +462,7 @@ export function lossMarks(
 } {
   const lossy = (s: ISeries) => s.points.filter((p) => p.answered < p.tried);
   const any = list.some((s) => lossy(s).length > 0);
-  const marked = any && keyShown(kLostMarksName, shown);
+  const marked = any && keyShown(keyName, shown);
   let top: number | undefined;
   if (
     marked &&
@@ -484,7 +497,7 @@ export function lossMarks(
               ];
         }),
   });
-  return { markPointOf, key: any ? [lostKey(kLostMarksName)] : [], top };
+  return { markPointOf, key: any ? [lostKey(keyName)] : [], top };
 }
 
 // a line's [time, value] pairs, broken (a null) where intervals are missing - WTF not running, say
@@ -536,6 +549,8 @@ export function formatValue(
     case 'Device':
     case 'ISP':
     case 'Internet':
+    case 'DNS':
+    case 'DNS-Popular':
       return `${c.toFixed(1)} ms`;
     case 'WiFi-Signal-Quality':
       return `${c.toFixed(0)}%`;
@@ -554,6 +569,8 @@ export const kKindNames: Record<MeasurementKind, string> = {
   Device: 'Round-trip time',
   ISP: 'Round-trip time',
   Internet: 'Round-trip time',
+  DNS: 'DNS lookup time',
+  'DNS-Popular': 'DNS lookup time',
   'WiFi-Signal-Quality': 'Wi-Fi signal quality',
   'WiFi-Receive-Rate': 'Wi-Fi receive rate',
   'WiFi-Transmit-Rate': 'Wi-Fi transmit rate',

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- *  How one network is doing now, for the home page: a verdict, each hop on the way out with its last hour, this machine's
- *  traffic, and the devices watched on it. The backend judges each hop and device against its own usual round trip
+ *  How one network is doing now, for the home page: a verdict, each hop on the way out - and DNS - with its last hour, this
+ *  machine's traffic, and the devices watched on it. The backend judges each hop and device against its own usual round trip
  *  (.../health); the last hour's samples (.../measurements/recent) draw the sparklines and the traffic. Refreshed.
  */
 import { computed, onMounted, onUnmounted, ref } from 'vue';
@@ -126,8 +126,12 @@ const kHopNames_: Record<HopKind, string> = {
   Gateway: 'Your router',
   ISP: "Your ISP's first router",
   Internet: 'The internet',
+  DNS: 'DNS',
 };
 function targetsText(hop: HopKind, h?: IProbedHealth): string {
+  if (hop === 'DNS') {
+    return 'looking up new names';
+  }
   const targets = h?.targets ?? [];
   if (hop === 'Internet') {
     return targets.map((t) => kPublicHostOperators[t] ?? t).join(', ');
@@ -162,6 +166,12 @@ function limitsTitle(h?: IProbedHealth): string | undefined {
   return `Slow above ${h.slowAbove.toFixed(
     1
   )} ms, bad above ${h.badAbove.toFixed(1)} ms - ${from}`;
+}
+// what a hop's targets are, in full
+function targetsTitle(hop: HopKind, h?: IProbedHealth): string {
+  return hop === 'DNS'
+    ? 'How long it takes to look up a name no cache knows - as on opening a site for the first time'
+    : (h?.targets ?? []).join(', ');
 }
 // a burst's red dot, on hover: when, and how many of its probes went unanswered
 function lostText(b: IBurst): string | null {
@@ -260,7 +270,8 @@ const ispText = computed(() =>
       >
         <template v-for="(hop, i) in hops" :key="hop.kind">
           <div v-if="i > 0" class="col-auto self-center">
-            <q-icon name="arrow_forward" size="sm" color="grey-6" />
+            <q-separator v-if="hop.kind === 'DNS'" vertical class="beforeDNS" />
+            <q-icon v-else name="arrow_forward" size="sm" color="grey-6" />
           </div>
           <div class="col">
             <div class="text-caption text-grey-7">
@@ -283,9 +294,7 @@ const ispText = computed(() =>
               :width="160"
             />
             <div class="text-caption text-grey-6 truncateWithElipsis">
-              <q-tooltip>{{
-                (hop.health?.targets ?? []).join(', ')
-              }}</q-tooltip>
+              <q-tooltip>{{ targetsTitle(hop.kind, hop.health) }}</q-tooltip>
               {{ targetsText(hop.kind, hop.health) }}
             </div>
           </div>
@@ -338,5 +347,11 @@ const ispText = computed(() =>
 <style scoped>
 .stale {
   opacity: 0.4;
+}
+
+/* DNS is no hop past the internet: a line, not an arrow */
+.beforeDNS {
+  height: 4em;
+  margin: 0 0.5em;
 }
 </style>

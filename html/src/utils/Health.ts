@@ -10,8 +10,9 @@ import {
   MeasurementKind,
 } from 'src/models/IMeasurements';
 
-export type HopKind = 'Gateway' | 'ISP' | 'Internet';
-export const kHops: HopKind[] = ['Gateway', 'ISP', 'Internet'];
+// The hops on the way out, then DNS - which is not one, but is judged as they are
+export type HopKind = 'Gateway' | 'ISP' | 'Internet' | 'DNS';
+export const kHops: HopKind[] = ['Gateway', 'ISP', 'Internet', 'DNS'];
 
 // Probes further apart than this are in different bursts
 const kBurstGapMS_ = 60 * 1000;
@@ -101,6 +102,10 @@ export function verdictText(health: INetworkHealth): string {
         : health.hops.find((h) => h.kind === 'ISP')?.status === 'None'
         ? 'Slow: beyond your router'
         : 'Slow: beyond your ISP';
+    case 'DNS':
+      return down
+        ? 'DNS down: names are not found'
+        : 'Slow: DNS (looking up names)';
   }
   return health.status === 'None' ? 'Not measured yet' : 'Normal';
 }
