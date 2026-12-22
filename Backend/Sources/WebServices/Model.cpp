@@ -1063,6 +1063,21 @@ const ObjectVariantMapper InstanceSettings::kMapper = [] () {
     ObjectVariantMapper mapper;
     mapper.AddCommonType<filesystem::path> ();
     mapper.AddCommonType<optional<filesystem::path>> ();
+    mapper.AddCommonType<optional<String>> ();
+    mapper.AddCommonType<optional<unsigned int>> ();
+    mapper.AddCommonType<Time::DateTime> ();
+    mapper.AddClass<InstanceSettings::HTTPS::Certificate> ({
+        {"file"sv, &InstanceSettings::HTTPS::Certificate::fFile},
+        {"madeByWTF"sv, &InstanceSettings::HTTPS::Certificate::fMadeByWTF},
+        {"expires"sv, &InstanceSettings::HTTPS::Certificate::fExpires},
+    });
+    mapper.AddCommonType<optional<InstanceSettings::HTTPS::Certificate>> ();
+    mapper.AddClass<InstanceSettings::HTTPS> ({
+        {"port"sv, &InstanceSettings::HTTPS::fPort},
+        {"problem"sv, &InstanceSettings::HTTPS::fProblem},
+        {"certificate"sv, &InstanceSettings::HTTPS::fCertificate},
+    });
+    mapper.AddCommonType<optional<InstanceSettings::HTTPS>> ();
     mapper.AddCommonType<InstanceSettings::Database::Kind> ();
     mapper.AddClass<InstanceSettings::Database> ({
         {"kind"sv, &InstanceSettings::Database::fKind},
@@ -1076,6 +1091,8 @@ const ObjectVariantMapper InstanceSettings::kMapper = [] () {
         {"settingsFile"sv, &InstanceSettings::fSettingsFile},
         {"dataDirectory"sv, &InstanceSettings::fDataDirectory},
         {"webServerPort"sv, &InstanceSettings::fWebServerPort},
+        {"webServerProblem"sv, &InstanceSettings::fWebServerProblem},
+        {"https"sv, &InstanceSettings::fHTTPS},
         {"database"sv, &InstanceSettings::fDatabase},
         {"backupFile"sv, &InstanceSettings::fBackupFile},
         {"logging"sv, &InstanceSettings::fLogging},

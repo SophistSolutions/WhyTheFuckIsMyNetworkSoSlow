@@ -29,6 +29,7 @@ add_executable (${target_}
     Sources/IntegratedModel/Private_/RolledUpDevices.cpp
     Sources/IntegratedModel/Private_/RolledUpNetworkInterfaces.cpp
     Sources/IntegratedModel/Private_/RolledUpNetworks.cpp
+    Sources/WebServices/HTTPSCertificate.cpp
     Sources/WebServices/IWSAPI.cpp
     Sources/WebServices/Model.cpp
     Sources/WebServices/WebServer.cpp

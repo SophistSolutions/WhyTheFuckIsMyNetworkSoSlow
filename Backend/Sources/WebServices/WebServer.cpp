@@ -4,7 +4,6 @@
 #include "Stroika/Frameworks/StroikaPreComp.h"
 
 #include "Stroika/Foundation/Characters/ToString.h"
-#include "Stroika/Foundation/Common/ObjectForSideEffects.h"
 #include "Stroika/Foundation/Containers/Set.h"
 #include "Stroika/Foundation/Cryptography/Digest/Algorithm/MD5.h"
 #include "Stroika/Foundation/Cryptography/Format.h"
@@ -38,6 +37,7 @@
 
 #include "../WebServices/WSImpl.h"
 
+#include "HTTPSCertificate.h"
 #include "WebServer.h"
 
 using namespace std;
@@ -75,16 +75,13 @@ using WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common::OperationalStatisticsMgr;
 // Configuration object passed to GUI as startup parameters/configuration
 namespace {
     struct Config_ {
-        optional<String>       API_ROOT;         // if specified takes precedence over DEFAULT_API_PORT
-        optional<unsigned int> DEFAULT_API_PORT; // added to remote host used in web browser for accessing API
+        optional<String> API_ROOT; // where the API is, if not where the GUI was loaded from
 
         static inline const ObjectVariantMapper kMapper = [] () {
             ObjectVariantMapper mapper;
             mapper.AddCommonType<optional<String>> ();
-            mapper.AddCommonType<optional<unsigned int>> ();
             mapper.AddClass<Config_> ({
                 {"API_ROOT"sv, &Config_::API_ROOT},
-                {"DEFAULT_API_PORT"sv, &Config_::DEFAULT_API_PORT},
             });
             return mapper;
         }();
@@ -99,7 +96,7 @@ namespace {
     };
     Config_ GetConfig_ ()
     {
-        return Config_{nullopt, gAppConfiguration.Get ().WebServerPort.value_or (AppConfigurationType::kWebServerPort_Default)};
+        return Config_{};
     }
 }
 
@@ -213,12 +210,19 @@ private:
     static constexpr unsigned int kMaxThreads_{kMaxWSConnectionsPerUser_ + kMaxGUIConnectionssPerUser_ + 1}; // handle the BURST quickly of requests at start, but then no need (just reduces startup latency), plus one just in case...
 
 private:
-    shared_ptr<IWSAPI>                               fWSAPI_;
-    const Sequence<Route>                            fWSRoutes_;
-    const Sequence<Route>                            fStaticRoutes_;
-    optional<DeclareActivity<Activity<string_view>>> fEstablishActivity1_{&kContructing_WebServer_};
-    ConnectionManager                                fConnectionMgr_;
-    [[no_unique_address]] EmptyObjectForSideEffects  fIgnore1_{[this] () { fEstablishActivity1_.reset (); }};
+    shared_ptr<IWSAPI>    fWSAPI_;
+    const Sequence<Route> fWSRoutes_;
+    const Sequence<Route> fStaticRoutes_;
+
+    // The connection managers that are running, and how starting each went. A request can come over http while https's is still
+    // starting, or as they are being destroyed: so requests, and the statistics timer, look only here - never at fHTTP_ or fHTTPS_.
+    struct Listening_ {
+        Sequence<const ConnectionManager*> fConnectionManagers;
+        WSImpl::WebServerStatus            fStatus;
+    };
+    Synchronized<Listening_>    fListening_;
+    optional<ConnectionManager> fHTTP_;
+    optional<ConnectionManager> fHTTPS_;
 
     atomic<unsigned int> fActiveCallCnt_{0};
     struct ActiveCallCounter_ {
@@ -237,7 +241,8 @@ private:
 
 public:
     Rep_ ()
-        : fWSAPI_{make_shared<WSImpl>(   [this](const WSImpl::WithWebServerCallbackType& f) { f (fConnectionMgr_);}  )}
+        : fWSAPI_{make_shared<WSImpl> ([this] (const WSImpl::WithWebServerCallbackType& f) { ForEachConnectionManager_ (f); },
+                                       [this] () { return fListening_.cget ()->fStatus; })}
         , fWSRoutes_{
               /*
                *  To test this example:
@@ -272,8 +277,10 @@ public:
                 m.rwResponse ().writeln ("{"sv);
                 m.rwResponse ().writeln ("  \"tickCount\": {},"_f (Time::GetTickCount()));
                 m.rwResponse ().writeln ("  \"connections\": ["sv);
+                 Sequence<Connection::Stats> connections;
+                 ForEachConnectionManager_ ([&] (const ConnectionManager& cm) { connections.AppendAll (cm.connections ()); });
                  // show active first
-                 for (auto i : this->fConnectionMgr_.connections ().OrderBy ([] (const Connection::Stats& l, const Connection::Stats& r) { return l.fActive > r.fActive; })) {
+                 for (auto i : connections.OrderBy ([] (const Connection::Stats& l, const Connection::Stats& r) { return l.fActive > r.fActive; })) {
                     m.rwResponse ().writeln ("    {},"_f(i));
                 }
                 m.rwResponse ().writeln ("  ]"sv);
@@ -590,26 +597,82 @@ public:
               Route{"config.json"_RegEx, ObjectRequestHandler::Factory{{Config_::kMapper}, [=] () { return GetConfig_ (); }}},
               Route{RegularExpression::kAny, FileSystemRequestHandler{GetEXEDir () / "html"sv, kStaticSiteHandlerOptions_}},
           }
-        , fConnectionMgr_{
-            SocketAddresses (InternetAddresses_Any (), gAppConfiguration.Get ().WebServerPort.value_or (AppConfigurationType::kWebServerPort_Default)), 
-            fWSRoutes_ + fStaticRoutes_, 
-            ConnectionManager::Options{
-                .fMaxConnections = kMaxWebServerConcurrentConnections_
-                , .fMaxConcurrentlyHandledConnections = kMaxThreads_
-                , .fDefaultResponseHeaders = kDefaultResponseHeadersStaticSite_
-             ,.fCollectStatistics = true
-            }}
         , fStatsIntervalTimerAdder_{[this] () {
                                    Debug::TraceContextBumper ctx{"webserver status gather TIMER HANDLER"}; // to debug https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/78
                                    OperationalStatisticsMgr::sThe.RecordActiveRunningTasksCount (fActiveCallCnt_);
-                                   OperationalStatisticsMgr::sThe.RecordOpenConnectionCount (fConnectionMgr_.statistics ().fConnections.fNumberOfOpenConnections);
-                                   OperationalStatisticsMgr::sThe.RecordProcessingConnectionCount (fConnectionMgr_.statistics ().fConnections.fNumberOfActiveConnections);
+                                   size_t openConnections{};
+                                   size_t activeConnections{};
+                                   ForEachConnectionManager_ ([&] (const ConnectionManager& cm) {
+                                       ConnectionManager::Statistics::ConnectionStatistics s = cm.statistics ().fConnections;
+                                       openConnections += s.fNumberOfOpenConnections;
+                                       activeConnections += s.fNumberOfActiveConnections;
+                                   });
+                                   OperationalStatisticsMgr::sThe.RecordOpenConnectionCount (openConnections);
+                                   OperationalStatisticsMgr::sThe.RecordProcessingConnectionCount (activeConnections);
                                },
                                15s, IntervalTimer::Adder::eRunImmediately}
     {
+        StartListening_ ();
+    }
+    ~Rep_ ()
+    {
+        fListening_.rwget ()->fConnectionManagers.clear (); // waits for any ForEachConnectionManager_ using them
+    }
+    /*
+     *  Listen for http and for https, each on its port (AppSettings), and start answering. If one of them cannot - its port is taken,
+     *  e.g. - that is logged, and WTF runs with the other: this throws only if neither can.
+     */
+    void StartListening_ ()
+    {
+        const AppConfigurationType config = gAppConfiguration.Get ();
+        exception_ptr              httpProblem;
+        try {
+            StartListening_ (&fHTTP_, config.GetHTTPPort (), nullopt);
+        }
+        catch (const Thread::AbortException&) {
+            ReThrow ();
+        }
+        catch (...) {
+            httpProblem = current_exception ();
+            Logger::sThe.Log (Logger::eError, "Not answering http: {}"_f, httpProblem);
+            fListening_.rwget ()->fStatus.fWebServerProblem = Characters::ToString (httpProblem);
+        }
+        try {
+            if (optional<PortType> port = config.GetHTTPSPort ()) {
+                fListening_.rwget ()->fStatus.fHTTPS = InstanceSettings::HTTPS{.fPort = *port};
+                HTTPSCertificate certificate         = HTTPSCertificate::Get ();
+                fListening_.rwget ()->fStatus.fHTTPS->fCertificate =
+                    InstanceSettings::HTTPS::Certificate{.fFile = certificate.fFile, .fMadeByWTF = certificate.fMadeByWTF, .fExpires = certificate.fExpires};
+                StartListening_ (&fHTTPS_, *port, certificate.fTLS);
+            }
+        }
+        catch (const Thread::AbortException&) {
+            ReThrow ();
+        }
+        catch (...) {
+            Logger::sThe.Log (Logger::eError, "Not answering https: {}"_f, current_exception ());
+            auto lock = fListening_.rwget ();
+            if (not lock->fStatus.fHTTPS) {
+                lock->fStatus.fHTTPS = InstanceSettings::HTTPS{};
+            }
+            lock->fStatus.fHTTPS->fProblem = Characters::ToString (current_exception ());
+        }
+        if (not fHTTP_ and not fHTTPS_) {
+            rethrow_exception (httpProblem);
+        }
+    }
+    void StartListening_ (optional<ConnectionManager>* connectionManager, PortType port, const optional<Cryptography::SSL::ServerContext::Options>& tls)
+    {
         using Stroika::Frameworks::WebServer::DefaultFaultInterceptor;
+        DeclareActivity activity{&kContructing_WebServer_};
+        connectionManager->emplace (SocketAddresses (InternetAddresses_Any (), port), fWSRoutes_ + fStaticRoutes_,
+                                    ConnectionManager::Options{.fMaxConnections                    = kMaxWebServerConcurrentConnections_,
+                                                               .fMaxConcurrentlyHandledConnections = kMaxThreads_,
+                                                               .fDefaultResponseHeaders            = kDefaultResponseHeadersStaticSite_,
+                                                               .fCollectStatistics                 = true,
+                                                               .fTLS                               = tls});
         DefaultFaultInterceptor defaultHandler;
-        fConnectionMgr_.defaultFaultInterceptor = DefaultFaultInterceptor{[defaultHandler] (Message& m, const exception_ptr& e) {
+        (*connectionManager)->defaultFaultInterceptor = DefaultFaultInterceptor{[defaultHandler] (Message& m, const exception_ptr& e) {
             // Unsure if we should bother recording 404s
             DbgTrace ("faulting on request {}"_f, Characters::ToString (m.request ()));
             if (m.request ().url ().GetPath ().StartsWith ("/api"sv, CompareOptions::eCaseInsensitive)) {
@@ -617,7 +680,16 @@ public:
             }
             defaultHandler.HandleFault (m, e);
         }};
-        Logger::sThe.Log (Logger::eInfo, "Started WebServices on {}"_f, fConnectionMgr_.bindings ());
+        fListening_.rwget ()->fConnectionManagers += &**connectionManager;
+        Logger::sThe.Log (Logger::eInfo, "Started WebServices ({}) on {}"_f, tls ? "https"sv : "http"sv, (*connectionManager)->bindings ());
+    }
+    // Call f with each connection manager that is running
+    void ForEachConnectionManager_ (const WSImpl::WithWebServerCallbackType& f) const
+    {
+        auto lock = fListening_.cget (); // so none is destroyed while f uses it
+        for (const ConnectionManager* cm : lock->fConnectionManagers) {
+            f (*cm);
+        }
     }
     static void DefaultPage_ ([[maybe_unused]] Request& request, Response& response)
     {
@@ -781,8 +853,9 @@ const WebServiceMethodDescription WebServer::Rep_::kSettings_{
         "GET /settings: the settings kept in the database - what to measure, and how often; the defaults if none are stored"sv,
         "PUT /settings: replaces them all (a field left out takes its default), and returns them as stored; 400 says what is "
         "wrong with settings that cannot be used"sv,
-        "GET /settings/instance: this instance's settings, from AppSettings.json - its port, database, backup and logging. "
-        "Read-only: to change one, edit that file and restart WTF"sv,
+        "GET /settings/instance: this instance's settings, from AppSettings.json - its ports, database, backup and logging. "
+        "Read-only: to change one, edit that file and restart WTF. webServerProblem (for http) and https.problem say why WTF is "
+        "not answering on that port - missing if it is"sv,
     },
 };
 const WebServiceMethodDescription WebServer::Rep_::kOperations_{

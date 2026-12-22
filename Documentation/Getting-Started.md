@@ -40,7 +40,9 @@ computer, `http://<its name or address>:8080/`).
 - `--network host` is required: without it, WTF sees only Docker's own private network, not your LAN.
 - `latest` is the newest release. A release's version (`1.0d21`, say) keeps you on that one; `dev` is the newest
   development build.
-- `WTF_PORT` sets the web page's port (WTF's own default is 80).
+- `WTF_PORT` sets the web page's port (WTF's own default is 80). WTF answers https too, on a port 363 above that one:
+  here <https://localhost:8443/>; `WTF_HTTPS_PORT` sets another. Your browser warns you the first time: see
+  [HTTPS](#https), below.
 - `wtf-data` is a Docker volume that holds the settings and the database across upgrades. Name a different volume for
   each WTF you run.
 - **Not with Docker Desktop** (Windows, macOS, or Linux): it runs containers inside a virtual machine, so WTF would
@@ -98,9 +100,10 @@ The database is in the same folder. To change a setting, edit the file, then res
 - Linux: `sudo systemctl restart whythefuckismynetworksoslow`
 - Docker: `docker restart wtf` (or run it again with a new `WTF_PORT`).
 
-### The port
+### The ports
 
-WTF serves its web page and API on one port, 80 unless `WebServerPort` says otherwise:
+WTF serves its web page and API over http, on port 80 unless `WebServerPort` says otherwise - and over https, on port
+443, or 363 above `WebServerPort` if you change that (so 8443 for 8080):
 
 ```json
 {
@@ -108,13 +111,50 @@ WTF serves its web page and API on one port, 80 unless `WebServerPort` says othe
 }
 ```
 
-(keep the other settings in the file as they are). Pick a port nothing else on that computer uses - a web server, say.
+(keep the other settings in the file as they are). Pick a port nothing else on that computer uses - e.g. a web server.
 To see what is using a port: `netstat -ano | findstr :80` on Windows, `sudo ss -ltnp | grep :80` on Linux. On Windows,
-WTF's firewall rule needs no change: it allows WTF's program, whatever its port.
+WTF's firewall rule needs no change: it allows WTF's program, whatever its ports.
 
-If the port is taken, WTF logs an error ending "while binding to INADDR_ANY:80, while constructing webserver" - "Address
-already in use" on Linux, "Only one usage of each socket address ..." on Windows - and stops, within a minute; on Linux,
-systemd tries again every few seconds.
+If one of the two ports is taken, WTF runs with the other, and says why on the **Settings** page (under This instance)
+and in its log: "Not answering http" (or https), with "Address already in use" on Linux, "Only one usage of each socket
+address ..." on Windows. Once the port is free, restart WTF. If both are taken, WTF stops; on Linux, systemd starts it
+again every few seconds.
+
+### HTTPS
+
+Open `https://<that computer>/` - or, with Docker as above, `https://<that computer>:8443/`. WTF makes its own
+certificate the first time it starts, so your browser warns that the connection is not private: nobody the browser
+trusts vouches for that certificate, so it cannot tell that the other end really is your WTF. Go on anyway - in Chrome
+or Edge, **Advanced** > **Proceed** (or **Continue**); in Firefox, **Advanced** > **Accept the Risk and Continue** - and
+the connection is encrypted.
+
+To be rid of the warning, give WTF a certificate your browsers trust - one from Let's Encrypt, or from an authority of
+your own (e.g. made with [mkcert](https://github.com/FiloSottile/mkcert)). Save it, followed by its chain if it has one,
+as `https-cert.pem`, and its private key as `https-key.pem`, in the settings folder (above), then restart WTF. Both are
+PEM files, and the key must have no password. Let nobody else read the key: on Linux, `chmod 600 https-key.pem`. With
+Docker:
+
+```bash
+docker cp fullchain.pem wtf:/var/opt/WhyTheFuckIsMyNetworkSoSlow/https-cert.pem
+docker cp privkey.pem wtf:/var/opt/WhyTheFuckIsMyNetworkSoSlow/https-key.pem
+docker restart wtf
+```
+
+WTF reads the certificate only as it starts: restart it when you renew the certificate.
+
+`HTTPS` in `AppSettings.json` changes the rest - each part is optional:
+
+```json
+{
+    "HTTPS": {
+        "Port": 8443,
+        "CertificateFile": "/etc/letsencrypt/live/wtf.example.com/fullchain.pem",
+        "PrivateKeyFile": "/etc/letsencrypt/live/wtf.example.com/privkey.pem"
+    }
+}
+```
+
+`"HTTPS": { "Enabled": false }` turns it off. Either way, WTF goes on answering http too, and has no login.
 
 ## 4. Logs
 

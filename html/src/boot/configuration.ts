@@ -5,7 +5,6 @@ import { Logger } from '../utils/Logger';
 
 export default boot(async (/* { app, router, ... } */) => {
   let API_ROOT: string | null = null;
-  let DEFAULT_API_PORT: number | null = null;
   let successfullyLoadedCFGFile = false;
   let cfgObj: any = null;
   try {
@@ -20,13 +19,6 @@ export default boot(async (/* { app, router, ... } */) => {
           typeof cfgObj['API_ROOT'] === 'string'
         ) {
           API_ROOT = cfgObj['API_ROOT'];
-        }
-        if (
-          cfgObj &&
-          cfgObj['DEFAULT_API_PORT'] &&
-          typeof cfgObj['DEFAULT_API_PORT'] === 'number'
-        ) {
-          DEFAULT_API_PORT = cfgObj['DEFAULT_API_PORT'];
         }
         successfullyLoadedCFGFile = true;
       }
@@ -43,14 +35,15 @@ export default boot(async (/* { app, router, ... } */) => {
     API_ROOT = kCompileTimeConfiguration.APP_ROOT_API;
   }
   if (!API_ROOT) {
-    API_ROOT =
-      window.location.protocol +
-      '//' +
-      window.location.hostname +
-      ':' +
-      (DEFAULT_API_PORT ??
-        kCompileTimeConfiguration.APP_DEFAULT_API_PORT ??
-        '80');
+    // WTF serves the API and /config.json on the same ports, http and https: so the API is wherever that came from. Without it - this
+    // page came from quasar's dev server, not from WTF - guess the port.
+    API_ROOT = successfullyLoadedCFGFile
+      ? window.location.origin
+      : window.location.protocol +
+        '//' +
+        window.location.hostname +
+        ':' +
+        (kCompileTimeConfiguration.APP_DEFAULT_API_PORT ?? '80');
   }
   gRuntimeConfiguration = {
     API_ROOT: API_ROOT ?? '',

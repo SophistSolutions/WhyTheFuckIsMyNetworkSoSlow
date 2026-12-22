@@ -97,12 +97,14 @@ namespace {
  */
 struct WSImpl::Rep_ {
     MyCapturer_                                       fMyCapturer;
-    function<void (const WithWebServerCallbackType&)> fAccessWebServer;
+    function<void (const WithWebServerCallbackType&)> fForEachWebServer;
+    function<WebServerStatus ()>                      fGetWebServerStatus;
 };
-WSImpl::WSImpl (function<void (const WithWebServerCallbackType&)> passWS2Callback)
+WSImpl::WSImpl (function<void (const WithWebServerCallbackType&)> forEachWebServer, function<WebServerStatus ()> getWebServerStatus)
     : fRep_{make_shared<Rep_> ()}
 {
-    fRep_->fAccessWebServer = passWS2Callback;
+    fRep_->fForEachWebServer   = forEachWebServer;
+    fRep_->fGetWebServerStatus = getWebServerStatus;
 }
 
 About WSImpl::GetAbout () const
@@ -179,20 +181,39 @@ About WSImpl::GetAbout () const
         return r;
     }();
     APIServerInfo::WebServer webServerStats = [&] () {
+        // http's and https's together. Each one's durations are medians and the like, which do not combine: so summarize all the
+        // connections' afresh
+        using Stroika::Frameworks::WebServer::Connection;
+        using Stroika::Frameworks::WebServer::ConnectionManager;
         About::APIServerInfo::WebServer r;
-        fRep_->fAccessWebServer ([&] (const Stroika::Frameworks::WebServer::ConnectionManager& cm) {
-            Stroika::Frameworks::WebServer::ConnectionManager::Statistics rr = cm.statistics ();
-            r.fThreadPool.fThreads = static_cast<unsigned int> (rr.fThreadPool.fThreadEntryCount); // todo beginning of data to report
-            r.fThreadPool.fTasksStillQueued                   = rr.fThreadPool.fNumberOfTasksAdded - rr.fThreadPool.fNumberOfTasksCompleted;
-            r.fThreadPool.fAverageTaskRunTime                 = rr.fThreadPool.GetMeanTimeConsumed ();
-            r.fConnections.fNumberOfOpenConnections           = rr.fConnections.fNumberOfOpenConnections;
-            r.fConnections.fNumberOfActiveConnections         = rr.fConnections.fNumberOfActiveConnections;
-            r.fConnections.fDurationOfOpenConnections         = rr.fConnections.fDurationOfOpenConnections;
-            r.fConnections.fDurationOfOpenConnectionsRequests = rr.fConnections.fDurationOfOpenConnectionsRequests;
-            r.fConnections.fDurationOfActiveConnectionsRequests = rr.fConnections.fDurationOfActiveConnectionsRequests;
-            r.fConnections.fConnectionsPiningForTheFjords       = rr.fConnections.fConnectionsPiningForTheFjords;
-            return r;
+        ThreadPool::Statistics          allTasks;
+        Sequence<Connection::Stats>     allConnections;
+        fRep_->fForEachWebServer ([&] (const ConnectionManager& cm) {
+            ConnectionManager::Statistics rr = cm.statistics ();
+            r.fThreadPool.fThreads += static_cast<unsigned int> (rr.fThreadPool.fThreadEntryCount); // todo beginning of data to report
+            r.fThreadPool.fTasksStillQueued += rr.fThreadPool.fNumberOfTasksAdded - rr.fThreadPool.fNumberOfTasksCompleted;
+            allTasks.fNumberOfTasksReporting += rr.fThreadPool.fNumberOfTasksReporting;
+            allTasks.fTotalTimeConsumed += rr.fThreadPool.fTotalTimeConsumed;
+            r.fConnections.fNumberOfOpenConnections += rr.fConnections.fNumberOfOpenConnections;
+            r.fConnections.fNumberOfActiveConnections += rr.fConnections.fNumberOfActiveConnections;
+            r.fConnections.fConnectionsPiningForTheFjords += rr.fConnections.fConnectionsPiningForTheFjords;
+            allConnections.AppendAll (cm.connections ());
         });
+        r.fThreadPool.fAverageTaskRunTime = allTasks.GetMeanTimeConsumed ();
+        const TimePointSeconds tickNow    = Time::GetTickCount ();
+        auto                   summarize  = [&] (const function<optional<Duration> (const Connection::Stats&)>& durationOf) {
+            return Math::ComputeCommonStatistics (allConnections.Map<Sequence<Duration>> (durationOf));
+        };
+        auto requestDuration = [=] (const Connection::Stats& c) -> optional<Duration> {
+            if (c.fMostRecentMessage) {
+                return c.fMostRecentMessage->ReplaceEnd (min (c.fMostRecentMessage->GetUpperBound (), tickNow)).GetDistanceSpanned ();
+            }
+            return nullopt;
+        };
+        r.fConnections.fDurationOfOpenConnections = summarize ([=] (const Connection::Stats& c) { return Duration{tickNow - c.fCreatedAt}; });
+        r.fConnections.fDurationOfOpenConnectionsRequests = summarize (requestDuration);
+        r.fConnections.fDurationOfActiveConnectionsRequests =
+            summarize ([=] (const Connection::Stats& c) { return c.fActive == true ? requestDuration (c) : nullopt; });
         return r;
     }();
     Database dbStats = [&] () {
@@ -221,11 +242,11 @@ About WSImpl::GetAbout () const
 HealthStatus WSImpl::healthcheck_GET () const
 {
     HealthStatus result;
-    fRep_->fAccessWebServer ([&] (const Stroika::Frameworks::WebServer::ConnectionManager& cm) {
+    fRep_->fForEachWebServer ([&] (const Stroika::Frameworks::WebServer::ConnectionManager& cm) {
         Stroika::Frameworks::WebServer::ConnectionManager::Statistics rr = cm.statistics ();
         if (rr.fConnections.fConnectionsPiningForTheFjords != 0) {
             // add warnings; grab connections and add warnings for bad ones...
-            Sequence<String> warnings;
+            Sequence<String> warnings = result.fWarnings.value_or (Sequence<String>{}); // http's, e.g., when this is https's
             warnings += "connectionsPiningForTheFjords: {}"_f(rr.fConnections.fConnectionsPiningForTheFjords);
             auto connections = cm.connections ();
             auto now         = Time::GetTickCount ();
@@ -804,13 +825,16 @@ InstanceSettings WSImpl::GetInstanceSettings () const
     InstanceSettings     result{
         .fSettingsFile  = Common::GetDataDirectory () / "AppSettings.json",
         .fDataDirectory = Common::GetDataDirectory (),
-        .fWebServerPort = cfg.WebServerPort.value_or (AppConfigurationType::kWebServerPort_Default),
+        .fWebServerPort = cfg.GetHTTPPort (),
     };
-    using Kind             = InstanceSettings::Database::Kind;
-    result.fDatabase.fKind = holds_alternative<AppConfigurationType::SingleFileJSONStorage> (cfg.fDatabase)  ? Kind::eJSONFile
-                             : holds_alternative<AppConfigurationType::DirectoryJSONStorage> (cfg.fDatabase) ? Kind::eJSONDirectory
-                                                                                                             : Kind::eSQLite;
-    result.fDatabase.fPath = Common::DB::fileName ();
+    WebServerStatus webServer = fRep_->fGetWebServerStatus ();
+    result.fWebServerProblem  = webServer.fWebServerProblem;
+    result.fHTTPS             = webServer.fHTTPS;
+    using Kind                = InstanceSettings::Database::Kind;
+    result.fDatabase.fKind    = holds_alternative<AppConfigurationType::SingleFileJSONStorage> (cfg.fDatabase)  ? Kind::eJSONFile
+                                : holds_alternative<AppConfigurationType::DirectoryJSONStorage> (cfg.fDatabase) ? Kind::eJSONDirectory
+                                                                                                                : Kind::eSQLite;
+    result.fDatabase.fPath    = Common::DB::fileName ();
     if (cfg.fBackupData) {
         // as DBAccess's BackupDB2_ makes it
         filesystem::path f = cfg.fBackupData->fFile.empty () ? filesystem::path{"backup.json"} : cfg.fBackupData->fFile;

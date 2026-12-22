@@ -412,8 +412,8 @@ editable while we learn what they should be; a device's "watch" flag is a device
 (`GET`/`PUT /api/v1/settings`) and the Settings page. The defaults need none of it. The interval divides an hour, so
 intervals start on UTC boundaries; each interval length has its own day documents (the length ends the ID), so a change
 mid-day starts new ones. What WTF needs before it opens its database, or what must agree with things outside it (the
-port, which a reverse proxy or a container also names), stays in AppSettings.json: the page shows it read-only
-(`GET /api/v1/settings/instance`) - port, database, backup, logging.
+ports, which a reverse proxy or a container also names), stays in AppSettings.json: the page shows it read-only
+(`GET /api/v1/settings/instance`) - ports, https certificate, database, backup, logging.
 
 **Commits**, each working alone:
 1. `Database::Document::SQLite` as the default database, with WAL; AGENTS.md: copying a database while WTF runs.

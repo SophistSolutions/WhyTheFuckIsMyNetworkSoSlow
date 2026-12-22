@@ -31,13 +31,23 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices {
          */
         using WithWebServerCallbackType = function<void (const Stroika::Frameworks::WebServer::ConnectionManager&)>;
 
+        /**
+         *  How listening for http and for https went - each as InstanceSettings' field of the same name reports it
+         */
+        struct WebServerStatus {
+            optional<String>                  fWebServerProblem;
+            optional<InstanceSettings::HTTPS> fHTTPS;
+        };
+
     public:
         /**
-         *  WSImpl may need access to webserver connection manager (const API access) occasionally, so provide in
-         *  controlled way that can work with locking if needed; note effectively same as passing in ConnectionManager&,
-         *  except that the caller might want to control when the ConnectionManager& is referenced (e.g. locking).
+         *  WSImpl may need access to webserver connection managers (const API access) occasionally, so provide in
+         *  controlled way that can work with locking if needed; note effectively same as passing in ConnectionManager&s,
+         *  except that the caller might want to control when each ConnectionManager& is referenced (e.g. locking).
+         *
+         *  forEachWebServer calls its argument for each connection manager that is running: http's, https's, or both.
          */
-        WSImpl (function<void (const WithWebServerCallbackType&)> passWS2Callback);
+        WSImpl (function<void (const WithWebServerCallbackType&)> forEachWebServer, function<WebServerStatus ()> getWebServerStatus);
 
     public:
         virtual ~WSImpl () override = default;

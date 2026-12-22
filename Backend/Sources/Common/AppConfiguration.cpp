@@ -87,6 +87,16 @@ const ObjectVariantMapper AppConfigurationType::kMapper = [] () {
         {.fOmitNullEntriesInFromObject = false});
     mapper.AddCommonType<optional<AppConfigurationType::Logging>> ();
 
+    mapper.AddClass<AppConfigurationType::HTTPS> (
+        {
+            {"Enabled"sv, &AppConfigurationType::HTTPS::Enabled},
+            {"Port"sv, &AppConfigurationType::HTTPS::Port},
+            {"CertificateFile"sv, &AppConfigurationType::HTTPS::CertificateFile},
+            {"PrivateKeyFile"sv, &AppConfigurationType::HTTPS::PrivateKeyFile},
+        },
+        {.fOmitNullEntriesInFromObject = false});
+    mapper.AddCommonType<optional<AppConfigurationType::HTTPS>> ();
+
     mapper.AddClass<SingleFileJSONStorage> ({{"File"sv, &SingleFileJSONStorage::fFile}}, {.fOmitNullEntriesInFromObject = false});
     mapper.AddClass<DirectoryJSONStorage> ({{"Root"sv, &DirectoryJSONStorage::fRoot}}, {.fOmitNullEntriesInFromObject = false});
     mapper.AddClass<SQLiteStorage> ({{"File"sv, &SQLiteStorage::fFile}}, {.fOmitNullEntriesInFromObject = false});
@@ -145,6 +155,7 @@ const ObjectVariantMapper AppConfigurationType::kMapper = [] () {
         {
             {"Logging"sv, &AppConfigurationType::fLogging},
             {"WebServerPort"sv, &AppConfigurationType::WebServerPort},
+            {"HTTPS"sv, &AppConfigurationType::fHTTPS},
             {"Database"sv, &AppConfigurationType::fDatabase},
             {"BackupData"sv, &AppConfigurationType::fBackupData},
             {"StartupLoadFrom"sv, &AppConfigurationType::fStartupLoadFrom},
@@ -153,6 +164,28 @@ const ObjectVariantMapper AppConfigurationType::kMapper = [] () {
 
     return mapper;
 }();
+
+IO::Network::PortType AppConfigurationType::GetHTTPPort () const
+{
+    return WebServerPort.value_or (kWebServerPort_Default);
+}
+
+optional<IO::Network::PortType> AppConfigurationType::GetHTTPSPort () const
+{
+    HTTPS https = fHTTPS.value_or (HTTPS{});
+    if (not https.Enabled.value_or (HTTPS::kEnabled_Default)) {
+        return nullopt;
+    }
+    if (https.Port) {
+        return https.Port;
+    }
+    unsigned int byDefault = GetHTTPPort () + HTTPS::kDefaultPortAboveWebServerPort;
+    if (byDefault > numeric_limits<IO::Network::PortType>::max ()) {
+        Execution::Throw (Execution::Exception<>{"HTTPS needs a Port in AppSettings.json: by default it is WebServerPort + {}, which is above the highest port"_f(
+            HTTPS::kDefaultPortAboveWebServerPort)});
+    }
+    return static_cast<IO::Network::PortType> (byDefault);
+}
 
 /*
  ********************************************************************************

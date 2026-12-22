@@ -956,12 +956,27 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
 
     /**
      *  This WTF instance's settings, as AppSettings.json gives them (and the defaults it leaves out) - read-only through the
-     *  API: to change one, edit the file and restart WTF. Paths are full.
+     *  API: to change one, edit the file and restart WTF. Paths are full. And what became of the ones that can fail: listening on
+     *  the ports.
      */
     struct InstanceSettings {
         filesystem::path fSettingsFile; ///< AppSettings.json
         filesystem::path fDataDirectory;
-        unsigned int     fWebServerPort{};
+        unsigned int     fWebServerPort{};  ///< for http
+        optional<String> fWebServerProblem; ///< why WTF is not answering http - missing if it is
+
+        struct HTTPS {
+            optional<unsigned int> fPort;    ///< missing only with a problem: none given, and no default
+            optional<String>       fProblem; ///< why WTF is not answering https - missing if it is
+
+            struct Certificate {
+                optional<filesystem::path> fFile; ///< missing for one WTF made but could not save
+                bool                       fMadeByWTF{};
+                Time::DateTime             fExpires{Time::DateTime::kMin};
+            };
+            optional<Certificate> fCertificate;
+        };
+        optional<HTTPS> fHTTPS; ///< missing if turned off
 
         struct Database {
             enum class Kind {

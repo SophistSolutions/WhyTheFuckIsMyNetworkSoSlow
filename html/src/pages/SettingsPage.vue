@@ -890,16 +890,74 @@ const kRememberedViews_: { page: string; what: string }[] = [
               >, then restart WTF.
             </div>
             <div class="settingGrid">
-              <div class="settingLabel">Web server port</div>
+              <div class="settingLabel">HTTP</div>
               <div>
-                <div class="readOnlyValue mono">
-                  {{ instance.webServerPort }}
+                <div class="readOnlyValue">
+                  Port <span class="mono">{{ instance.webServerPort }}</span>
+                </div>
+                <div v-if="instance.webServerProblem" class="text-negative">
+                  Not working since WTF started: {{ instance.webServerProblem }}
                 </div>
                 <div class="note">
-                  The UI and the API share it. It must agree with whatever is in
-                  front of WTF - a reverse proxy, a container's port mapping -
-                  so it is changed in the file. On Linux, a port below 1024
-                  needs root.
+                  The UI and the API are on this port and on HTTPS's. They must
+                  agree with whatever is in front of WTF - a reverse proxy, a
+                  container's port mapping - so they are changed in the file:
+                  <span class="mono">"WebServerPort"</span>, and
+                  <span class="mono">"HTTPS": { "Port": ... }</span>. On Linux,
+                  a port below 1024 needs root.
+                </div>
+              </div>
+
+              <div class="settingLabel">HTTPS</div>
+              <div v-if="instance.https">
+                <div class="readOnlyValue">
+                  <div v-if="instance.https.port">
+                    Port <span class="mono">{{ instance.https.port }}</span>
+                  </div>
+                  <div v-if="instance.https.certificate">
+                    Certificate:
+                    <template v-if="instance.https.certificate.madeByWTF"
+                      >made by WTF<template
+                        v-if="instance.https.certificate.file"
+                        >, in
+                        <span class="mono">{{
+                          instance.https.certificate.file
+                        }}</span></template
+                      ></template
+                    >
+                    <span v-else class="mono">{{
+                      instance.https.certificate.file
+                    }}</span>
+                    - expires
+                    {{
+                      new Date(
+                        instance.https.certificate.expires
+                      ).toLocaleDateString()
+                    }}
+                  </div>
+                </div>
+                <div v-if="instance.https.problem" class="text-negative">
+                  Not working since WTF started: {{ instance.https.problem }}
+                </div>
+                <div class="note">
+                  <template v-if="instance.https.certificate?.madeByWTF">
+                    A browser warns about a certificate WTF made, as no
+                    authority it trusts signed it; once you accept it, the
+                    connection is encrypted.
+                  </template>
+                  To use your own certificate, save it as
+                  <span class="mono">https-cert.pem</span>, and its private key
+                  as <span class="mono">https-key.pem</span>, in
+                  <span class="mono">{{ instance.dataDirectory }}</span
+                  >, then restart WTF.
+                </div>
+              </div>
+              <div v-else>
+                <div class="readOnlyValue">Off</div>
+                <div class="note">
+                  To turn it on, remove
+                  <span class="mono">"Enabled": false</span> from
+                  <span class="mono">"HTTPS"</span> in the file.
                 </div>
               </div>
 

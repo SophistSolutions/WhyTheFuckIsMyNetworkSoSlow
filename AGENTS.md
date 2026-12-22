@@ -105,9 +105,12 @@ Stroika's build section applies. The WTF-specific parts:
 ## Run and check
 
 - `Builds/<CONFIG>/WhyTheFuckIsMyNetworkSoSlow/WhyTheFuckIsMyNetworkSoSlow-Backend --run-directly` runs it in the
-  foreground (`--help` lists the service commands). UI and API share one port, `WebServerPort` in `AppSettings`
+  foreground (`--help` lists the service commands). UI and API share the ports: http's, `WebServerPort` in `AppSettings`
   (default 80 - on Linux that needs root, unless it is set above 1024; on Windows any user can listen on it, and
-  without admin only the startup's firewall-rule setup fails, with a warning).
+  without admin only the startup's firewall-rule setup fails, with a warning), and https's, by default 363 above it (443,
+  or 8443 for 8080). WTF runs as long as either works; the Settings page and the log say what is wrong with the other.
+- https' certificate: the one `HTTPS` in `AppSettings` names, or `https-cert.pem` and `https-key.pem` in the data directory,
+  or else one WTF makes and keeps there, `https-self-signed.pem` (`WebServices/HTTPSCertificate.h`; `curl` needs `-k`).
 - Its state is in `C:\ProgramData\WhyTheFuckIsMyNetworkSoSlow\` or `/var/opt/WhyTheFuckIsMyNetworkSoSlow/`:
   `AppSettings.json`, and the database (by default the SQLite file `db-sqlite-v6.db`; an AppSettings naming an earlier
   default, the directories `db-localDBDir-v1` to `-v5`, moves to it - `kEarlierDefaultDBRoots_` in Common/DB.cpp). Until
@@ -116,7 +119,7 @@ Stroika's build section applies. The WTF-specific parts:
   `sqlite3 db-sqlite-v6.db ".backup copy.db"`. `--data-dir DIR` puts all of that in DIR instead: so a second instance (old code against new, say) can run
   beside the first, with its own `AppSettings.json` - set its `WebServerPort` there.
 - Three kinds of settings. `AppSettings.json` holds what WTF needs before it opens its database, and what must agree with
-  things outside it (the port): edited by hand, read at startup, shown read-only by the Settings page
+  things outside it (the ports): edited by hand, read at startup, shown read-only by the Settings page
   (`/api/v1/settings/instance`). The rest - what to measure, and how often - is one document in the database, edited by
   that page (`GET`/`PUT /api/v1/settings`). And how each page was last viewed - the left panel, a list's columns, sort
   and filters - is kept in the browser's localStorage (`html/src/utils/ViewOptions.ts`).

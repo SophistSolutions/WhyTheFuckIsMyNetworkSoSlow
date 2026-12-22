@@ -5,9 +5,11 @@ for a Linux host. Using it is in [Documentation/Getting-Started.md](../../Docume
 
 - It must run with `--network host`: on Docker's default bridge network WTF would see only that network, not the LAN.
   So it is for Docker Engine on Linux, not Docker Desktop (which runs containers in a virtual machine).
-- Its settings and database are in the volume at `/var/opt/WhyTheFuckIsMyNetworkSoSlow`. On each start the entrypoint
-  writes `WTF_PORT`, if set, into its AppSettings.json as `WebServerPort`, and logs to stdout (`docker logs`) unless
-  AppSettings.json says otherwise.
+- Its settings, database and https certificate are in the volume at `/var/opt/WhyTheFuckIsMyNetworkSoSlow`. On each start
+  the entrypoint writes `WTF_PORT` and `WTF_HTTPS_PORT`, if set, into its AppSettings.json (as `WebServerPort` and `HTTPS`'
+  `Port`), and logs to stdout (`docker logs`) unless AppSettings.json says otherwise. The https port is 363 above the http
+  one by default (8443 for 8080).
+- The image holds no certificate: each container makes its own, in its volume, unless given one.
 
 ## Tags
 
@@ -22,7 +24,7 @@ change before pushing it - in WTF-Dev-2604 (or any Linux with docker, and a Rele
 ```bash
 make CONFIGURATION=Release all -j8
 make -C Installers/Docker image      # sophistsolutionsinc/whythefuckismynetworksoslow:<VERSION>; DEB=... for another .deb
-make -C Installers/Docker check      # runs it: the API must answer, and docker stop must stop it cleanly
+make -C Installers/Docker check      # runs it: the API must answer (http and https), and docker stop must stop it cleanly
 make -C Installers/Docker push       # docker login as sophists first; a final version is pushed as :latest too
 ```
 

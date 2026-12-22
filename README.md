@@ -21,8 +21,9 @@ Then open <http://localhost:8080/>. On Windows, run the `.msi` from the newest
   minutes, settings, logs, upgrading, uninstalling.
 - Installers: the [Releases page](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/releases). The Windows
   installer is not signed: if Windows says "Windows protected your PC", click More info, then Run anyway.
-- Once installed, WTF runs as a background service, serving its web page and its API on one port - 80 by default
-  (WebServerPort in AppSettings.json). In a browser, visit:
+- Once installed, WTF runs as a background service, serving its web page and its API over http, on port 80 by default
+  (WebServerPort in AppSettings.json), and over https, on port 443 by default (with a certificate it makes itself, unless
+  you [give it one](Documentation/Getting-Started.md#https)). In a browser, visit:
   - <http://localhost/> (web-gui)
   - <http://localhost/api> (web-api)
 

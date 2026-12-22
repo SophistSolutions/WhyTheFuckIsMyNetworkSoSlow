@@ -31,7 +31,18 @@ export interface ISettings {
 export interface IInstanceSettings {
   settingsFile: string;
   dataDirectory: string;
-  webServerPort: number;
+  webServerPort: number; // for http
+  webServerProblem?: string; // why WTF is not answering http - missing if it is
+  // missing if turned off
+  https?: {
+    port?: number;
+    problem?: string; // why WTF is not answering https - missing if it is
+    certificate?: {
+      file?: string; // missing for one WTF made but could not save
+      madeByWTF: boolean;
+      expires: string;
+    };
+  };
   database: {
     kind: 'SQLite' | 'JSON-File' | 'JSON-Directory';
     path: string;

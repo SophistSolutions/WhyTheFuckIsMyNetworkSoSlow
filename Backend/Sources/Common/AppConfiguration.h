@@ -59,6 +59,42 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common {
         };
         optional<Logging> fLogging;
 
+        /**
+         *  The web server answers https too, on a port of its own, unless this turns it off - with the certificate given here, or
+         *  one WTF finds or makes (@see WebServices::HTTPSCertificate). WTF runs as long as either port, http's or https's, works.
+         */
+        struct HTTPS {
+            optional<bool>        Enabled;
+            static constexpr bool kEnabled_Default = true;
+
+            /**
+             *  By default, as far above WebServerPort as 443, https's own port, is above 80, http's: so 443 for 80, 8443 for 8080. So a
+             *  WTF moved off port 80 leaves 443 alone too, and two on one host, whose WebServerPorts must differ, need no second setting.
+             */
+            optional<IO::Network::PortType> Port;
+            static constexpr unsigned int   kDefaultPortAboveWebServerPort = 443 - 80;
+
+            /**
+             *  PEM files: the server's certificate - followed by its chain, if it has one - and its private key, which can be in
+             *  either file. A relative path is in the data directory.
+             */
+            optional<filesystem::path> CertificateFile;
+            optional<filesystem::path> PrivateKeyFile;
+        };
+        optional<HTTPS> fHTTPS;
+
+        /**
+         *  The port the web server answers http on
+         */
+        nonvirtual IO::Network::PortType GetHTTPPort () const;
+
+        /**
+         *  The port the web server answers https on - nullopt if turned off
+         *
+         *  \note Throws if AppSettings gives none, and the default is no port number (over 65535)
+         */
+        nonvirtual optional<IO::Network::PortType> GetHTTPSPort () const;
+
         struct SingleFileJSONStorage {
             /**
              * Where the file is stored.
