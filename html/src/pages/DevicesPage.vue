@@ -310,6 +310,7 @@ let filtered: ComputedRef<boolean> = computed(
     pageUserOptions.value.Seen !== null ||
     pageUserOptions.value.WatchedOnly ||
     pageUserOptions.value.HostInternal === 'Only' ||
+    hiddenHostInternalDeviceIDs.value.size > 0 || // so as the page starts, too - where there are any to hide
     pageUserOptions.value.Search != '' ||
     !filterIsSetToAllowAllServices.value
 );
@@ -318,9 +319,7 @@ function clearFilter() {
   pageUserOptions.value.OnNetwork = null;
   pageUserOptions.value.Seen = null;
   pageUserOptions.value.WatchedOnly = false;
-  if (pageUserOptions.value.HostInternal === 'Only') {
-    pageUserOptions.value.HostInternal = 'Hidden';
-  }
+  pageUserOptions.value.HostInternal = 'Shown';
   pageUserOptions.value.WithServices = selectableServices.value.map(
     (x) => x.value
   );
@@ -445,8 +444,11 @@ onMounted(() => {
       path: route.path,
       // params: { selectedNetwork: this.$route.query.selectedNetwork },
     });
-    // a link here (a network's count of devices) lists that network's devices - so not filtered by anything else
+    // a link here (a network's count of devices) lists that network's devices - so not filtered by anything else. Hidden
+    // hides none of them, so it stays, for when the user goes back to every network
+    const keepHidden = pageUserOptions.value.HostInternal !== 'Shown';
     clearFilter();
+    pageUserOptions.value.HostInternal = keepHidden ? 'Hidden' : 'Shown';
     pageUserOptions.value.OnNetwork = s;
   }
 
@@ -485,8 +487,7 @@ const pagination = computed({
 
 <template>
   <PageOptions v-model:pinned="pageUserOptions.OptionsPinned" :filtered="filtered"
-    :nItemsSelected="filteredExtendedDevices.length" :nTotalItems="allDevices.length - hiddenHostInternalDeviceIDs.size"
-    itemsName="devices"
+    :nItemsSelected="filteredExtendedDevices.length" :nTotalItems="allDevices.length" itemsName="devices"
     @clearFilter="clearFilter">
     <template #filters>
       <q-select dense hide-details="true" :options="selectableNetworks" v-model="pageUserOptions.OnNetwork" emit-value
