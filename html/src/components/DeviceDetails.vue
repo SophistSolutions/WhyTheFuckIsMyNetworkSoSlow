@@ -18,6 +18,7 @@ import {
   GetServices,
   SortNetworks,
   FormatIDateTimeRange,
+  IsHostInternalDevice,
 } from 'src/models/network/Utils';
 import * as proxyAPI from 'src/proxy/API';
 
@@ -327,6 +328,21 @@ let currentDeviceDetails = computed<IExtendedDevice | undefined>(() => {
   return undefined;
 });
 
+// for a host-internal device, the networks it is on, by name; needs their interfaces' details
+watch(
+  () => currentDeviceDetails.value?.attachedFullNetworkObjects ?? [],
+  (networks) => store.fetchMissingInterfacesOf(networks),
+  { immediate: true }
+);
+const hostInternalOn_ = computed<string | undefined>(() =>
+  currentDevice.value &&
+  IsHostInternalDevice(currentDevice.value, store.isHostInternalNetwork)
+    ? currentDeviceDetails.value?.attachedFullNetworkObjects
+        .map(GetNetworkName)
+        .join(', ')
+    : undefined
+);
+
 const aliases = computed<string[] | undefined>(() => {
   // priority 0 names are all terrible - basically IP addresses
   return currentDevice.value?.names
@@ -401,6 +417,10 @@ const aliases = computed<string[] | undefined>(() => {
         {{ PluralizeNoun('Type', currentDevice.type.length) }}
       </div>
       <div class="col">{{ currentDevice.type.join(', ') }}</div>
+    </div>
+    <div class="row" v-if="hostInternalOn_">
+      <div class="col-3">Host-Internal</div>
+      <div class="col">Yes: only on {{ hostInternalOn_ }}, inside one computer</div>
     </div>
     <div class="row" v-if="currentDevice.icon">
       <div class="col-3">Icon</div>

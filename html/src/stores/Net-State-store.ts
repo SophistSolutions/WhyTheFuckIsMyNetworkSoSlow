@@ -103,6 +103,19 @@ export const useNetStateStore = defineStore('Net-State-Store', {
             return obj;
           }, {});
     },
+    // whether a network lies wholly inside one computer (a docker bridge, a VM's host-only network): every interface it
+    // is seen through is host-internal. False till their details are here (fetchMissingInterfacesOf).
+    isHostInternalNetwork: (state) => {
+      return (id: string): boolean => {
+        const interfaces = state.networkDetails[id]?.attachedInterfaces ?? [];
+        return (
+          interfaces.length > 0 &&
+          interfaces.every(
+            (i) => state.networkInterfaces[i]?.hostInternal === true
+          )
+        );
+      };
+    },
     getDevices: (state) => {
       return [...state.rolledUpDeviceIDs].flatMap((di) =>
         state.deviceDetails[di] ? [state.deviceDetails[di]] : []
@@ -154,6 +167,17 @@ export const useNetStateStore = defineStore('Net-State-Store', {
           }
         }
       });
+    },
+    // the interfaces networks are seen through, those not here yet: isHostInternalNetwork needs them
+    async fetchMissingInterfacesOf(networks: INetwork[]) {
+      const missing = new Set(
+        networks
+          .flatMap((n) => n.attachedInterfaces ?? [])
+          .filter((i) => this.networkInterfaces[i] === undefined)
+      );
+      if (missing.size > 0) {
+        await this.fetchNetworkInterfaces([...missing]);
+      }
     },
     async fetchNetworks(ids: string[]) {
       ids.forEach(async (id) => await this.fetchNetwork(id));

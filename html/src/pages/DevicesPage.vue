@@ -18,6 +18,8 @@ import {
   GetServices,
   SortNetworks,
   GetAttachedNetworksAsNetworks,
+  IsHostInternalDevice,
+  kHostInternalDevice,
 } from 'src/models/network/Utils';
 import { useViewOptions } from 'src/utils/ViewOptions';
 
@@ -90,6 +92,7 @@ const pageUserOptions = useViewOptions('Devices-Page-User-Options', {
   OnNetwork: null as string | null,
   Seen: null as string | null, // an ISO duration: seen within it, or (if negative) not seen within it
   WatchedOnly: false, // only the devices watched (probed with every measurement burst)
+  HostInternal: 'Hidden' as 'Hidden' | 'Shown' | 'Only', // devices only on a network inside one computer: docker containers, VMs
   WithServices: selectableServices.value.map((x) => x.value),
   Search: '',
   OptionsPinned: false, // its options stay open (PageOptions)
@@ -259,11 +262,54 @@ const router = useRouter();
 
 let allDevices: ComputedRef<IDevice[]> = computed(() => store.getDevices);
 
+// Which networks are host-internal takes their interfaces' details: fetch the ones not here yet
+watch(allAvailableNetworks, (n) => store.fetchMissingInterfacesOf(n), {
+  immediate: true,
+});
+
+const hostInternalDeviceIDs = computed<Set<string>>(
+  () =>
+    new Set(
+      allDevices.value
+        .filter((d) => IsHostInternalDevice(d, store.isHostInternalNetwork))
+        .map((d) => d.id)
+    )
+);
+
+// The host-internal devices left out, unless asked for. Not one the user watches; and none while one network is picked -
+// a link to docker's network, say, lists its devices.
+const hiddenHostInternalDeviceIDs = computed<Set<string>>(() =>
+  pageUserOptions.value.HostInternal !== 'Hidden' ||
+  pageUserOptions.value.OnNetwork != null
+    ? new Set()
+    : new Set(
+        allDevices.value
+          .filter(
+            (d) =>
+              hostInternalDeviceIDs.value.has(d.id) && !d.userOverrides?.watch
+          )
+          .map((d) => d.id)
+      )
+);
+
+const selectableHostInternal = computed<object[]>(() => [
+  {
+    label:
+      hiddenHostInternalDeviceIDs.value.size > 0
+        ? `Hidden (${hiddenHostInternalDeviceIDs.value.size})`
+        : 'Hidden',
+    value: 'Hidden',
+  },
+  { label: 'Shown', value: 'Shown' },
+  { label: 'Only these', value: 'Only' },
+]);
+
 let filtered: ComputedRef<boolean> = computed(
   () =>
     pageUserOptions.value.OnNetwork != null ||
     pageUserOptions.value.Seen !== null ||
     pageUserOptions.value.WatchedOnly ||
+    pageUserOptions.value.HostInternal === 'Only' ||
     pageUserOptions.value.Search != '' ||
     !filterIsSetToAllowAllServices.value
 );
@@ -272,6 +318,9 @@ function clearFilter() {
   pageUserOptions.value.OnNetwork = null;
   pageUserOptions.value.Seen = null;
   pageUserOptions.value.WatchedOnly = false;
+  if (pageUserOptions.value.HostInternal === 'Only') {
+    pageUserOptions.value.HostInternal = 'Hidden';
+  }
   pageUserOptions.value.WithServices = selectableServices.value.map(
     (x) => x.value
   );
@@ -302,6 +351,14 @@ let filteredExtendedDevices: ComputedRef<object[]> = computed(() => {
         onNetwork == null ||
         Object.prototype.hasOwnProperty.call(i.attachedNetworks, onNetwork)
       )
+    ) {
+      passedFilter = false;
+    }
+    if (
+      passedFilter &&
+      (pageUserOptions.value.HostInternal === 'Only'
+        ? !hostInternalDeviceIDs.value.has(i.id)
+        : hiddenHostInternalDeviceIDs.value.has(i.id))
     ) {
       passedFilter = false;
     }
@@ -428,13 +485,19 @@ const pagination = computed({
 
 <template>
   <PageOptions v-model:pinned="pageUserOptions.OptionsPinned" :filtered="filtered"
-    :nItemsSelected="filteredExtendedDevices.length" :nTotalItems="allDevices.length" itemsName="devices"
+    :nItemsSelected="filteredExtendedDevices.length" :nTotalItems="allDevices.length - hiddenHostInternalDeviceIDs.size"
+    itemsName="devices"
     @clearFilter="clearFilter">
     <template #filters>
       <q-select dense hide-details="true" :options="selectableNetworks" v-model="pageUserOptions.OnNetwork" emit-value
         map-options label="On network" style="min-width: 150px" dark :options-dark="false" />
       <q-select dense hide-details="true" :options="selectableTimeframes" v-model="pageUserOptions.Seen" label="Seen"
         emit-value map-options style="min-width: 150px" dark :options-dark="false" />
+      <q-select dense hide-details="true" :options="selectableHostInternal" v-model="pageUserOptions.HostInternal"
+        label="Host-internal" emit-value map-options style="min-width: 120px" dark :options-dark="false">
+        <q-tooltip>Devices only on a network inside one computer: docker containers, virtual machines.<br />Hidden: left
+          out, but for those you watch - and a network you pick still lists all its devices.</q-tooltip>
+      </q-select>
       <q-checkbox dense dark v-model="pageUserOptions.WatchedOnly" label="Watched">
         <q-tooltip>Only the devices watched: probed with every measurement burst</q-tooltip>
       </q-checkbox>
@@ -497,12 +560,14 @@ const pagination = computed({
           <template v-slot:body="props">
             <q-tr :props="props">
               <q-td :props="props" key="name">
-                <!-- a long name is cut short, never the mark after it -->
+                <!-- a long name is cut short, never the marks after it -->
                 <div class="row no-wrap items-center">
                   <ReadOnlyTextWithHover class="truncateWithElipsis" style="min-width: 0" :message="props.row.name"
                     :link="'/#/device/' + props.row.id" />
                   <q-icon v-if="props.row.userOverrides?.watch" name="mdi-eye-outline" size="xs" class="q-ml-xs"
                     style="flex: none"><q-tooltip>Watched: probed with every measurement burst</q-tooltip></q-icon>
+                  <q-icon v-if="hostInternalDeviceIDs.has(props.row.id)" name="mdi-cube-outline" size="xs"
+                    class="q-ml-xs hostInternalMark" style="flex: none"><q-tooltip>{{ kHostInternalDevice }}</q-tooltip></q-icon>
                 </div>
               </q-td>
               <q-td :props="props" key="type">

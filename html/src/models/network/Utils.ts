@@ -157,6 +157,24 @@ export function IsIdentifiedWithoutGatewayHardwareAddress(
 export const kIdentifiedWithoutGatewayHardwareAddress =
   "The gateway's hardware address was never seen, so another network with the same address range and gateway may be counted as this one";
 
+/*
+ *  A device all of whose networks lie inside one computer - a docker container, a VM on a host-only network. False for
+ *  one with no networks.
+ *
+ *  \param isHostInternalNetwork   the store's
+ */
+export function IsHostInternalDevice(
+  d: IDevice,
+  isHostInternalNetwork: (id: string) => boolean
+): boolean {
+  const networks = Object.keys(d.attachedNetworks ?? {});
+  return networks.length > 0 && networks.every(isHostInternalNetwork);
+}
+export const kHostInternalNetwork =
+  "Host-internal: inside one computer, as docker's networks and a virtual machine's host-only network are";
+export const kHostInternalDevice =
+  'Host-internal: only on a network inside one computer, as a docker container or virtual machine is';
+
 export function GetNetworkByID(
   networkID: string,
   networks: INetwork[]

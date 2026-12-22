@@ -6,9 +6,10 @@ import {
   ref,
   computed,
   ComputedRef,
+  watch,
 } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { DateTime } from "luxon";
+import { DateTime, Duration } from "luxon";
 import { QTableColumn, useQuasar } from 'quasar';
 
 import { IDevice } from 'src/models/device/IDevice';
@@ -22,6 +23,7 @@ import {
   SortNetworks,
   IsIdentifiedWithoutGatewayHardwareAddress,
   kIdentifiedWithoutGatewayHardwareAddress,
+  kHostInternalNetwork,
 } from 'src/models/network/Utils';
 import { useViewOptions } from 'src/utils/ViewOptions';
 
@@ -41,6 +43,10 @@ const props = defineProps({
   selectedNetworkink: { type: String, required: false, default: null },
 });
 
+// A network seen this recently (an ISO duration) is active. Its last-seen time can be most of a minute old while it is in
+// use - WTF rolls up what it sees in the background, and this page polls - so well above that
+const kActiveWithin = 'PT3.9M';
+
 let polling: undefined | NodeJS.Timeout;
 var expanded: any[] = [];
 
@@ -58,6 +64,8 @@ const pageUserOptions = useViewOptions('Networks-Page-User-Options', {
   ],
   SortBy: null as string | null,
   SortDescending: false,
+  HostInternal: 'Shown' as 'Hidden' | 'Shown' | 'Only', // networks inside one computer: docker's, a VM's host-only
+  Seen: kActiveWithin as string | null, // an ISO duration: seen within it, or (if negative) not seen within it; null: ever
   Search: '',
   OptionsPinned: false, // its options stay open (PageOptions)
 });
@@ -102,34 +110,6 @@ const selectableNetworks = computed<object[]>(() => {
   return r;
 });
 let selectedNetworkCurrent: string | undefined = undefined;
-
-const selectableTimeframes = ref<object[]>([
-  {
-    title: 'Ever',
-    value: null,
-  },
-  {
-    title: 'Last Few Minutes',
-    value: 'PT3.9M',
-  },
-  {
-    title: 'Last Hour',
-    value: 'PT1H',
-  },
-  {
-    title: 'Last Day',
-    value: 'P1D',
-  },
-  {
-    title: '>15 Min Ago',
-    value: '-PT15M',
-  },
-  {
-    title: '>1 Day Ago',
-    value: '-P1D',
-  },
-]);
-let selectedTimeframe: string | undefined = undefined;
 
 const selectableServices = ref<Array<{ text: string; value: string }>>([
   {
@@ -241,16 +221,66 @@ let allNetworks: ComputedRef<INetwork[]> = computed(
   () => store.getAvailableNetworks
 );
 
+// Which networks are host-internal takes their interfaces' details: fetch the ones not here yet
+watch(allNetworks, (n) => store.fetchMissingInterfacesOf(n), {
+  immediate: true,
+});
+
 let filtered: ComputedRef<boolean> = computed(
-  () => pageUserOptions.value.Search != ''
+  () =>
+    pageUserOptions.value.Search != '' ||
+    pageUserOptions.value.HostInternal !== 'Shown' ||
+    pageUserOptions.value.Seen !== null // so as the page starts, too: Active now
 );
 
 function clearFilter() {
   selectedNetworkCurrent = undefined;
-  selectedTimeframe = undefined;
+  pageUserOptions.value.Seen = null;
   selectedServices = selectableServices.value.map((x) => x.value);
   pageUserOptions.value.Search = '';
+  pageUserOptions.value.HostInternal = 'Shown';
 }
+
+// Whether n was last seen in the timeframe seen (as pageUserOptions' Seen)
+function seenIn(n: INetwork, seen: string | null): boolean {
+  if (seen === null) {
+    return true;
+  }
+  if (n.seen?.upperBound == null) {
+    return false;
+  }
+  const agoMS = Date.now() - new Date(n.seen.upperBound).getTime();
+  const seenMS = Duration.fromISO(seen).as('milliseconds');
+  return seenMS > 0 ? agoMS <= seenMS : agoMS >= -seenMS;
+}
+
+// how many networks Active now leaves out
+const nHiddenInactive = computed<number>(() =>
+  pageUserOptions.value.Seen === kActiveWithin
+    ? allNetworks.value.filter((n) => !seenIn(n, kActiveWithin)).length
+    : 0
+);
+
+const selectableTimeframes = computed(() => [
+  {
+    label:
+      nHiddenInactive.value > 0
+        ? `Active now (${nHiddenInactive.value} hidden)`
+        : 'Active now',
+    value: kActiveWithin,
+  },
+  { label: 'Last Hour', value: 'PT1H' },
+  { label: 'Last Day', value: 'P1D' },
+  { label: 'Ever', value: null },
+  { label: '>15 Min Ago', value: '-PT15M' },
+  { label: '>1 Day Ago', value: '-P1D' },
+]);
+
+const selectableHostInternal = [
+  { label: 'Hidden', value: 'Hidden' },
+  { label: 'Shown', value: 'Shown' },
+  { label: 'Only these', value: 'Only' },
+];
 
 const loading = computed<boolean>(
   // could use numberOfOutstandingLoadRequests or numberOfTimesLoaded depending if we want to show when 'reloading'
@@ -260,13 +290,20 @@ const loading = computed<boolean>(
 let filteredExtendedNetworks: ComputedRef<object[]> = computed(() => {
   const result: object[] = [];
   const search = pageUserOptions.value.Search;
+  const hostInternal = pageUserOptions.value.HostInternal;
   SortNetworks(allNetworks.value).forEach((i: INetwork) => {
+    if (
+      hostInternal !== 'Shown' &&
+      store.isHostInternalNetwork(i.id) !== (hostInternal === 'Only')
+    ) {
+      return;
+    }
+    if (!seenIn(i, pageUserOptions.value.Seen)) {
+      return;
+    }
     let lastSeenStr = DateTime.fromJSDate(i.seen?.upperBound).toRelative();
     let statusStr = '?';
-    if (
-      i.seen?.upperBound != null &&
-      DateTime.now().diff(DateTime.fromJSDate(i.seen?.upperBound), 'seconds').seconds < 60
-    ) {
+    if (seenIn(i, kActiveWithin)) {
       lastSeenStr = 'active';
       statusStr = 'healthy'; // tmphack
     }
@@ -356,6 +393,14 @@ const pagination = computed({
     :nItemsSelected="filteredExtendedNetworks.length" :nTotalItems="allNetworks.length" itemsName="networks"
     @clearFilter="clearFilter">
     <template #filters>
+      <q-select dense hide-details="true" :options="selectableTimeframes" v-model="pageUserOptions.Seen" label="Seen"
+        emit-value map-options style="min-width: 150px" dark :options-dark="false">
+        <q-tooltip>When each network was last seen. Active now: in the last few minutes</q-tooltip>
+      </q-select>
+      <q-select dense hide-details="true" :options="selectableHostInternal" v-model="pageUserOptions.HostInternal"
+        label="Host-internal" emit-value map-options style="min-width: 120px" dark :options-dark="false">
+        <q-tooltip>Networks inside one computer: docker's, a virtual machine's host-only network</q-tooltip>
+      </q-select>
       <Search v-model:searchFor="pageUserOptions.Search" />
     </template>
     <template #shown>
@@ -378,6 +423,8 @@ const pagination = computed({
                   color="warning" size="xs" class="q-mr-xs">
                     <q-tooltip>{{ kIdentifiedWithoutGatewayHardwareAddress }}</q-tooltip>
                   </q-icon>
+                <q-icon v-if="store.isHostInternalNetwork(props.row.id)" name="mdi-cube-outline" size="xs"
+                  class="q-mr-xs hostInternalMark"><q-tooltip>{{ kHostInternalNetwork }}</q-tooltip></q-icon>
                 <ReadOnlyTextWithHover :message="props.row.name" :link="'/#/network/' + props.row.id" />
               </q-td>
               <q-td :props="props" key="CIDRs">
@@ -419,6 +466,10 @@ const pagination = computed({
             </q-tr>
           </template>
         </q-table>
+        <div v-if="filteredExtendedNetworks.length === 0 && nHiddenInactive > 0" class="q-pa-sm text-grey-8">
+          No active network to show: {{ nHiddenInactive }} not seen in the last few minutes.
+          <a href="#" @click.prevent="pageUserOptions.Seen = null">Show all</a>
+        </div>
       </q-card-section>
     </q-card>
   </q-page>

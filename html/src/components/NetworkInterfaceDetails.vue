@@ -177,6 +177,10 @@ function isShown() {
       <div class="col-3">Type</div>
       <div class="col">{{ currentNetworkInterface.type }}</div>
     </div>
+    <div class="row" v-if="currentNetworkInterface?.hostInternal">
+      <div class="col-3">Host-Internal</div>
+      <div class="col">Yes: its network is inside one computer</div>
+    </div>
     <div class="row" v-if="currentNetworkInterface?.description">
       <div class="col-3">Description</div>
       <div class="col">{{ currentNetworkInterface.description }}</div>

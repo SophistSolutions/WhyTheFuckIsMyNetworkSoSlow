@@ -91,6 +91,11 @@ function doFetches() {
   }
 }
 
+// what tells whether it is host-internal
+watch(currentNetwork, (n) => n && store.fetchMissingInterfacesOf([n]), {
+  immediate: true,
+});
+
 // the network's history (shown with the extra details): the snapshots rolled into it
 const history = ref<INetworkHistoryRow[] | undefined>();
 
@@ -337,6 +342,10 @@ const aliases = computed<string[] | undefined>(() => {
         {{ currentNetwork.gateways?.join(", ") }} /
         {{ currentNetwork.gatewayHardwareAddresses?.join(", ") }}
       </div>
+    </div>
+    <div class="row" v-if="store.isHostInternalNetwork(currentNetwork.id)">
+      <div class="col-3">Host-Internal</div>
+      <div class="col">Yes: inside one computer, as docker's networks and a virtual machine's host-only network are</div>
     </div>
     <div class="row" v-if="currentNetwork.identifiedBy">
       <div class="col-3">Identified By</div>
