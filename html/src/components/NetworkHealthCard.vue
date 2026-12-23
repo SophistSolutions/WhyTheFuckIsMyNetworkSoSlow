@@ -1,8 +1,10 @@
 <script setup lang="ts">
 /**
- *  How one network is doing now, for the home page: a verdict, each hop on the way out - and DNS - with its last hour, this
- *  machine's traffic, and the devices watched on it. The backend judges each hop and device against its own usual round trip
- *  (.../health); the last hour's samples (.../measurements/recent) draw the sparklines and the traffic. Refreshed.
+ *  How one network is doing now, for the home page: a verdict, then its two layers. The base is the wired network and the
+ *  way out: the wired devices, the router, the ISP, the internet and DNS. The Wi-Fi rests on it, with troubles of its own,
+ *  and any of the base's show through. A layer the measuring machine is on says so. The backend judges each hop and
+ *  watched device against its own usual round trip (.../health); the last hour's samples (.../measurements/recent) draw
+ *  the sparklines and the traffic. Refreshed.
  */
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 
@@ -28,12 +30,17 @@ import { kPublicHostOperators } from 'src/utils/PublicHosts';
 import {
   HopKind,
   IBurst,
+  LayerKind,
+  accessPoints,
   burstsOf,
   groupByGaps,
-  kHops,
+  inTrouble,
+  layersOf,
+  ownLink,
   samplesOf,
   statusColor,
-  verdictText,
+  statusesOf,
+  verdict,
 } from 'src/utils/Health';
 
 import Sparkline from 'src/components/Sparkline.vue';
@@ -41,6 +48,10 @@ import Sparkline from 'src/components/Sparkline.vue';
 const props = defineProps<{
   network: INetwork;
   devices: IDevice[]; // those known: for the watched devices' names, and the count
+  devicesLoading: boolean; // more are on their way
+  host?: { id: string; name: string }; // the machine WTF runs on, which measures - once known
+  onTop: 'Wired' | 'Wi-Fi'; // the layer shown first
+  shown: string[]; // the optional parts: usual, graphs, deviceTimes, traffic
 }>();
 
 const kRefreshSeconds_ = 15;
@@ -114,23 +125,9 @@ const errorText = computed((): string | undefined => {
   } - showing what it said then`;
 });
 
-const hops = computed(() =>
-  kHops.map((kind) => ({
-    kind,
-    health: health.value?.hops.find((h) => h.kind === kind),
-    bursts: burstsOf(recent.value ?? [], kind),
-  }))
-);
-
-const kHopNames_: Record<HopKind, string> = {
-  Gateway: 'Your router',
-  ISP: "Your ISP's first router",
-  Internet: 'The internet',
-  DNS: 'DNS',
-};
 function targetsText(hop: HopKind, h?: IProbedHealth): string {
   if (hop === 'DNS') {
-    return 'looking up new names';
+    return 'uncached name lookup';
   }
   const targets = h?.targets ?? [];
   if (hop === 'Internet') {
@@ -151,8 +148,8 @@ function healthText(h?: IProbedHealth): string {
       : '';
   return `${h.roundTrip.toFixed(1)} ms${lost}`;
 }
-function usualText(h?: IProbedHealth): string | undefined {
-  return h?.usual === undefined ? undefined : `usual ${h.usual.toFixed(1)}`;
+function usualText(h?: IProbedHealth): string {
+  return h?.usual === undefined ? '' : `usual ${h.usual.toFixed(1)}`;
 }
 // what it was judged by
 function limitsTitle(h?: IProbedHealth): string | undefined {
@@ -208,25 +205,282 @@ function mbits(v?: number): string {
   return v === undefined ? '-' : v < 10 ? v.toFixed(2) : v.toFixed(0);
 }
 
-// The devices watched on this network: their names (by the addresses they have), and how each is doing
-const watched = computed(() =>
-  (health.value?.watchedDevices ?? [])
-    .map((h) => {
-      const t = h.targets?.[0] ?? '';
-      const device = props.devices.find((d) =>
-        Object.values(d.attachedNetworks ?? {}).some((a) =>
-          (a.localAddresses ?? []).includes(t)
-        )
-      );
-      return {
-        target: t,
-        name: device?.name ?? t,
-        link: device ? `/#/device/${device.id}` : undefined,
-        health: h,
-      };
-    })
-    .sort((a, b) => a.name.localeCompare(b.name))
+const kGuessText_ =
+  'WTF cannot yet see how a device is connected. A wire answers a ping in under a millisecond or so, Wi-Fi takes ' +
+  'longer: so a device that usually answers in under 2.5 ms is shown as wired, and a slower one as on Wi-Fi. That takes ' +
+  'a day of measurements. Where it is wrong, say so on the page of the device (its Connection).';
+
+const own = computed(() => ownLink(recent.value ?? []));
+
+function deviceAt_(address: string): IDevice | undefined {
+  return props.devices.find((d) =>
+    Object.values(d.attachedNetworks ?? {}).some((a) =>
+      (a.localAddresses ?? []).includes(address)
+    )
+  );
+}
+
+// Not every watched device is known yet: each may be in any layer, so none is judged from the others alone
+const waiting = computed(
+  () =>
+    props.devicesLoading &&
+    (health.value?.watchedDevices ?? []).some(
+      (h) => deviceAt_(h.targets?.[0] ?? '') === undefined
+    )
 );
+const accessPointIDs = computed(() =>
+  accessPoints(props.devices, recent.value ?? [])
+);
+const layers = computed(
+  () =>
+    health.value &&
+    layersOf(health.value, own.value, (h) => {
+      const device = deviceAt_(h.targets?.[0] ?? '');
+      if (waiting.value) {
+        return 'NotKnown';
+      }
+      if (device && accessPointIDs.value.has(device.id)) {
+        return 'AccessPoints';
+      }
+      switch (device?.userOverrides?.connection) {
+        case 'Wired':
+          return 'Wired';
+        case 'Wi-Fi':
+          return 'WiFi';
+      }
+      return undefined; // 'Both' too: each of its addresses is guessed
+    })
+);
+const layerStatuses = computed(() =>
+  health.value && layers.value
+    ? statusesOf(health.value, layers.value, own.value)
+    : { wifi: 'None' as const, base: 'None' as const }
+);
+const headline = computed(
+  () =>
+    health.value &&
+    layers.value &&
+    !waiting.value &&
+    verdict(health.value, layers.value, own.value)
+);
+
+// A device's name, short enough for a list: without the local domain, or the ID a Sonos ends its name with
+function shortName_(name: string): string {
+  return name.replace(/ - RINCON_\w+$/, '').replace(/\.(lan|local|home)$/, '');
+}
+
+// Watched devices as shown: their names (with the address's end, where several have one name), and how each is doing
+function deviceItems_(devices: IProbedHealth[]) {
+  const named = devices.map((h) => {
+    const target = h.targets?.[0] ?? '';
+    const device = deviceAt_(target);
+    return {
+      target,
+      fullName: device?.name ?? target,
+      name: device ? shortName_(device.name) : target,
+      link: device ? `/#/device/${device.id}` : undefined,
+      health: h,
+    };
+  });
+  return named
+    .map((d) => ({
+      ...d,
+      name:
+        named.filter((x) => x.name === d.name).length > 1
+          ? `${d.name} ${d.target.replace(/^.*(?=[.:])/, '')}`
+          : d.name,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// One line: a part of a layer
+interface IRow {
+  key: string;
+  name: string;
+  status: HealthStatus;
+  value: string;
+  more?: string; // beside the value, in small print
+  title?: string; // what it was judged by
+  bursts: IBurst[];
+  text?: string; // what was probed
+  textTitle?: string;
+  textLink?: string;
+  guessed?: boolean; // which devices are in it is a guess
+  devices?: ReturnType<typeof deviceItems_>;
+}
+
+function hopRow_(kind: HopKind, name: string): IRow {
+  const h = health.value?.hops.find((h) => h.kind === kind);
+  const router =
+    kind === 'Gateway' ? deviceAt_(h?.targets?.[0] ?? '') : undefined;
+  return {
+    key: kind,
+    name,
+    status: h?.status ?? 'None',
+    value: healthText(h),
+    more: usualText(h),
+    title: limitsTitle(h),
+    bursts: burstsOf(recent.value ?? [], kind),
+    text: router
+      ? `${router.name} (${targetsText(kind, h)})`
+      : targetsText(kind, h),
+    textTitle: targetsTitle(kind, h),
+    textLink: router ? `/#/device/${router.id}` : undefined,
+  };
+}
+// none where no device there is watched
+function devicesRow_(kind: LayerKind, name: string): IRow[] {
+  const layer = layers.value?.[kind];
+  return layer === undefined || layer.devices.length === 0
+    ? []
+    : [
+        {
+          key: kind,
+          name,
+          status: layer.status,
+          value: layer.summary,
+          bursts: burstsOf(
+            recent.value ?? [],
+            'Device',
+            layer.devices.flatMap((d) => d.targets ?? [])
+          ),
+          guessed: kind === 'Wired' || kind === 'WiFi',
+          devices: deviceItems_(layer.devices),
+        },
+      ];
+}
+function ownWiFiRow_(): IRow[] {
+  const wifi = own.value.wifi;
+  if (wifi === undefined) {
+    return [];
+  }
+  // On Wi-Fi alone, the way to the router is judged, and it is this Wi-Fi. Otherwise nothing judges it yet.
+  const toRouter = own.value.wired
+    ? undefined
+    : health.value?.hops.find((h) => h.kind === 'Gateway');
+  const ms = wifi.bursts[wifi.bursts.length - 1]?.roundTripMS;
+  return [
+    {
+      key: 'OwnWiFi',
+      name: "This machine's Wi-Fi",
+      status: toRouter?.status ?? 'None',
+      value: toRouter
+        ? healthText(toRouter)
+        : typeof ms === 'number'
+        ? `${ms.toFixed(1)} ms`
+        : 'no answer',
+      more: toRouter ? usualText(toRouter) : 'to your router',
+      title: `Its last round trip to your router, over the Wi-Fi${
+        toRouter ? `\n${limitsTitle(toRouter) ?? ''}` : ''
+      }`,
+      bursts: wifi.bursts,
+      text: [
+        wifi.signalPercent === undefined
+          ? undefined
+          : `signal ${wifi.signalPercent.toFixed(0)}%`,
+        wifi.receiveBitsPerSecond === undefined
+          ? undefined
+          : `receives at ${mbits(wifi.receiveBitsPerSecond / 1e6)} Mbit/s`,
+      ]
+        .filter((x) => x)
+        .join(', '),
+      textTitle: 'As its Wi-Fi card reports them: the last 5 minutes',
+    },
+  ];
+}
+
+const kStatusWords_: Record<HealthStatus, string> = {
+  None: 'Not measured',
+  Normal: 'Normal',
+  Slow: 'Slow',
+  Bad: 'In trouble',
+  Down: 'Down',
+};
+
+// The two layers, each from what others depend on to the devices: so with the base first, from the internet to the Wi-Fi in
+// one path. Then any devices in neither
+const sections = computed(() => {
+  if (layers.value === undefined) {
+    return [];
+  }
+  const status = layerStatuses.value;
+  const wifiFirst = props.onTop === 'Wi-Fi';
+  const hidden = status.base === 'None' && inTrouble(status.wifi);
+  const result = [
+    {
+      key: 'base',
+      name: 'Wired network and internet',
+      measuredFrom: own.value.wired,
+      status: status.base,
+      word: hidden ? 'Not known' : kStatusWords_[status.base],
+      note: hidden
+        ? `seen only through the Wi-Fi ${
+            wifiFirst ? 'above' : 'below'
+          }, which is in trouble`
+        : undefined,
+      rows: [
+        hopRow_('Internet', 'The internet'),
+        hopRow_('DNS', 'DNS'),
+        hopRow_('ISP', 'Your ISP'),
+        hopRow_('Gateway', 'Your router'),
+        ...devicesRow_('Wired', 'Wired devices'),
+      ],
+      empty: '',
+    },
+    {
+      key: 'wifi',
+      name: 'Wi-Fi',
+      measuredFrom: own.value.wifi !== undefined,
+      status: status.wifi,
+      word:
+        status.wifi === 'None' && own.value.wifi
+          ? 'Not judged yet'
+          : kStatusWords_[status.wifi],
+      note:
+        inTrouble(status.base) && !inTrouble(status.wifi)
+          ? `the trouble ${wifiFirst ? 'below' : 'above'} affects it too`
+          : own.value.wifi === undefined
+          ? 'judged only by other devices, as this machine is not on it'
+          : undefined,
+      rows: [
+        ...devicesRow_('AccessPoints', 'Access points'),
+        ...ownWiFiRow_(),
+        ...devicesRow_(
+          'WiFi',
+          own.value.wifi ? 'Other devices on it' : 'Devices on it'
+        ),
+      ],
+      empty: 'No device on it is watched',
+    },
+  ];
+  if (wifiFirst) {
+    result.reverse();
+  }
+  const others = devicesRow_('NotKnown', 'Other devices');
+  return others.length === 0
+    ? result
+    : [
+        ...result,
+        {
+          key: 'other',
+          name: undefined, // no layer: just the line
+          measuredFrom: false,
+          status: 'None' as const,
+          word: '',
+          note: undefined,
+          rows: others.map((o) => ({
+            ...o,
+            text: waiting.value
+              ? 'loading'
+              : own.value.wired
+              ? 'wired or on Wi-Fi: not known yet'
+              : 'wired or on Wi-Fi: not known, seen only through the Wi-Fi of this machine',
+            devices: waiting.value ? undefined : o.devices,
+          })),
+          empty: '',
+        },
+      ];
+});
 
 const deviceCount = computed(
   () => GetDeviceIDsInNetwork(props.network, props.devices).length
@@ -242,105 +496,144 @@ const ispText = computed(() =>
 </script>
 
 <template>
-  <q-card class="pageCard">
-    <q-card-section class="row items-center q-pb-sm">
+  <q-card class="pageCard q-px-md q-py-sm">
+    <div class="row items-center q-mb-xs">
       <div class="col">
-        <a class="text-h6" :href="GetNetworkLink(network)">{{
-          GetNetworkName(network)
-        }}</a>
-        <span v-if="ispText" class="q-ml-sm text-grey-7">{{ ispText }}</span>
+        <a
+          class="text-subtitle1 text-weight-medium"
+          :href="GetNetworkLink(network)"
+          >{{ GetNetworkName(network) }}</a
+        >
+        <span v-if="ispText" class="q-ml-sm text-caption text-grey-7">{{
+          ispText
+        }}</span>
       </div>
       <div class="col-auto">
         <q-badge
-          :color="stale ? 'grey' : statusColor(health?.status)"
-          class="text-subtitle1 q-px-md q-py-xs"
+          :color="stale ? 'grey' : statusColor(headline?.status)"
+          class="text-body2 q-px-sm q-py-xs"
         >
-          {{ health ? verdictText(health) : loadError ? 'Unknown' : 'Loading' }}
+          {{ headline?.text ?? (loadError ? 'Unknown' : 'Loading') }}
         </q-badge>
       </div>
-    </q-card-section>
+    </div>
 
-    <q-card-section class="q-pt-none">
-      <div v-if="errorText" class="text-negative q-mb-sm">
-        {{ errorText }}
-      </div>
-      <div
-        class="row items-start no-wrap q-col-gutter-sm"
-        :class="{ stale: stale }"
-      >
-        <template v-for="(hop, i) in hops" :key="hop.kind">
-          <div v-if="i > 0" class="col-auto self-center">
-            <q-separator v-if="hop.kind === 'DNS'" vertical class="beforeDNS" />
-            <q-icon v-else name="arrow_forward" size="sm" color="grey-6" />
-          </div>
-          <div class="col">
-            <div class="text-caption text-grey-7">
-              {{ kHopNames_[hop.kind] }}
+    <div v-if="errorText" class="text-negative q-mb-xs">
+      {{ errorText }}
+    </div>
+    <div :class="{ stale: stale }">
+      <div v-for="s in sections" :key="s.key" class="layer" :class="s.key">
+        <div v-if="s.name">
+          <span class="text-weight-medium">{{ s.name }}</span>
+          <q-badge :color="statusColor(s.status)" class="q-ml-sm">{{
+            s.word
+          }}</q-badge>
+          <span v-if="s.note" class="q-ml-sm small">{{ s.note }}</span>
+          <span v-if="s.measuredFrom" class="q-ml-md small text-grey-7"
+            ><q-icon name="computer" /> measured from
+            <a v-if="host" :href="`/#/device/${host.id}`">{{ host.name }}</a
+            ><template v-else>this machine</template></span
+          >
+        </div>
+        <div v-if="s.rows.length === 0" class="small text-grey-7">
+          {{ s.empty }}
+        </div>
+        <div v-else class="rows">
+          <template v-for="row in s.rows" :key="row.key">
+            <div>
+              <q-icon
+                name="circle"
+                size="9px"
+                class="q-mr-xs"
+                :color="statusColor(row.status)"
+              />
+              {{ row.name }}
+              <span v-if="row.guessed" class="text-grey-7">
+                <q-icon name="help_outline" />
+                <q-tooltip max-width="30em">{{ kGuessText_ }}</q-tooltip>
+              </span>
             </div>
-            <div class="text-subtitle1">
-              <q-tooltip>{{ limitsTitle(hop.health) }}</q-tooltip>
-              <span :class="textColor(hop.health?.status)">{{
-                healthText(hop.health)
-              }}</span>
+            <div>
+              <q-tooltip v-if="row.title">{{ row.title }}</q-tooltip>
+              <span :class="textColor(row.status)">{{ row.value }}</span>
               <span
-                v-if="usualText(hop.health)"
-                class="q-ml-sm text-caption text-grey-6"
-                >{{ usualText(hop.health) }}</span
+                v-if="
+                  row.more && (row.key === 'OwnWiFi' || shown.includes('usual'))
+                "
+                class="q-ml-xs small text-grey-7"
+                >{{ row.more }}</span
               >
             </div>
             <Sparkline
-              :values="hop.bursts.map((b) => b.roundTripMS)"
-              :marks="hop.bursts.map(lostText)"
-              :width="160"
+              v-if="shown.includes('graphs')"
+              class="rowLine"
+              :values="row.bursts.map((b) => b.roundTripMS)"
+              :marks="row.bursts.map(lostText)"
+              :width="110"
+              :height="17"
             />
-            <div class="text-caption text-grey-6 truncateWithElipsis">
-              <q-tooltip>{{ targetsTitle(hop.kind, hop.health) }}</q-tooltip>
-              {{ targetsText(hop.kind, hop.health) }}
+            <span v-else />
+            <div class="rowDetail small">
+              <span v-if="row.text" class="q-mr-md text-grey-7">
+                <q-tooltip v-if="row.textTitle">{{ row.textTitle }}</q-tooltip>
+                <a v-if="row.textLink" :href="row.textLink">{{ row.text }}</a>
+                <template v-else>{{ row.text }}</template>
+              </span>
+              <!-- one as usual is just its name, unless asked: how long it took is in its tooltip -->
+              <span
+                v-for="d in row.devices ?? []"
+                :key="d.target"
+                class="device"
+                ><q-tooltip>{{
+                  `${d.fullName} (${d.target}): ${healthText(
+                    d.health
+                  )}\n${limitsTitle(d.health)}`
+                }}</q-tooltip>
+                <a v-if="d.link" :href="d.link">{{ d.name }}</a
+                ><template v-else>{{ d.name }}</template
+                ><span
+                  v-if="
+                    d.health.status !== 'Normal' ||
+                    shown.includes('deviceTimes')
+                  "
+                  class="q-ml-xs"
+                  :class="textColor(d.health.status)"
+                >
+                  {{ healthText(d.health) }}</span
+                ></span
+              >
             </div>
-          </div>
-        </template>
+          </template>
+        </div>
       </div>
-    </q-card-section>
+    </div>
 
-    <q-separator inset />
-
-    <q-card-section :class="{ stale: stale }">
-      <div class="text-caption text-grey-7">This machine's traffic</div>
-      <div>
-        in {{ mbits(received.now) }} / out {{ mbits(sent.now) }} Mbit/s now -
-        peak {{ mbits(received.peak) }} / {{ mbits(sent.peak) }} in the last
-        hour
-      </div>
-      <Sparkline :values="received.line" :width="320" color="#00b894" />
-    </q-card-section>
-
-    <q-card-section class="q-pt-none" :class="{ stale: stale }">
-      <div class="text-caption text-grey-7">Watched devices</div>
-      <div v-if="watched.length === 0" class="text-grey-6">
-        None watched on this network
-      </div>
-      <div class="row q-gutter-sm">
-        <q-chip
-          v-for="w in watched"
-          :key="w.target"
-          outline
-          :color="statusColor(w.health.status)"
-          dense
-          ><q-tooltip>{{ `${w.target}\n${limitsTitle(w.health)}` }}</q-tooltip>
-          <a v-if="w.link" :href="w.link">{{ w.name }}</a
-          ><span v-else>{{ w.name }}</span>
-          <span class="q-ml-xs text-grey-8">{{ healthText(w.health) }}</span>
-        </q-chip>
-      </div>
-    </q-card-section>
-
-    <q-card-actions align="left" class="q-px-md">
-      <a :href="GetDevicesForNetworkLink(network)"
-        >{{ deviceCount }} {{ PluralizeNoun('device', deviceCount) }}</a
+    <div class="row items-center small q-mt-xs">
+      <div
+        v-if="shown.includes('traffic')"
+        class="col row items-center"
+        :class="{ stale: stale }"
       >
-      <span class="q-mx-sm text-grey-5">|</span>
-      <a :href="`/#/measurements?network=${network.id}`">Measurements</a>
-    </q-card-actions>
+        <span class="q-mr-sm"
+          >This machine's traffic: in {{ mbits(received.now) }} / out
+          {{ mbits(sent.now) }} Mbit/s, peak {{ mbits(received.peak) }} /
+          {{ mbits(sent.peak) }} in the last hour</span
+        >
+        <Sparkline
+          :values="received.line"
+          :width="160"
+          :height="17"
+          color="#00b894"
+        />
+      </div>
+      <div class="col-auto">
+        <a :href="GetDevicesForNetworkLink(network)"
+          >{{ deviceCount }} {{ PluralizeNoun('device', deviceCount) }}</a
+        >
+        <span class="q-mx-sm text-grey-5">|</span>
+        <a :href="`/#/measurements?network=${network.id}`">Measurements</a>
+      </div>
+    </div>
   </q-card>
 </template>
 
@@ -348,10 +641,58 @@ const ispText = computed(() =>
 .stale {
   opacity: 0.4;
 }
+.small {
+  font-size: 12px;
+}
 
-/* DNS is no hop past the internet: a line, not an arrow */
-.beforeDNS {
-  height: 4em;
-  margin: 0 0.5em;
+/* the two layers, joined */
+.layer {
+  border: 1px solid #cfd8dc;
+  padding: 0.3em 0.8em;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.layer.base {
+  background: #f7f7f7;
+}
+.layer.wifi {
+  background: #f3f8fe;
+}
+.layer + .layer {
+  border-top: none;
+}
+.layer:first-child {
+  border-radius: 6px 6px 0 0;
+}
+.layer:nth-child(2) {
+  border-radius: 0 0 6px 6px;
+}
+.layer.other {
+  border-color: transparent;
+}
+
+/* a line: its name, how it is doing, the last hour, and what was probed */
+.rows {
+  display: grid;
+  grid-template-columns: 12em 13em max-content minmax(0, 1fr);
+  column-gap: 1em;
+  row-gap: 1px;
+  align-items: center;
+}
+.device {
+  display: inline-block;
+  margin-right: 1.2em;
+}
+
+/* too narrow for that: what was probed goes below */
+@media (max-width: 900px) {
+  .rows {
+    grid-template-columns: max-content minmax(0, 1fr) max-content;
+    column-gap: 0.7em;
+  }
+  .rowDetail {
+    grid-column: 1 / -1;
+    margin: 0 0 0.3em 1.2em;
+  }
 }
 </style>

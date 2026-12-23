@@ -1,12 +1,15 @@
 /**
  *  Shows how a network is doing now. The judging is the backend's (GET /api/v1/networks/{id}/health: each hop and
- *  watched device against its own usual round trip); here are the verdict's words, the colors, and each hop's bursts of
- *  the last hour for a sparkline, from its samples (GET .../measurements/recent).
+ *  watched device against its own usual round trip); here are the layers the watched devices are in (wired, access points,
+ *  Wi-Fi), the verdict's words, the colors, and the bursts of the last hour for a sparkline, from the samples
+ *  (GET .../measurements/recent).
  */
+import { IDevice } from 'src/models/device/IDevice';
 import {
   HealthStatus,
   IMeasurementRecent,
   INetworkHealth,
+  IProbedHealth,
   MeasurementKind,
 } from 'src/models/IMeasurements';
 
@@ -65,14 +68,18 @@ export interface IBurst {
   lost: number; // how many probes were not answered
 }
 
-// Each burst of the last hour of the series of kind (of a watched device, those probing target), oldest first
+// Each burst of the last hour of the series of kind (of watched devices, those probing targets, together), oldest first
 export function burstsOf(
   recent: IMeasurementRecent[],
   kind: MeasurementKind,
-  target?: string
+  targets?: string[]
 ): IBurst[] {
   const samples = samplesOf(
-    recent.filter((r) => target === undefined || r.series.target === target),
+    recent.filter(
+      (r) =>
+        targets === undefined ||
+        (r.series.target !== undefined && targets.includes(r.series.target))
+    ),
     kind
   );
   return groupByGaps(samples, kBurstGapMS_).map((b) => ({
@@ -84,14 +91,306 @@ export function burstsOf(
   }));
 }
 
-// The verdict in words: where any trouble starts
-export function verdictText(health: INetworkHealth): string {
+// ms: a usual round trip under this is taken to be over a wire alone. Wired devices usually answer in well under a
+// millisecond, and Wi-Fi ones in over ten.
+const kWiredBelowMS_ = 2.5;
+
+// Only the usual round trip says: a device on Wi-Fi now and then answers as fast as a wired one. The backend gives none
+// until it has measured the device for a day.
+function answersAsWired_(h: IProbedHealth | undefined): boolean | undefined {
+  return h?.usual === undefined ? undefined : h.usual < kWiredBelowMS_;
+}
+
+// How this machine itself is on the network: by a wire, by Wi-Fi, or both
+export interface IOwnLink {
+  wired: boolean;
+  wifi?: {
+    signalPercent?: number;
+    receiveBitsPerSecond?: number;
+    bursts: IBurst[]; // to the router, over the Wi-Fi
+  };
+}
+
+export function ownLink(recent: IMeasurementRecent[]): IOwnLink {
+  const interfaces = (...kinds: MeasurementKind[]) =>
+    new Set(
+      recent
+        .filter((r) => kinds.includes(r.series.kind))
+        .flatMap((r) => r.series.interfaces ?? [])
+    );
+  const wifi = interfaces('WiFi-Signal-Quality', 'WiFi-Receive-Rate');
+  const wired = [...interfaces('Gateway')].some((i) => !wifi.has(i));
+  if (wifi.size === 0) {
+    return { wired };
+  }
+  // the last 5 minutes: a link rate changes from one reading to the next
+  const lately = (kind: MeasurementKind) =>
+    median_(
+      samplesOf(recent, kind)
+        .slice(-30)
+        .flatMap((s) => (s.value === null ? [] : [s.value]))
+    );
+  // timed over each link apart only where there are several
+  const overWiFi = recent.filter(
+    (r) =>
+      r.series.kind === (wired ? 'Gateway-By-Link' : 'Gateway') &&
+      (r.series.interfaces ?? []).some((i) => wifi.has(i))
+  );
+  return {
+    wired,
+    wifi: {
+      signalPercent: lately('WiFi-Signal-Quality'),
+      receiveBitsPerSecond: lately('WiFi-Receive-Rate'),
+      bursts: burstsOf(overWiFi, wired ? 'Gateway-By-Link' : 'Gateway'),
+    },
+  };
+}
+
+// An address as a number, without its first byte: an access point's radios often differ from its wired port there, by
+// the "locally administered" bit
+function addressNumber_(hardwareAddress: string): number {
+  return parseInt(hardwareAddress.split(':').slice(1).join(''), 16);
+}
+
+// Makers of access points - who make much else too - and names access points go by
+const kAccessPointMakers_ =
+  /tp-?link|netgear|ubiquiti|eero|asus|linksys|belkin|d-?link|google|ruckus|aruba|zyxel|mikrotik|routerboard|cisco|meraki|huawei|avm|engenius|cambium|mercusys|tenda|xiaomi/i;
+const kAccessPointNames_ =
+  /archer|deco|easymesh|\bmesh|orbi|nighthawk|eero|unifi|\bu[67]-|\buap|velop|zenwifi|\brt-a[cx]|amplifi|\bw?ap-?\d|access.?point|wi-?fi/i;
+
+/*
+ *  The devices taken to be access points. The user's word (their Connection) settles it. Else those that say so over SSDP;
+ *  those whose maker and name both suggest it; and the one this machine's Wi-Fi is connected to - its address there (its
+ *  BSSID) is within a few numbers of its wired port's, as a maker numbers one box's ports in a row.
+ */
+export function accessPoints(
+  devices: IDevice[],
+  recent: IMeasurementRecent[]
+): Set<string> {
+  const kNear = 16;
+  const looksLikeOne = (d: IDevice) =>
+    ((d.type ?? []).includes('Network-Infrastructure') &&
+      !(d.type ?? []).includes('Router')) ||
+    (kAccessPointMakers_.test(
+      `${d.manufacturer?.shortName ?? ''} ${d.manufacturer?.fullName ?? ''}`
+    ) &&
+      (d.names ?? []).some((n) => kAccessPointNames_.test(n.name)));
+  const result = new Set(devices.filter(looksLikeOne).map((d) => d.id));
+  const bssids = new Set(
+    recent.flatMap((r) =>
+      r.series.kind === 'WiFi-Signal-Quality' && r.series.targetHardwareAddress
+        ? [r.series.targetHardwareAddress]
+        : []
+    )
+  );
+  for (const bssid of bssids) {
+    const near = devices
+      .flatMap((d) =>
+        Object.values(d.attachedNetworks ?? {})
+          .flatMap((n) => n.hardwareAddresses ?? [])
+          .map((a) => ({
+            id: d.id,
+            distance: Math.abs(addressNumber_(a) - addressNumber_(bssid)),
+          }))
+      )
+      .filter((x) => x.distance <= kNear)
+      .sort((x, y) => x.distance - y.distance);
+    if (near.length > 0) {
+      result.add(near[0].id);
+    }
+  }
+  for (const d of devices) {
+    if (d.userOverrides?.connection === 'Access-Point') {
+      result.add(d.id);
+    } else if (d.userOverrides?.connection !== undefined) {
+      result.delete(d.id);
+    }
+  }
+  return result;
+}
+
+// The parts of the network past this machine's router, on its own side: each rests on the one before
+export type LayerKind = 'Wired' | 'AccessPoints' | 'WiFi' | 'NotKnown';
+
+// The watched devices in one of them, judged together
+export interface ILayer {
+  kind: LayerKind;
+  devices: IProbedHealth[];
+  status: HealthStatus; // Slow, Bad or Down: this layer is in trouble
+  summary: string;
+}
+
+function judgeLayer_(kind: LayerKind, devices: IProbedHealth[]): ILayer {
+  const count = (...statuses: HealthStatus[]) =>
+    devices.filter((d) => statuses.includes(d.status)).length;
+  const answered = count('Normal', 'Slow', 'Bad');
+  const slow = count('Slow', 'Bad');
+  const down = count('Down');
+
+  let status: HealthStatus = answered > 0 ? 'Normal' : 'None';
+  if (kind === 'NotKnown') {
+    status = 'None'; // they may share nothing: not judged together
+  } else if (kind === 'AccessPoints' && down > 0) {
+    status = answered > 0 ? 'Bad' : 'Down'; // always on, so one not answering is trouble
+  } else if (
+    // One slow device may have trouble of its own: it takes two, and half of those answering, to blame what they share.
+    // An access point is itself what others share. A device not answering may be off or asleep: it is only mentioned.
+    slow > 0 &&
+    slow * 2 >= answered &&
+    (answered >= 2 || kind === 'AccessPoints')
+  ) {
+    status = count('Bad') * 2 >= answered ? 'Bad' : 'Slow';
+  }
+
+  const parts: string[] = [];
+  if (slow > 0) {
+    parts.push(`${slow} of ${answered} slower than usual`);
+  } else if (answered > 0) {
+    parts.push(
+      `${answered > 1 && down === 0 ? 'all ' : ''}${answered} as usual`
+    );
+  }
+  if (down > 0) {
+    parts.push(`${down} not answering`);
+  }
+  return {
+    kind,
+    devices,
+    status,
+    summary: parts.join(', ') || 'no device watched',
+  };
+}
+
+/*
+ *  The watched devices by layer: the one known has, or else a guess, from ping times, of wired or Wi-Fi. That needs this
+ *  machine on a wire, and its router answering as over one: else every round trip has something slower in it, and tells
+ *  nothing of the device.
+ */
+export function layersOf(
+  health: INetworkHealth,
+  own: IOwnLink,
+  known: (h: IProbedHealth) => LayerKind | undefined
+): Record<LayerKind, ILayer> {
+  const canGuess =
+    own.wired &&
+    answersAsWired_(health.hops.find((h) => h.kind === 'Gateway')) === true;
+  const guess = (h: IProbedHealth): LayerKind => {
+    const wired = canGuess ? answersAsWired_(h) : undefined;
+    return wired === undefined ? 'NotKnown' : wired ? 'Wired' : 'WiFi';
+  };
+  const kindOf = (h: IProbedHealth) => known(h) ?? guess(h);
+  const judge = (kind: LayerKind) =>
+    judgeLayer_(
+      kind,
+      (health.watchedDevices ?? []).filter((h) => kindOf(h) === kind)
+    );
+  return {
+    Wired: judge('Wired'),
+    AccessPoints: judge('AccessPoints'),
+    WiFi: judge('WiFi'),
+    NotKnown: judge('NotKnown'),
+  };
+}
+
+export function inTrouble(s: HealthStatus): boolean {
+  return s === 'Slow' || s === 'Bad' || s === 'Down';
+}
+
+// The worst first
+function worst_(statuses: HealthStatus[]): HealthStatus {
+  return (
+    (['Down', 'Bad', 'Slow', 'Normal'] as HealthStatus[]).find((s) =>
+      statuses.includes(s)
+    ) ?? 'None'
+  );
+}
+
+/*
+ *  How each of the two layers is doing by itself. With this machine on Wi-Fi alone, its way to the router is the Wi-Fi's:
+ *  while that is in trouble, nothing can be said of the base under it.
+ */
+export function statusesOf(
+  health: INetworkHealth,
+  layers: Record<LayerKind, ILayer>,
+  own: IOwnLink
+): { wifi: HealthStatus; base: HealthStatus } {
+  const toRouter =
+    health.hops.find((h) => h.kind === 'Gateway')?.status ?? 'None';
+  const others = [layers.AccessPoints.status, layers.WiFi.status];
+  if (own.wired) {
+    return {
+      wifi: worst_(others),
+      base: worst_([health.status, layers.Wired.status]),
+    };
+  }
+  return {
+    wifi: worst_([toRouter, ...others]),
+    base: inTrouble(toRouter) ? 'None' : health.status,
+  };
+}
+
+// The verdict: where any trouble starts, in words, and how bad it is - the part in trouble nearest this machine, as all
+// past it look slow too. The way out comes first: it is what most use of the network needs.
+export function verdict(
+  health: INetworkHealth,
+  layers: Record<LayerKind, ILayer>,
+  own: IOwnLink
+): { text: string; status: HealthStatus } {
+  if (health.status !== 'Normal') {
+    return {
+      text: hopsVerdictText_(health, layers, own),
+      status: health.status,
+    };
+  }
+  if (inTrouble(layers.Wired.status)) {
+    return { text: 'Slow: your wired network', status: layers.Wired.status };
+  }
+  if (layers.AccessPoints.devices.some((d) => d.status === 'Down')) {
+    return {
+      text: 'An access point is not answering',
+      status: layers.AccessPoints.status,
+    };
+  }
+  // with this machine on Wi-Fi alone, an access point's round trip is mostly that Wi-Fi's
+  if (own.wired && inTrouble(layers.AccessPoints.status)) {
+    return {
+      text: 'Slow: your access points',
+      status: layers.AccessPoints.status,
+    };
+  }
+  if (inTrouble(layers.WiFi.status)) {
+    return { text: 'Slow: your Wi-Fi', status: layers.WiFi.status };
+  }
+  return { text: 'Normal', status: 'Normal' };
+}
+
+// Which part between this machine and its router is slow, as far as the watched devices tell
+function slowToRouterText_(
+  layers: Record<LayerKind, ILayer>,
+  own: IOwnLink
+): string {
+  if (!own.wired) {
+    return own.wifi ? 'Slow: your Wi-Fi or router' : 'Slow: your Wi-Fi or LAN';
+  }
+  if (inTrouble(layers.Wired.status)) {
+    return 'Slow: your wired network';
+  }
+  return layers.Wired.status === 'Normal'
+    ? 'Slow: your router'
+    : 'Slow: your wired network or router';
+}
+
+function hopsVerdictText_(
+  health: INetworkHealth,
+  layers: Record<LayerKind, ILayer>,
+  own: IOwnLink
+): string {
   const down = health.status === 'Down';
   switch (health.troubleAt) {
     case 'Gateway':
       return down
         ? 'Down: no answer from your router'
-        : 'Slow: your Wi-Fi or LAN';
+        : slowToRouterText_(layers, own);
     case 'ISP':
       return down
         ? 'Down: no answer from your ISP'

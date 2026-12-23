@@ -14,11 +14,15 @@ export interface IManufacturer {
   webSiteURL?: string;
 }
 
+// How a device is on the network. Both: a wire and Wi-Fi, each with its own address. An access point gives out the Wi-Fi
+export type DeviceConnection = 'Wired' | 'Wi-Fi' | 'Both' | 'Access-Point';
+
 export interface IDevice_UserOverridesType {
   name?: string;
   tags?: string[];
   notes?: string;
   watch?: boolean; // probed with every measurement burst (Settings' watchedDevices): true, or missing
+  connection?: DeviceConnection; // what the user says it is: missing, WTF guesses
   aggregateDevices?: string[];
   aggregateDeviceHardwareAddresses?: string[];
 }

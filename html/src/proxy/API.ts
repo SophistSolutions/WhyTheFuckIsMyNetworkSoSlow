@@ -1,6 +1,10 @@
 import { DateTime } from 'luxon';
 
-import { IDevice, IDeviceHistoryRow } from '../models/device/IDevice';
+import {
+  DeviceConnection,
+  IDevice,
+  IDeviceHistoryRow,
+} from '../models/device/IDevice';
 import {
   ISortBy,
   SearchSpecification,
@@ -521,6 +525,20 @@ export async function patchDeviceUserProps_watch(
   const ops = watch
     ? [{ op: 'add', path: '/userOverrides/watch', value: true }]
     : [{ op: 'remove', path: '/userOverrides/watch' }];
+  return await patchCallHelper_(
+    `${gRuntimeConfiguration.API_ROOT}/api/v1/devices/${id}`,
+    ops
+  );
+}
+
+// null: let WTF guess
+export async function patchDeviceUserProps_connection(
+  id: string,
+  connection: DeviceConnection | null
+): Promise<void> {
+  const ops = connection
+    ? [{ op: 'add', path: '/userOverrides/connection', value: connection }]
+    : [{ op: 'remove', path: '/userOverrides/connection' }];
   return await patchCallHelper_(
     `${gRuntimeConfiguration.API_ROOT}/api/v1/devices/${id}`,
     ops

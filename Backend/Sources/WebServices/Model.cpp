@@ -692,7 +692,7 @@ const DataExchange::ObjectVariantMapper Model::Device::SeenType::kMapper = [] ()
  */
 bool Model::Device::UserOverridesType::IsNonTrivial () const
 {
-    return fName or fTags or fNotes or fWatch or fAggregateDevices or fAggregateDeviceHardwareAddresses;
+    return fName or fTags or fNotes or fWatch or fConnection or fAggregateDevices or fAggregateDeviceHardwareAddresses;
 }
 
 String Model::Device::UserOverridesType::ToString () const
@@ -710,6 +710,9 @@ String Model::Device::UserOverridesType::ToString () const
     }
     if (fWatch) {
         sb << "Watch: "sv << fWatch << ", "sv;
+    }
+    if (fConnection) {
+        sb << "Connection: "sv << fConnection << ", "sv;
     }
     if (fAggregateDevices) {
         sb << "AggregateDevices: "sv << fAggregateDevices << ", "sv;
@@ -729,11 +732,14 @@ const DataExchange::ObjectVariantMapper Model::Device::UserOverridesType::kMappe
     mapper.AddCommonType<Set<GUID>> ();
     mapper.AddCommonType<optional<Set<GUID>>> ();
     mapper.AddCommonType<optional<bool>> ();
+    mapper.AddCommonType<Connection> ();
+    mapper.AddCommonType<optional<Connection>> ();
     mapper.AddClass<UserOverridesType> ({
         {"name"sv, &UserOverridesType::fName},
         {"tags"sv, &UserOverridesType::fTags},
         {"notes"sv, &UserOverridesType::fNotes},
         {"watch"sv, &UserOverridesType::fWatch},
+        {"connection"sv, &UserOverridesType::fConnection},
         {"aggregateDevices"sv, &UserOverridesType::fAggregateDevices},
         {"aggregateDeviceHardwareAddresses"sv, &UserOverridesType::fAggregateDeviceHardwareAddresses},
     });

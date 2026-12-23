@@ -654,6 +654,37 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
              */
             optional<bool> fWatch;
 
+            /**
+             *  How a device is on the network
+             */
+            enum class Connection {
+                eWired,
+                eWiFi,
+                eBoth,        ///< a wire and Wi-Fi, each with an address of its own
+                eAccessPoint, ///< it gives out the Wi-Fi others are on
+            };
+            friend constexpr Stroika::Foundation::Common::EnumBounds<Connection> EnumBoundsOf (Connection)
+            {
+                return {Connection::eWired, Connection::eAccessPoint};
+            }
+            friend Stroika::Foundation::Common::StroikaNaming EnumNamingRule (Connection);
+            friend constexpr Stroika::Foundation::Common::EnumNameText EnumeratorName (Connection e, Stroika::Foundation::Common::EnumNameText byRule)
+            {
+                switch (e) {
+                    case Connection::eWiFi:
+                        return "Wi-Fi";
+                    case Connection::eAccessPoint:
+                        return "Access-Point";
+                    default:
+                        return byRule;
+                }
+            }
+
+            /**
+             *  What the user says it is: missing, WTF guesses - from its ping times, maker and names
+             */
+            optional<Connection> fConnection;
+
             // /AddID/RemoveID optional<set<guid>>> here so user can customize what gets rolled into this device.
             optional<Set<GUID>> fAggregateDevices;
 

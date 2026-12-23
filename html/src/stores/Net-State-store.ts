@@ -10,6 +10,7 @@ import { IAbout } from '../models/IAbout';
 import { Equals } from '../utils/Objects';
 import {
   fetchAboutInfo,
+  fetchAllDevices,
   fetchDevice,
   fetchDevices,
   fetchNetwork,
@@ -229,6 +230,30 @@ export const useNetStateStore = defineStore('Net-State-Store', {
       //  %todo reconsider - no need to fetch these just cuz we fetched devices ids - many need if NEW ones (maybe track those) - but otherwise let soemting
       // exlse express interest in that id, and fetch it --LGP 2023-03-02
       this.fetchDevicesQueued(devices); // after reset numberOutstanding...
+    },
+    // Like fetchActiveDevices, but one request brings every device's details with it: for a page that can say nothing
+    // until it has them all. A request for each takes many times as long over a slow link.
+    async fetchActiveDevicesAtOnce() {
+      if (this.loadingActiveDevices.numberOfOutstandingLoadRequests > 2) {
+        console.log('Suppressing fetchActiveDevicesAtOnce due to WSAPI delays');
+        return;
+      }
+      this.loadingActiveDevices.numberOfOutstandingLoadRequests++;
+      try {
+        const devices = await fetchAllDevices();
+        this.rolledUpDeviceIDs.clear();
+        for (const d of devices) {
+          pendingDeviceUpdates_.delete(d.id); // older than d
+          if (!Equals(d, this.deviceDetails[d.id])) {
+            this.deviceDetails[d.id] = d;
+          }
+          this.rolledUpDeviceIDs.add(d.id);
+        }
+        this.loadingActiveDevices.numberOfTimesLoaded++;
+        this.lastSuccessfulAPICall = new Date();
+      } finally {
+        this.loadingActiveDevices.numberOfOutstandingLoadRequests--;
+      }
     },
     // storeInBatch: store a change with the other queued fetches' (kQueuedDeviceUpdatesInterval_), not at once;
     // fresh: past the browser's cache (fetchDevice)

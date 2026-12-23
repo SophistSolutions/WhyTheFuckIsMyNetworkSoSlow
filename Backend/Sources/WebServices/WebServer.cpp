@@ -766,6 +766,9 @@ const WebServiceMethodDescription WebServer::Rep_::kDevices_{
         "http://localhost/api/v1/devices/a1fe525c-6bb7-271a-0f57-70d50f889dd3",
         "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d "
         "'[{\"op\":\"add\",\"path\":\"/userOverrides/watch\",\"value\":true}]' "
+        "http://localhost/api/v1/devices/a1fe525c-6bb7-271a-0f57-70d50f889dd3",
+        "curl -v -X PATCH --output - -H \"Content-Type: application/json\" -d "
+        "'[{\"op\":\"add\",\"path\":\"/userOverrides/connection\",\"value\":\"Wi-Fi\"}]' "
         "http://localhost/api/v1/devices/a1fe525c-6bb7-271a-0f57-70d50f889dd3"},
     Sequence<String>{
         "Fetch the list of known devices for the currently connected network. By default, this list is sorted so the most interesting devices come first (like this machine is first)"sv,
@@ -777,7 +780,9 @@ const WebServiceMethodDescription WebServer::Rep_::kDevices_{
         "observer (a WTF instance) saw it in one run, with when; the networks and interfaces it names are rollups"sv,
         "For PATCH API, only supported operations are 'add /userSettings/name' and 'delete /userSettings/name' (and /userSettings/tags, /userSettings/notes)"sv,
         "PATCH /userOverrides/watch: true probes the device with every measurement burst, at the addresses it has now (its "
-        "series are then among its measurements); remove, or false, stops that"sv},
+        "series are then among its measurements); remove, or false, stops that"sv,
+        "PATCH /userOverrides/connection: how the device is on the network - Wired, Wi-Fi, Both or Access-Point; remove leaves "
+        "it to WTF to guess"sv},
 };
 const WebServiceMethodDescription WebServer::Rep_::kNetworks_{
     "api/v1/networks"sv,

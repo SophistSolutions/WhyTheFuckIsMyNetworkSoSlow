@@ -408,8 +408,8 @@ of each day goes through `AddOrUpdate`.
 retransmits), each a day document of about 12 KB: roughly 200 KB a day - 6 MB a month, 75 MB a year. Aging can wait.
 
 **Settings:** one document in the database - each kind on or off, the public hosts, the burst and its interval, all
-editable while we learn what they should be; a device's "watch" flag is a device user setting. Edited through the API
-(`GET`/`PUT /api/v1/settings`) and the Settings page. The defaults need none of it. The interval divides an hour, so
+editable while we learn what they should be; a device's "watch" flag, and its "connection" (wired, Wi-Fi, both, or an
+access point), are device user settings. Edited through the API (`GET`/`PUT /api/v1/settings`) and the Settings page. The defaults need none of it. The interval divides an hour, so
 intervals start on UTC boundaries; each interval length has its own day documents (the length ends the ID), so a change
 mid-day starts new ones. What WTF needs before it opens its database, or what must agree with things outside it (the
 ports, which a reverse proxy or a container also names), stays in AppSettings.json: the page shows it read-only

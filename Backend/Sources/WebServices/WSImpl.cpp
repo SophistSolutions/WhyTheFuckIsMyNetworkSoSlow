@@ -500,6 +500,10 @@ void WSImpl::PatchDevice (const String& id, const DataExchange::JSON::Patch::Ope
                 else if (op.path == "/userOverrides/watch"sv) {
                     updateVal.fWatch = op.value->As<bool> () ? optional<bool>{true} : nullopt; // stored only when true
                 }
+                else if (op.path == "/userOverrides/connection"sv) {
+                    updateVal.fConnection = ClientErrorException::TreatExceptionsAsClientError (
+                        [&] () { return Device::UserOverridesType::kMapper.ToObject<Device::UserOverridesType::Connection> (*op.value); });
+                }
                 else {
                     Throw (ClientErrorException{"JSON-Patch add of unsupported op.path"_k});
                 }
@@ -525,6 +529,9 @@ void WSImpl::PatchDevice (const String& id, const DataExchange::JSON::Patch::Ope
                 }
                 else if (op.path == "/userOverrides/watch"sv) {
                     updateVal.fWatch = nullopt;
+                }
+                else if (op.path == "/userOverrides/connection"sv) {
+                    updateVal.fConnection = nullopt;
                 }
                 else {
                     Throw (ClientErrorException{"JSON-Patch remove of unsupported op.path"_k});

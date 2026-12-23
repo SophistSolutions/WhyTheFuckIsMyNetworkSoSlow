@@ -6,6 +6,7 @@ import { Notify } from 'quasar';
 
 import { PluralizeNoun } from 'src/utils/Linguistics';
 import {
+  DeviceConnection,
   IDevice,
   IDeviceHistoryRow,
   INetworkAttachmentInfo,
@@ -28,6 +29,7 @@ import { INetwork } from 'src/models/network/INetwork';
 import {
   patchDeviceUserProps_name,
   patchDeviceUserProps_notes,
+  patchDeviceUserProps_connection,
   patchDeviceUserProps_tags,
   patchDeviceUserProps_watch,
 } from 'src/proxy/API';
@@ -177,6 +179,28 @@ async function notifyOfDeviceWatchEdit_(v: boolean) {
     } catch (e) {
       watchPending.value = undefined;
       Notify.create(`Failed updating device watch: ${(e as any)?.message}!`);
+    }
+  }
+}
+
+// How the device is on the network, as the user says - for where WTF guesses wrong
+const kConnections_: { label: string; value: DeviceConnection | null }[] = [
+  { label: 'Let WTF guess', value: null },
+  { label: 'Wired', value: 'Wired' },
+  { label: 'Wi-Fi', value: 'Wi-Fi' },
+  { label: 'Both', value: 'Both' },
+  { label: 'Access point', value: 'Access-Point' },
+];
+async function notifyOfDeviceConnectionEdit_(v: DeviceConnection | null) {
+  if (currentDevice.value?.id) {
+    try {
+      await patchDeviceUserProps_connection(currentDevice.value?.id, v);
+      void store.refetchDevice(currentDevice.value?.id);
+      Notify.create('updated');
+    } catch (e) {
+      Notify.create(
+        `Failed updating device connection: ${(e as any)?.message}!`
+      );
     }
   }
 }
@@ -409,6 +433,33 @@ const aliases = computed<string[] | undefined>(() => {
           watched
             ? 'Probed with every measurement burst: its round-trip time and loss are among its measurements'
             : 'Probe it with every measurement burst, as a gateway is, to chart its round-trip time and loss'
+        }}</span>
+      </div>
+    </div>
+    <div
+      class="row items-center"
+      v-if="props.allowEdit || currentDevice.userOverrides?.connection"
+    >
+      <div class="col-3">Connection</div>
+      <div class="col">
+        <q-btn-toggle
+          v-if="props.allowEdit"
+          dense
+          no-caps
+          unelevated
+          size="sm"
+          padding="2px 8px"
+          color="grey-3"
+          text-color="black"
+          toggle-color="primary"
+          :options="kConnections_"
+          :model-value="currentDevice.userOverrides?.connection ?? null"
+          @update:model-value="notifyOfDeviceConnectionEdit_"
+        />
+        <span v-else>{{
+          kConnections_.find(
+            (c) => c.value === currentDevice?.userOverrides?.connection
+          )?.label
         }}</span>
       </div>
     </div>

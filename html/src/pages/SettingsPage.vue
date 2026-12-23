@@ -377,6 +377,7 @@ const kRememberedViews_: { page: string; what: string }[] = [
     page: 'The left panel',
     what: 'Open or closed - in a wide window: in a narrow one it covers the page, so it starts closed',
   },
+  { page: 'Home', what: 'Which layer is on top, and what is shown of each' },
   {
     page: 'Devices',
     what: "Columns, sort and filters - a link to a network's devices sets them",

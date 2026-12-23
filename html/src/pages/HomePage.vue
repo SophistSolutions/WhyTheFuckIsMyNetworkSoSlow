@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  *  The home page answers its title: for each network this machine is on now that leads out (it has a gateway), how it is
- *  doing and where any trouble starts (NetworkHealthCard).
+ *  doing and where any trouble starts (NetworkHealthCard). Its options say what the cards show.
  */
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 
@@ -9,11 +9,30 @@ import { INetwork } from 'src/models/network/INetwork';
 import { SortNetworks } from 'src/models/network/Utils';
 import { PluralizeNoun } from 'src/utils/Linguistics';
 import { fetchHost } from 'src/utils/Measurements';
+import { useViewOptions } from 'src/utils/ViewOptions';
 import { useNetStateStore } from 'src/stores/Net-State-store';
 
 import NetworkHealthCard from 'src/components/NetworkHealthCard.vue';
+import PageOptions from 'src/components/PageOptions.vue';
 
 const store = useNetStateStore();
+
+// How this page was last viewed: kept in this browser
+const pageUserOptions = useViewOptions('Home-Page-User-Options', {
+  OnTop: 'Wired' as 'Wired' | 'Wi-Fi',
+  Shown: ['usual', 'graphs', 'traffic'],
+  OptionsPinned: false, // its options stay open (PageOptions)
+});
+const kOnTop_ = [
+  { label: 'Wired and internet', value: 'Wired' },
+  { label: 'Wi-Fi', value: 'Wi-Fi' },
+];
+const kShown_ = [
+  { label: 'Usual times', value: 'usual' },
+  { label: 'Graphs of the last hour', value: 'graphs' },
+  { label: "Each device's time", value: 'deviceTimes' },
+  { label: "This machine's traffic", value: 'traffic' },
+];
 
 const kRefreshSeconds_ = 15;
 let polling: ReturnType<typeof setInterval> | undefined;
@@ -22,10 +41,10 @@ let polling: ReturnType<typeof setInterval> | undefined;
 const host = ref<{ id: string; name: string }>();
 
 onMounted(async () => {
-  store.fetchActiveDevices();
+  store.fetchActiveDevicesAtOnce();
   store.fetchAvailableNetworks();
   polling = setInterval(() => {
-    store.fetchActiveDevices();
+    store.fetchActiveDevicesAtOnce();
     store.fetchAvailableNetworks();
   }, kRefreshSeconds_ * 1000);
   host.value = await fetchHost();
@@ -48,22 +67,52 @@ const activeNetworks = computed((): INetwork[] =>
 const shownNetworks = computed(() =>
   activeNetworks.value.filter((n) => (n.gateways ?? []).length > 0)
 );
+const devicesLoading = computed(
+  () =>
+    store.getLoading_Devices.numberOfTimesLoaded === 0 ||
+    store.getDevices.length < store.rolledUpDeviceIDs.size
+);
 const otherCount = computed(
   () => activeNetworks.value.length - shownNetworks.value.length
 );
 </script>
 
 <template>
+  <PageOptions v-model:pinned="pageUserOptions.OptionsPinned">
+    <template #shown>
+      <q-select
+        v-model="pageUserOptions.OnTop"
+        dense
+        options-dense
+        :options="kOnTop_"
+        label="On top"
+        emit-value
+        map-options
+        style="min-width: 160px"
+        dark
+        :options-dark="false"
+      />
+      <q-select
+        v-model="pageUserOptions.Shown"
+        multiple
+        dense
+        options-dense
+        :options="kShown_"
+        display-value="Parts"
+        label="Shown"
+        emit-value
+        map-options
+        style="min-width: 120px"
+        dark
+        :options-dark="false"
+      />
+    </template>
+  </PageOptions>
   <q-page padding>
     <div class="row justify-center">
       <div class="col-11">
-        <div class="text-h4 text-center">
+        <div class="text-h4 text-center q-mb-md">
           Why The Fuck is My Network So Slow?
-        </div>
-        <div class="text-center text-grey-7 q-mb-md">
-          Measured from
-          <a v-if="host" :href="`/#/device/${host.id}`">{{ host.name }}</a>
-          <span v-else>this machine</span>
         </div>
 
         <div
@@ -83,6 +132,10 @@ const otherCount = computed(
           :key="n.id"
           :network="n"
           :devices="store.getDevices"
+          :devicesLoading="devicesLoading"
+          :host="host"
+          :onTop="pageUserOptions.OnTop"
+          :shown="pageUserOptions.Shown"
           class="q-mb-md"
         />
         <div v-if="otherCount > 0" class="text-grey-7 q-mb-md">
