@@ -64,7 +64,7 @@ const pageUserOptions = useViewOptions('Networks-Page-User-Options', {
   ],
   SortBy: null as string | null,
   SortDescending: false,
-  HostInternal: 'Shown' as 'Hidden' | 'Shown' | 'Only', // networks inside one computer: docker's, a VM's host-only
+  HostInternal: 'Hidden' as 'Hidden' | 'Shown' | 'Only', // networks inside one computer: docker's, a VM's host-only
   Seen: kActiveWithin as string | null, // an ISO duration: seen within it, or (if negative) not seen within it; null: ever
   Search: '',
   OptionsPinned: false, // its options stay open (PageOptions)
@@ -229,7 +229,8 @@ watch(allNetworks, (n) => store.fetchMissingInterfacesOf(n), {
 let filtered: ComputedRef<boolean> = computed(
   () =>
     pageUserOptions.value.Search != '' ||
-    pageUserOptions.value.HostInternal !== 'Shown' ||
+    pageUserOptions.value.HostInternal === 'Only' ||
+    nHiddenHostInternal.value > 0 ||
     pageUserOptions.value.Seen !== null // so as the page starts, too: Active now
 );
 
@@ -276,11 +277,43 @@ const selectableTimeframes = computed(() => [
   { label: '>1 Day Ago', value: '-P1D' },
 ]);
 
-const selectableHostInternal = [
-  { label: 'Hidden', value: 'Hidden' },
+// how many networks are left out as host-internal
+const nHiddenHostInternal = computed<number>(() =>
+  pageUserOptions.value.HostInternal === 'Hidden'
+    ? allNetworks.value.filter((n) => store.isHostInternalNetwork(n.id)).length
+    : 0
+);
+
+const selectableHostInternal = computed<object[]>(() => [
+  {
+    label:
+      nHiddenHostInternal.value > 0
+        ? `Hidden (${nHiddenHostInternal.value})`
+        : 'Hidden',
+    value: 'Hidden',
+  },
   { label: 'Shown', value: 'Shown' },
   { label: 'Only these', value: 'Only' },
-];
+]);
+
+// for a list left empty: what the filters the page starts with leave out
+const whatIsHidden = computed<string>(() =>
+  [
+    nHiddenInactive.value > 0
+      ? `${nHiddenInactive.value} not seen in the last few minutes`
+      : '',
+    nHiddenHostInternal.value > 0
+      ? `${nHiddenHostInternal.value} host-internal`
+      : '',
+  ]
+    .filter((s) => s !== '')
+    .join(', ')
+);
+
+function showHidden() {
+  pageUserOptions.value.Seen = null;
+  pageUserOptions.value.HostInternal = 'Shown';
+}
 
 const loading = computed<boolean>(
   // could use numberOfOutstandingLoadRequests or numberOfTimesLoaded depending if we want to show when 'reloading'
@@ -466,9 +499,9 @@ const pagination = computed({
             </q-tr>
           </template>
         </q-table>
-        <div v-if="filteredExtendedNetworks.length === 0 && nHiddenInactive > 0" class="q-pa-sm text-grey-8">
-          No active network to show: {{ nHiddenInactive }} not seen in the last few minutes.
-          <a href="#" @click.prevent="pageUserOptions.Seen = null">Show all</a>
+        <div v-if="filteredExtendedNetworks.length === 0 && whatIsHidden !== ''" class="q-pa-sm text-grey-8">
+          No network to show. Hidden: {{ whatIsHidden }}.
+          <a href="#" @click.prevent="showHidden">Show all</a>
         </div>
       </q-card-section>
     </q-card>
