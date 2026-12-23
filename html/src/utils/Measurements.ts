@@ -643,23 +643,30 @@ export function readoutHTML(
 // in the plot's top corner away from the pointer - not following it, so it covers nothing being pointed at
 function readoutPosition_(
   point: number[],
-  _params: unknown,
-  _dom: unknown,
-  _rect: unknown,
-  size: { contentSize: number[]; viewSize: number[] }
+  size: { contentSize: number[]; viewSize: number[] },
+  plotTop: number
 ): number[] {
-  const y = kGrid.top + 4;
+  const y = plotTop + 4;
   return point[0] > size.viewSize[0] / 2
     ? [kGrid.left + 8, y]
     : [size.viewSize[0] - size.contentSize[0] - kGrid.right - 8, y];
 }
 
-// ECharts' tooltip option for the readout, with its formatter
-export function readoutTooltip(formatter: (params: unknown) => string) {
+// ECharts' tooltip option for the readout, with its formatter; plotTop: the plot's top in the canvas, where not kGrid's
+export function readoutTooltip(
+  formatter: (params: unknown) => string,
+  plotTop = kGrid.top
+) {
   return {
     trigger: 'axis',
     formatter,
-    position: readoutPosition_,
+    position: (
+      point: number[],
+      _params: unknown,
+      _dom: unknown,
+      _rect: unknown,
+      size: { contentSize: number[]; viewSize: number[] }
+    ) => readoutPosition_(point, size, plotTop),
     transitionDuration: 0,
     backgroundColor: 'rgba(255, 255, 255, 0.9)',
     borderColor: '#e0e0e0',

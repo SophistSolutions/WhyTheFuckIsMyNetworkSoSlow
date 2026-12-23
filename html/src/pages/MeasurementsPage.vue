@@ -679,13 +679,22 @@ const trafficOption = computed(() => {
   };
 });
 
+// The errors chart's legend lists every series above the plot, one to a line: their names are long, and a scrolling
+// legend hides those that do not fit. The plot starts below it, so the chart is taller with more series. Each name starts
+// with what it counts: a phone's width cuts off the end of a long one.
+const kLegendLineHeight = 20;
+const troublePlotTop = computed(
+  () => 16 + trouble.value.length * kLegendLineHeight
+);
 const troubleOption = computed(() => ({
   ...commonOption.value,
-  grid: kGrid,
-  yAxis: { type: 'value', name: 'per second', min: 0 },
+  tooltip: readoutTooltip(tooltip_, troublePlotTop.value),
+  legend: { top: 0, left: 0, orient: 'vertical', itemGap: 6 },
+  grid: { ...kGrid, top: troublePlotTop.value },
+  yAxis: { type: 'value', min: 0 },
   series: lines_('trouble', trouble.value).map((line, i) => ({
     ...line,
-    name: `${trouble.value[i].name}: ${kKindNames[trouble.value[i].kind]}`,
+    name: `${kKindNames[trouble.value[i].kind]}: ${trouble.value[i].name}`,
   })),
 }));
 
@@ -1064,10 +1073,16 @@ const readSummaries = computed(() =>
           </q-card-section>
         </template>
         <q-card-section v-if="trouble.length > 0" class="caption q-py-none">
-          Errors, drops and TCP retransmits: each interval's average.
+          Errors, drops and TCP retransmits, per second: each interval's
+          average.
+          <!-- until Stroika #1384 counts lost packets apart from ignored ones (WTF #114) -->
+          <template v-if="trouble.some((s) => s.kind === 'Packets-Dropped')">
+            On Linux, drops include broadcasts this host has no use for: a
+            steady one or so a second is usually harmless.
+          </template>
         </q-card-section>
         <q-card-section v-if="trouble.length > 0" class="q-pt-none">
-          <div class="smallChart">
+          <div :style="{ height: `${troublePlotTop + 180}px` }">
             <EChart
               :option="troubleOption"
               group="measurements"
