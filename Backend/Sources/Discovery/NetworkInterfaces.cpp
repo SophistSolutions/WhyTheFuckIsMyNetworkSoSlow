@@ -115,6 +115,20 @@ OLD
 }
 
 namespace {
+    /*
+     *  Whether i only joins a container or a VM to this host's network: host-internal, with no address but a link-local one. On Linux,
+     *  that is the host's end of each container's cable (veth...), and each VM's (vnet...): docker makes a new one, under a new name,
+     *  each time a container starts. It tells nothing more about the network: the container's bridge (e.g. docker0) has the
+     *  network's address and carries the same traffic, and the container or VM itself is listed as a device.
+     *
+     *  Not the NIC under a bridge (e.g. enp14s0 under br0), which has no address either: it leads off the host.
+     */
+    bool IsContainerOrVMLink_ (const IO::Network::Interface& i)
+    {
+        return i.fHostInternal == true and i.fType != IO::Network::Interface::Type::eLoopback and
+               i.fBindings.fAddresses.All ([] (const InternetAddress& a) { return a.IsLinkLocalAddress (); });
+    }
+
     Collection<NetworkInterface> CollectAllNetworkInterfaces_ ()
     {
 #if USE_NOISY_TRACE_IN_THIS_MODULE_
@@ -124,6 +138,9 @@ namespace {
         SystemInterfacesMgr      sysNetInterfaces;
         vector<NetworkInterface> results;
         for (const IO::Network::Interface& i : sysNetInterfaces.GetAll ()) {
+            if (IsContainerOrVMLink_ (i)) {
+                continue;
+            }
             NetworkInterface ni{i};
             {
                 ni.fGUID = MapCurrentProcessInternalInterfaceIDToReportedProcessLifetimeGUID_ (i.fInterfaceID);
