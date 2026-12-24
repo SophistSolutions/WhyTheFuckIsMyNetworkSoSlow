@@ -976,6 +976,7 @@ const ObjectVariantMapper Measurements::kMapper = [] () {
         {"roundTrip"sv, &Measurements::Health::Probed::fRoundTrip},
         {"lossPercent"sv, &Measurements::Health::Probed::fLossPercent},
         {"usual"sv, &Measurements::Health::Probed::fUsual},
+        {"soFar"sv, &Measurements::Health::Probed::fSoFar},
         {"slowAbove"sv, &Measurements::Health::Probed::fSlowAbove},
         {"badAbove"sv, &Measurements::Health::Probed::fBadAbove},
     });

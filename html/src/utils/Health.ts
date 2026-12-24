@@ -428,6 +428,12 @@ export function statusesOf(
   };
 }
 
+// A network's first day: WTF does not know yet what is usual there
+export function stillLearning(health: INetworkHealth): boolean {
+  const hops = health.hops.filter((h) => h.status !== 'None');
+  return hops.length > 0 && hops.every((h) => h.usual === undefined);
+}
+
 // The verdict: where any trouble starts, in words, and how bad it is - the part in trouble nearest this machine, as all
 // past it look slow too. The way out comes first: it is what most use of the network needs.
 export function verdict(
@@ -460,7 +466,10 @@ export function verdict(
   if (inTrouble(layers.WiFi.status)) {
     return { text: 'Slow: your Wi-Fi', status: layers.WiFi.status };
   }
-  return { text: 'Normal', status: 'Normal' };
+  return {
+    text: stillLearning(health) ? 'Normal so far' : 'Normal',
+    status: 'Normal',
+  };
 }
 
 // Which part between this machine and its router is slow, as far as the watched devices tell

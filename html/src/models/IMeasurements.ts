@@ -50,7 +50,8 @@ export interface IProbedHealth {
   roundTrip?: number; // ms: the median of the probes answered
   lossPercent?: number;
   usual?: number; // ms: the median of its 5-minute averages over the last week - none with under a day of them
-  slowAbove: number; // ms: the round trip past which it is slow - from usual, or a fixed limit without one
+  soFar?: number; // ms: the same median on its first day, after an hour: stands in for usual
+  slowAbove: number; // ms: the round trip past which it is slow - from usual or soFar; without either, badAbove
   badAbove: number; // ms: and bad
 }
 

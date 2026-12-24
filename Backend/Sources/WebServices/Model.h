@@ -918,14 +918,26 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
                  *  under a day of them
                  */
                 optional<double> fUsual;
-                double fSlowAbove{}; ///< ms: the round trip past which it is slow - from fUsual, or a fixed limit for its kind without one
-                double fBadAbove{};  ///< ms: and bad
+
+                /**
+                 *  ms: the same median, on a network's first day - from its first hour to its last, when fUsual takes over. It
+                 *  stands in for fUsual, so a round trip that gets much longer that day is slow already.
+                 */
+                optional<double> fSoFar;
+
+                /**
+                 *  ms: the round trip past which it is slow: from fUsual, or fSoFar. Without either, fBadAbove: it is too early to
+                 *  tell slow from far away.
+                 */
+                double fSlowAbove{};
+                double fBadAbove{}; ///< ms: and bad: from the same, but never above a fixed limit for its kind
             };
 
             /**
              *  The gateway, the ISP's first router and the public hosts, in that order (Series::Kind's eGateway, eISP,
              *  eInternet). Each fStatus is as the hop bears on the traffic out: normal if a hop past it is, as the traffic
-             *  passes through it - a router answers a probe of its own from its control plane, slowly and at a limited rate.
+             *  passes through it - a router answers a probe of its own from its control plane, slowly and at a limited rate. But
+             *  not one whose round trip is bad while nothing past it answers in under half that: a slow link to it, then (Wi-Fi).
              *
              *  Then DNS (eDNS: the lookups of made-up names) - not a hop, so it says nothing of those before it, but what
              *  makes everything slow to start while each of them is normal.

@@ -840,9 +840,10 @@ const WebServiceMethodDescription WebServer::Rep_::kMeasurements_{
         "networks/{ID}/health: how that network is doing now - its hops on the way out (Gateway, ISP, Internet, in that order), "
         "then DNS, and each device watched on it (watchedDevices), each judged from its probes of the last 15 minutes: status (None, "
         "Normal, Slow, Bad, Down), roundTrip (ms, the median answered), lossPercent, usual (ms, the median of its 5-minute "
-        "averages over the last week), and the slowAbove and badAbove it was judged by - from usual, or fixed limits without "
-        "one. A hop's status is as it bears on the traffic out: Normal if a hop past it is. status and troubleAt: the nearest "
-        "hop not Normal - where any trouble starts"sv},
+        "averages over the last week, once there is a day of them), soFar (ms, the same before that, from its first hour on), and "
+        "the slowAbove and badAbove it was judged by - from usual or soFar; without either, only a fixed badAbove. A hop's status "
+        "is as it bears on the traffic out: Normal if a hop past it is, unless its own round trip is bad and none past it is much "
+        "shorter. status and troubleAt: the nearest hop not Normal - where any trouble starts"sv},
 };
 const WebServiceMethodDescription WebServer::Rep_::kSettings_{
     "api/v1/settings"sv,

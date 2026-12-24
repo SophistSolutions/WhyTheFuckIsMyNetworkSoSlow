@@ -40,6 +40,7 @@ import {
   samplesOf,
   statusColor,
   statusesOf,
+  stillLearning,
   verdict,
 } from 'src/utils/Health';
 
@@ -150,17 +151,28 @@ function healthText(h?: IProbedHealth): string {
   return `${h.roundTrip.toFixed(1)} ms${lost}`;
 }
 function usualText(h?: IProbedHealth): string {
-  return h?.usual === undefined ? '' : `usual ${h.usual.toFixed(1)}`;
+  return h?.usual !== undefined
+    ? `usual ${h.usual.toFixed(1)}`
+    : h?.soFar !== undefined
+    ? `so far ${h.soFar.toFixed(1)}`
+    : '';
 }
 // what it was judged by
 function limitsTitle(h?: IProbedHealth): string | undefined {
   if (h === undefined) {
     return undefined;
   }
+  if (h.usual === undefined && h.soFar === undefined) {
+    return `Bad above ${h.badAbove.toFixed(
+      1
+    )} ms - too early to call it slow: that takes an hour of measurements`;
+  }
   const from =
-    h.usual === undefined
-      ? 'fixed limits: under a day of its past measurements'
-      : `from its usual, ${h.usual.toFixed(1)} ms over the last week`;
+    h.usual !== undefined
+      ? `from its usual, ${h.usual.toFixed(1)} ms over the last week`
+      : `from what it has been so far, ${h.soFar?.toFixed(
+          1
+        )} ms: its usual takes a day of measurements`;
   return `Slow above ${h.slowAbove.toFixed(
     1
   )} ms, bad above ${h.badAbove.toFixed(1)} ms - ${from}`;
@@ -419,6 +431,8 @@ const sections = computed(() => {
         ? `seen only through the Wi-Fi ${
             wifiFirst ? 'above' : 'below'
           }, which is in trouble`
+        : health.value && stillLearning(health.value)
+        ? 'still learning what is usual here: that takes a day'
         : undefined,
       rows: [
         hopRow_('Internet', 'The internet'),
