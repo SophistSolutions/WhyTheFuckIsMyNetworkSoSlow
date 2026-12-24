@@ -73,6 +73,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
          *      o   MacOS
          *      o   BSD
          *      o   Unix            (for cases not BSD or Linux)
+         *      o   iOS             (an iPhone or iPad)
+         *      o   Android
          */
         optional<String> fMajorOSCategory;
 

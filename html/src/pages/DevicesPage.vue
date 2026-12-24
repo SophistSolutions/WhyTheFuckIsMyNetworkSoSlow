@@ -9,6 +9,8 @@ import {
   ComputeDeviceTypeIconURLs,
   ComputeOSIconURLList,
   ComputeServiceTypeIconURLs,
+  IsProbablyPhoneOrTablet,
+  kProbablyPhoneOrTablet,
 } from 'src/models/device/Utils';
 import { INetwork } from 'src/models/network/INetwork';
 import {
@@ -576,6 +578,10 @@ const pagination = computed({
                   <img v-if="t.url" :src="t.url" height="20" width="20" />
                   <q-tooltip v-if="t.url">{{ t.label }}</q-tooltip>
                   <ReadOnlyTextWithHover v-if="!t.url" :message="t.label" />
+                </span>
+                <span v-if="IsProbablyPhoneOrTablet(props.row) && !hostInternalDeviceIDs.has(props.row.id)">
+                  <img src="images/Phone.png" height="20" width="20" style="opacity: 0.35" />
+                  <q-tooltip>{{ kProbablyPhoneOrTablet }}</q-tooltip>
                 </span>
               </q-td>
               <q-td :props="props" key="lastSeenAt">

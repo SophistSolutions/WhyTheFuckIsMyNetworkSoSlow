@@ -1,4 +1,5 @@
 import { OperatingSystem } from '../../models/OperatingSystem';
+import { IDevice } from './IDevice';
 
 /*
  *  Return an array of image-url/label pairs, for the given operating system object
@@ -22,6 +23,20 @@ export function ComputeOSIconURLList(t: OperatingSystem): Array<{
       case 'Linux':
         result.push({
           url: 'images/Linux.png',
+          label: t.fullVersionedName ?? t.majorOSCategory,
+        });
+        break;
+      case 'MacOS':
+      case 'Darwin':
+      case 'iOS':
+        result.push({
+          url: 'images/Apple.png',
+          label: t.fullVersionedName ?? t.majorOSCategory,
+        });
+        break;
+      case 'Android':
+        result.push({
+          url: 'images/Android.png',
           label: t.fullVersionedName ?? t.majorOSCategory,
         });
         break;
@@ -86,6 +101,12 @@ export function ComputeDeviceTypeIconURLs(t: string[] | null): Array<{
             label: ti,
           });
           break;
+        case 'Phone':
+          result.push({
+            url: 'images/Phone.png',
+            label: ti,
+          });
+          break;
         case 'Printer':
           result.push({
             url: 'images/Printer.ico',
@@ -101,6 +122,12 @@ export function ComputeDeviceTypeIconURLs(t: string[] | null): Array<{
         case 'Speaker':
           result.push({
             url: 'images/SpeakerDeviceIcon.png',
+            label: ti,
+          });
+          break;
+        case 'Tablet':
+          result.push({
+            url: 'images/Tablet.png',
             label: ti,
           });
           break;
@@ -132,6 +159,34 @@ export function ComputeDeviceTypeIconURLs(t: string[] | null): Array<{
   }
   return result;
 }
+
+// Of a locally administered hardware address (0x02 of the first byte set) - one software chose, not the device's maker: all but
+// docker's (02:42) and QEMU virtual machines' (52:54), which are not random
+function IsRandomHardwareAddress_(a: string): boolean {
+  return (
+    (parseInt(a.substring(0, 2), 16) & 0x02) !== 0 &&
+    !/^(02.?42|52.?54)/.test(a)
+  );
+}
+
+/*
+ *  Whether a device of no known type is likely a phone or tablet: all WTF can see of it is a random hardware address. Phones,
+ *  tablets and watches use one, and mostly tell nothing else about themselves; a laptop can too, but mostly has a name.
+ */
+export function IsProbablyPhoneOrTablet(d: IDevice): boolean {
+  const hardwareAddresses = Object.values(d.attachedNetworks ?? {}).flatMap(
+    (n) => n.hardwareAddresses ?? []
+  );
+  return (
+    !d.type?.length &&
+    !d.names?.some((n) => n.priority > 1) &&
+    !d.openPorts?.some((p) => p.startsWith('tcp:')) &&
+    hardwareAddresses.length > 0 &&
+    hardwareAddresses.every(IsRandomHardwareAddress_)
+  );
+}
+export const kProbablyPhoneOrTablet =
+  'Probably a phone or tablet: it has no name, and a random hardware address, as they use';
 
 /*
  *  Returnimage-url/label for the given service type.

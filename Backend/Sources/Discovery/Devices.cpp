@@ -1539,8 +1539,12 @@ namespace {
                         continue;
                     }
 
-                    auto runPingCheck = [] (const GUID& deviceID, const InternetAddress& ia) {
-                        PortScanResults scanResults = ScanPorts (ia, ScanOptions{ScanOptions::eRandomBasicOne});
+                    auto runPingCheck = [] (const GUID& deviceID, const InternetAddress& ia, bool maybeAPhone) {
+                        ScanOptions scanOptions{.fStyle = ScanOptions::eRandomBasicOne};
+                        if (maybeAPhone) {
+                            scanOptions.fAlso += kAppleDeviceSyncPort;
+                        }
+                        PortScanResults scanResults = ScanPorts (ia, scanOptions);
 #if USE_NOISY_TRACE_IN_THIS_MODULE_
                         DbgTrace ("Port scanning on existing device {} (addr {}) returned these ports: {}"_f, deviceID, ia, scanResults.fDiscoveredOpenPorts);
 #endif
@@ -1583,8 +1587,11 @@ namespace {
                     };
 
                     if (auto o = sDiscoveredDevices_.cget ().cref ().Lookup (**devices2CheckIterator)) {
+                        // a phone says nothing about itself, but has a random hardware address
+                        bool maybeAPhone = o->fTypes.empty () and
+                                           o->GetHardwareAddresses ().Any (BackendApp::Common::IsLocallyAdministeredHardwareAddress);
                         for (const auto& ia : o->GetInternetAddresses ()) {
-                            runPingCheck (o->fGUID, ia);
+                            runPingCheck (o->fGUID, ia, maybeAPhone);
                         }
                     }
                     ++(*devices2CheckIterator);

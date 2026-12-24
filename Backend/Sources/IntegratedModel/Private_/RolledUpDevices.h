@@ -112,6 +112,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
         void          MergeInNew_ (DBAccess::Mgr* dbAccessMgr, const Device& d2MergeIn);
         void          RecomputeAll_ (DBAccess::Mgr* dbAccessMgr);
         void          SetNames_ (Device* rollup, const Device& newDevice2MergeIn);
+        static void   DetectPhoneOrTablet_ (Device* rollup);
         auto MapAggregatedAttachments2Rollups_ (const Mapping<GUID, NetworkAttachmentInfo>& nats) const -> Mapping<GUID, NetworkAttachmentInfo>;
         bool ShouldRollup_ (const Device& exisingRolledUpDevice, const Device& d2PotentiallyMergeIn) const;
 

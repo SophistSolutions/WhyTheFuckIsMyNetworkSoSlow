@@ -29,6 +29,12 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common {
      */
     optional<String> LookupEthernetMACAddressOUIFromPrefix (const String& hardware);
 
+    /**
+     *  Whether software chose this hardware address, rather than the device's manufacturer: it has the "locally administered" bit
+     *  (0x02 of the first byte). Phones, tablets and laptops use a random one for each Wi-Fi network; docker and VMs make them too.
+     */
+    bool IsLocallyAdministeredHardwareAddress (const String& hardware);
+
 }
 
 /*

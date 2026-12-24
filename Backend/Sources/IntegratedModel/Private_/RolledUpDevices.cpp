@@ -8,6 +8,7 @@
 #include <map>
 
 #include "Stroika/Foundation/Cache/TimedCache.h"
+#include "Stroika/Foundation/Characters/RegularExpression.h"
 #include "Stroika/Foundation/Common/GUID.h"
 #include "Stroika/Foundation/Common/KeyValuePair.h"
 #include "Stroika/Foundation/Containers/KeyedCollection.h"
@@ -22,6 +23,7 @@
 #include "../../Discovery/Devices.h"
 #include "../../Discovery/NetworkInterfaces.h"
 #include "../../Discovery/Networks.h"
+#include "../../Discovery/PortScanner.h"
 
 #include "RolledUpDevices.h"
 
@@ -276,6 +278,7 @@ void RolledUpDevices::MergeInUpdate_ (const Device& rollupDevice, const Device& 
     }
 
     SetNames_ (&tmp, newDevice2MergeIn);
+    DetectPhoneOrTablet_ (&tmp);
 
     // userSettings already added on first rollup
     fRolledUpDevices += tmp;
@@ -301,8 +304,89 @@ void RolledUpDevices::MergeInNew_ (DBAccess::Mgr* dbAccessMgr, const Device& d2M
     }
     newRolledUpDevice.fUserOverrides = dbAccessMgr->LookupDevicesUserSettings (newRolledUpDevice.fID);
     SetNames_ (&newRolledUpDevice, d2MergeIn);
+    DetectPhoneOrTablet_ (&newRolledUpDevice);
     fRolledUpDevices += newRolledUpDevice;
     fRaw2RollupIDMap_.Add (d2MergeIn.fID, newRolledUpDevice.fID);
+}
+
+/*
+ *  Phones and tablets announce nothing about what they are. But most have a name that tells - from their maker, or their owner - which
+ *  they give the router, so its DNS has it. And an iPhone or iPad has its port open, while it is awake.
+ */
+void RolledUpDevices::DetectPhoneOrTablet_ (Device* rollup)
+{
+    RequireNotNull (rollup);
+    using enum Device::DeviceType;
+
+    static const String kIOS_     = "iOS"_k;
+    static const String kAndroid_ = "Android"_k;
+    // What a name (without its domain) says of its device: the first of these that matches
+    struct NameRule_ {
+        RegularExpression            fName;
+        optional<Device::DeviceType> fType;
+        optional<String>             fOS;
+    };
+    static const NameRule_ kNameRules_[] = {
+        // iPad, Bobs-iPad
+        {RegularExpression{"(.*[-_ ])?ipad([-_ ].*)?"sv, eCaseInsensitive}, eTablet, kIOS_},
+        // iPhone, Bobs-iPhone
+        {RegularExpression{".*iphone.*"sv, eCaseInsensitive}, ePhone, kIOS_},
+        // Galaxy-Tab-S9, Bob-s-Tab-S9, SM-X710, Pixel-Tablet
+        {RegularExpression{"(.*[-_ ])?(tab([-_ ].*)?|(pixel|oneplus|redmi|poco|xiaomi)[-_ ](pad|tablet)([-_ ].*)?|sm-[txp]\\d.*)"sv, eCaseInsensitive},
+         eTablet, kAndroid_},
+        // Pixel-9, Galaxy-S24, SM-S921U, OnePlus-12, Bob-s-S24-Ultra
+        {RegularExpression{"(?!.*(watch|buds)).*("
+                           "(^|[-_ ])(pixel[-_ ](\\d|fold)|galaxy[-_ ]([samf]\\d|z|note|xcover)|sm-[samfgn]\\d)|"
+                           "(^|[-_ ])(moto[-_ ][gez]|(oneplus|redmi|poco)[-_ ])|"
+                           "-s-([samf]\\d\\d|z-(fold|flip)|note\\d)"
+                           ").*"sv,
+                           eCaseInsensitive},
+         ePhone, kAndroid_},
+        // android-141cf20336d7af74, which can be a TV too
+        {RegularExpression{"android([-_ ].*)?"sv, eCaseInsensitive}, nullopt, kAndroid_},
+        // Bobs-tablet
+        {RegularExpression{"(.*[-_ ])?(tablet|pad)([-_ ].*)?"sv, eCaseInsensitive}, eTablet, nullopt},
+        // Bobs-phone
+        {RegularExpression{"(?!.*(head|ear|micro|speaker)phone).*phone.*"sv, eCaseInsensitive}, ePhone, nullopt},
+    };
+
+    // any other type it is known to have is surer than these guesses
+    bool isSomethingElse = rollup->fTypes and rollup->fTypes->Any ([] (Device::DeviceType t) { return t != ePhone and t != eTablet; });
+
+    optional<Device::DeviceType> type;
+    optional<String>             os;
+    for (const PrioritizedName& n : rollup->fNames) {
+        if (type or os or n.fPriority <= PrioritizedNames::kFormerNamePriority) {
+            break;
+        }
+        String name = n.fName.SubString (0, n.fName.Find ('.').value_or (n.fName.size ())); // without its domain, if any
+        if (name.size () > 63) {                                                            // the most DNS allows
+            continue;
+        }
+        for (const NameRule_& r : kNameRules_) {
+            if (not(r.fType and isSomethingElse) and name.Matches (r.fName)) {
+                type = r.fType;
+                os   = r.fOS;
+                break;
+            }
+        }
+    }
+
+    static const String kAppleDeviceSyncPort_ = "tcp:{}"_f(Discovery::kAppleDeviceSyncPort);
+    if (not isSomethingElse and rollup->fOpenPorts and rollup->fOpenPorts->Contains (kAppleDeviceSyncPort_) and
+        rollup->GetHardwareAddresses ().Any (BackendApp::Common::IsLocallyAdministeredHardwareAddress)) {
+        // an Apple TV has that port open too, but its hardware address is its maker's
+        type = type.value_or (ePhone); // or an iPad
+        os   = os.value_or (kIOS_);
+    }
+
+    if (type) {
+        rollup->fTypes = Set<Device::DeviceType>{*type};
+    }
+    // with no version, what is known came from SSDP: that it is a Linux, which Android is
+    if (os and not(rollup->fOperatingSystem and rollup->fOperatingSystem->fFullVersionedOSName)) {
+        rollup->fOperatingSystem = WebServices::Model::OperatingSystem{*os};
+    }
 }
 
 /*

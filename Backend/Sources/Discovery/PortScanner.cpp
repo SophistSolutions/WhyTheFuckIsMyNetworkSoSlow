@@ -86,6 +86,12 @@ PortScanResults Discovery::ScanPorts (const InternetAddress& ia, const optional<
     auto            scanningThisAddress = LazyEvalActivity ([&] () -> String { return "scanning ports on {}"_f(ia); });
     DeclareActivity da{&scanningThisAddress};
 
+    if (options) {
+        for (PortType port : options->fAlso) {
+            DoTCPScan_ (ia, port, true, &results);
+        }
+    }
+
     if (options and options->fStyle == ScanOptions::eQuick) {
         ICMPPingScan_ (ia, &results);
         DoTCPScan_ (ia, WellKnownPorts::TCP::kSSH, true, &results);

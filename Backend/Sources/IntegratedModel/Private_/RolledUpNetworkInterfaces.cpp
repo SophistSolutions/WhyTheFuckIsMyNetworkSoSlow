@@ -4,7 +4,6 @@
 #include "Stroika/Frameworks/StroikaPreComp.h"
 
 #include "Stroika/Foundation/Cache/TimedCache.h"
-#include "Stroika/Foundation/Characters/Number.h"
 #include "Stroika/Foundation/Common/GUID.h"
 #include "Stroika/Foundation/Common/KeyValuePair.h"
 #include "Stroika/Foundation/Containers/KeyedCollection.h"
@@ -65,16 +64,14 @@ namespace {
         });
     }
 
-    // hardwareAddress, if its manufacturer assigned it: not all zeros, and the "locally administered" bit (0x02 of the first
-    // byte) clear - software sets that bit on an address it chooses (docker, a VM, Wi-Fi's random addresses), and may
-    // choose another next time
+    // hardwareAddress, if its manufacturer assigned it: not all zeros, nor one software chose, which may choose another next time
     optional<String> GetBurnedInHardwareAddress_ (const optional<String>& hardwareAddress)
     {
         if (not hardwareAddress or hardwareAddress->size () < 2 or
             hardwareAddress->All ([] (Character c) { return c == '0' or c == ':' or c == '-'; })) {
             return nullopt;
         }
-        if (Characters::Number::ParseQuietly<unsigned int> (hardwareAddress->SubString (0, 2), {.fRadix = 16}).value_or (0) & 0x02) {
+        if (BackendApp::Common::IsLocallyAdministeredHardwareAddress (*hardwareAddress)) {
             return nullopt;
         }
         return hardwareAddress;

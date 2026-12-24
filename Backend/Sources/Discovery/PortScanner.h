@@ -38,7 +38,17 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
             eFull
         };
         optional<Style> fStyle;
+
+        /**
+         *  Check these TCP ports too, whatever the style.
+         */
+        Set<IO::Network::PortType> fAlso;
     };
+
+    /**
+     *  iPhones and iPads (and Apple TVs) listen on this TCP port, for a computer to sync with - and mostly on no other.
+     */
+    constexpr IO::Network::PortType kAppleDeviceSyncPort{62078};
 
     /**
      *  Don't throw on network errors, just report back a set of successfully scanned (known now open) ports.

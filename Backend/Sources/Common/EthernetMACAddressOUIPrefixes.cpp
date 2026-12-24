@@ -3,6 +3,7 @@
  */
 #include "Stroika/Frameworks/StroikaPreComp.h"
 
+#include "Stroika/Foundation/Characters/Number.h"
 #include "Stroika/Foundation/Characters/RegularExpression.h"
 #include "Stroika/Foundation/Characters/ToString.h"
 #include "Stroika/Foundation/Containers/Mapping.h"
@@ -58,4 +59,14 @@ optional<String> BackendApp::Common::LookupEthernetMACAddressOUIFromPrefix (cons
     }();
     String token2Lookup = hardware.ReplaceAll (L"[\\-:]"_RegEx, "").SafeSubString (0, 6).ToLowerCase ();
     return sMap_.Lookup (token2Lookup);
+}
+
+/*
+ ********************************************************************************
+ ******** BackendApp::Common::IsLocallyAdministeredHardwareAddress **************
+ ********************************************************************************
+ */
+bool BackendApp::Common::IsLocallyAdministeredHardwareAddress (const String& hardware)
+{
+    return Number::ParseQuietly<unsigned int> (hardware.SafeSubString (0, 2), {.fRadix = 16}).value_or (0) & 0x02;
 }
