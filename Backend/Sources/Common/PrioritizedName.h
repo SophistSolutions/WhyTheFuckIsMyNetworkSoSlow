@@ -51,7 +51,15 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common {
             return lhs.fName < rhs.fName;
         });
 
+    /**
+     *  A device's names, the best first. A name's priority also says what it is from (e.g. 96: reverse DNS), and each of those has one
+     *  name for a device at a time. One that a newer name from there replaced is a former name: still an alias, but listed after every
+     *  other - except the name made of its addresses, for a device with no better one.
+     */
     struct PrioritizedNames : Containers::SortedCollection<PrioritizedName> {
+        static constexpr unsigned int kFormerNamePriority    = 2;
+        static constexpr unsigned int kAddressesNamePriority = 1;
+
         PrioritizedNames ();
         PrioritizedNames (const PrioritizedNames& src) = default;
 

@@ -121,6 +121,19 @@ namespace {
             return Set<InternetAddress>{DNS::sThe.GetHostAddresses (hostOrIPAddress)};
         });
     }
+    // Whether DNS has address among those of this name
+    bool IsNameOf_ (const String& name, const InternetAddress& address)
+    {
+        try {
+            return DNSLookup_ (name).Contains (address);
+        }
+        catch (const Thread::AbortException&) {
+            Execution::ReThrow ();
+        }
+        catch (...) {
+            return false; // no such name (any more), or DNS is failing
+        }
+    }
 }
 
 /*
@@ -420,6 +433,16 @@ namespace {
             }
         }
 
+        /**
+         *  A name's priority says what it is from (PrioritizedNames), and each of those has one name for a device at a time: so
+         *  this replaces the name the device had from there.
+         */
+        void SetName_ (const String& name, unsigned int priority)
+        {
+            fNames.RemoveAll ([&] (const auto& n) { return n.fPriority == priority and n.fName != name; });
+            fNames.Add (name, priority);
+        }
+
         void PatchDerivedFields ()
         {
 #if USE_NOISY_TRACE_IN_THIS_MODULE_
@@ -441,13 +464,13 @@ namespace {
                         String speakerGroup = fSSDPInfo->fDeviceType2FriendlyNameMap[kDeviceType_SpeakerGroup_];
                         if (speakerGroup.empty ()) {
                             Assert (m2->length () >= 3); // because matched SPACE-SPACE.*
-                            fNames.Add (m2->SubString (3), 100);
+                            SetName_ (m2->SubString (3), 100);
 #if qStroika_Foundation_Debug_AssertionsChecked
                             fDebugProps.Add (L"SSDP-DeviceType2FriendlyName-SONOS-HACK-devicefriendlyname"sv, m2->SubString (3));
 #endif
                         }
                         else {
-                            fNames.Add (speakerGroup + *m2, 99);
+                            SetName_ (speakerGroup + *m2, 99);
 #if qStroika_Foundation_Debug_AssertionsChecked
                             fDebugProps.Add ("SSDP-DeviceType2FriendlyName-SONOS-HACK-speakergroup"sv, speakerGroup + *m2);
 #endif
@@ -457,7 +480,7 @@ namespace {
 
                 // pick any one of the friendly names, or the server name if we must
                 if (not fSSDPInfo->fDeviceType2FriendlyNameMap.empty () and not fSSDPInfo->fDeviceType2FriendlyNameMap.Nth (0).fValue.empty ()) {
-                    fNames.Add (fSSDPInfo->fDeviceType2FriendlyNameMap.Nth (0).fValue, 95);
+                    SetName_ (fSSDPInfo->fDeviceType2FriendlyNameMap.Nth (0).fValue, 95);
 #if qStroika_Foundation_Debug_AssertionsChecked
                     fDebugProps.Add ("SSDP-DeviceType2FriendlyName"sv, fSSDPInfo->fDeviceType2FriendlyNameMap.Nth (0).fValue);
 #endif
@@ -468,7 +491,13 @@ namespace {
             // try reverse dns lookup
             for (const auto& i : GetInternetAddresses ()) {
                 if (auto o = ReverseDNSLookup_ (i)) {
-                    fNames.Add (*o, 96);
+                    // DNS can have several names for one address, and answer with any of them: so one it gave before stays, while it
+                    // still leads to that address
+                    constexpr unsigned int kReverseDNSPriority_ = 96;
+                    auto                   had = fNames.First ([] (const auto& n) { return n.fPriority == kReverseDNSPriority_; });
+                    if (not had or (had->fName != *o and not IsNameOf_ (had->fName, i))) {
+                        SetName_ (*o, kReverseDNSPriority_);
+                    }
 #if qStroika_Foundation_Debug_AssertionsChecked
                     fDebugProps.Add ("reverse-dns-name"sv, *o);
 #endif
@@ -476,7 +505,7 @@ namespace {
                 }
             }
 
-            fNames.Add (GetPreferredDisplayInternetAddresses ().Join (), 1); // default/backup name
+            SetName_ (GetPreferredDisplayInternetAddresses ().Join (), PrioritizedNames::kAddressesNamePriority); // default/backup name
 
             if (fSSDPInfo.has_value () and (fSSDPInfo->fDeviceType2FriendlyNameMap.ContainsKey (kDeviceType_SpeakerGroup_) or
                                             fSSDPInfo->fDeviceType2FriendlyNameMap.ContainsKey (kDeviceType_ZonePlayer_))) {

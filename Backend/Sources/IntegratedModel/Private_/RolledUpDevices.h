@@ -6,6 +6,7 @@
 
 #include "Stroika/Frameworks/StroikaPreComp.h"
 
+#include <map>
 #include <optional>
 
 #include "Stroika/Foundation/Containers/Collection.h"
@@ -110,17 +111,21 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
         void          MergeInUpdate_ (const Device& rollupDevice, const Device& newDevice2MergeIn);
         void          MergeInNew_ (DBAccess::Mgr* dbAccessMgr, const Device& d2MergeIn);
         void          RecomputeAll_ (DBAccess::Mgr* dbAccessMgr);
+        void          SetNames_ (Device* rollup, const Device& newDevice2MergeIn);
         auto MapAggregatedAttachments2Rollups_ (const Mapping<GUID, NetworkAttachmentInfo>& nats) const -> Mapping<GUID, NetworkAttachmentInfo>;
         bool ShouldRollup_ (const Device& exisingRolledUpDevice, const Device& d2PotentiallyMergeIn) const;
 
     private:
         Mapping<GUID, DBAccess::DeviceAnchor> fAnchors_;
+        // for a rollup, each name (with its priority) that the devices rolled into it have had, and when one that had it was last seen
+        using NamesSeen_ = map<pair<unsigned int, Characters::String>, optional<Time::DateTime>>;
         // an empty rollup for each anchor and user-settings record, with its ID and user settings: one becomes a rolled up
         // device (in fRolledUpDevices) when a device rolls into it - so one that none does is never listed
         DeviceCollection          fStarterRollups_;
         DeviceCollection          fRolledUpDevices;
         DeviceCollection          fRawDevices_;
         Mapping<GUID, GUID>       fRaw2RollupIDMap_; // each aggregate deviceid is mapped to at most one rollup id)
+        Mapping<GUID, NamesSeen_> fNamesSeen_;       // by rollup ID
         RolledUpNetworks          fUseRolledUpNetworks;
         RolledUpNetworkInterfaces fUseNetworkInterfaceRollups;
         unsigned int              fUserSettingsGeneration_{}; // the count of InvalidateCache calls its user settings are from

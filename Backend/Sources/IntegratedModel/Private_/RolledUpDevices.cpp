@@ -3,7 +3,9 @@
  */
 #include "Stroika/Frameworks/StroikaPreComp.h"
 
+#include <algorithm>
 #include <atomic>
+#include <map>
 
 #include "Stroika/Foundation/Cache/TimedCache.h"
 #include "Stroika/Foundation/Common/GUID.h"
@@ -40,6 +42,9 @@ using namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp;
 using namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices;
 
 using Stroika::Foundation::Common::GUID;
+
+using BackendApp::Common::PrioritizedName;
+using BackendApp::Common::PrioritizedNames;
 
 using WebServices::Model::Device;
 using WebServices::Model::DeviceCollection;
@@ -270,6 +275,8 @@ void RolledUpDevices::MergeInUpdate_ (const Device& rollupDevice, const Device& 
         *tmp.fAttachedNetworkInterfaces += fUseNetworkInterfaceRollups.MapAggregatedID2ItsRollupID (*newDevice2MergeIn.fAttachedNetworkInterfaces);
     }
 
+    SetNames_ (&tmp, newDevice2MergeIn);
+
     // userSettings already added on first rollup
     fRolledUpDevices += tmp;
     fRaw2RollupIDMap_.Add (newDevice2MergeIn.fID, tmp.fID);
@@ -293,11 +300,51 @@ void RolledUpDevices::MergeInNew_ (DBAccess::Mgr* dbAccessMgr, const Device& d2M
         newRolledUpDevice.fAttachedNetworkInterfaces = fUseNetworkInterfaceRollups.MapAggregatedID2ItsRollupID (*d2MergeIn.fAttachedNetworkInterfaces);
     }
     newRolledUpDevice.fUserOverrides = dbAccessMgr->LookupDevicesUserSettings (newRolledUpDevice.fID);
-    if (newRolledUpDevice.fUserOverrides && newRolledUpDevice.fUserOverrides->fName) {
-        newRolledUpDevice.fNames.Add (*newRolledUpDevice.fUserOverrides->fName, 500);
-    }
+    SetNames_ (&newRolledUpDevice, d2MergeIn);
     fRolledUpDevices += newRolledUpDevice;
     fRaw2RollupIDMap_.Add (d2MergeIn.fID, newRolledUpDevice.fID);
+}
+
+/*
+ *  The names a device has now, before those it had. Its records have every name it ever had, so of those from one place (one
+ *  priority: PrioritizedNames), the one seen last is its name now, and the others former names.
+ *
+ *  But all those seen at about that time are its names now: it can be several devices at once here, each with its own - e.g. a
+ *  laptop's wired and Wi-Fi addresses, put together by the user - and the one that happens to be seen last keeps changing.
+ */
+void RolledUpDevices::SetNames_ (Device* rollup, const Device& newDevice2MergeIn)
+{
+    RequireNotNull (rollup);
+    static constexpr Time::DurationSeconds kAtOnce_{10min};
+
+    optional<DateTime> seen;
+    if (auto r = newDevice2MergeIn.fSeen.EverSeen ()) {
+        seen = r->GetUpperBound ();
+    }
+    NamesSeen_ names = fNamesSeen_.LookupValue (rollup->fID);
+    for (const PrioritizedName& n : newDevice2MergeIn.fNames) {
+        optional<DateTime>& lastSeen = names[{n.fPriority, n.fName}];
+        lastSeen                     = max (lastSeen, seen);
+    }
+    fNamesSeen_.Add (rollup->fID, names);
+
+    map<unsigned int, optional<DateTime>> latest; // by priority
+    for (const auto& [n, lastSeen] : names) {
+        latest[n.first] = max (latest[n.first], lastSeen);
+    }
+    rollup->fNames = PrioritizedNames{};
+    for (const auto& [n, lastSeen] : names) {
+        const auto& [priority, name] = n;
+        if (lastSeen == latest[priority] or (lastSeen and *latest[priority] - *lastSeen <= kAtOnce_)) {
+            rollup->fNames.Add (name, priority);
+        }
+        else if (priority > PrioritizedNames::kFormerNamePriority) { // of its former addresses, nothing: they name no device
+            rollup->fNames.Add (name, PrioritizedNames::kFormerNamePriority);
+        }
+    }
+    if (rollup->fUserOverrides and rollup->fUserOverrides->fName) {
+        rollup->fNames.Add (*rollup->fUserOverrides->fName, 500);
+    }
 }
 
 void RolledUpDevices::RecomputeAll_ (DBAccess::Mgr* dbAccessMgr)
@@ -305,6 +352,7 @@ void RolledUpDevices::RecomputeAll_ (DBAccess::Mgr* dbAccessMgr)
     RequireNotNull (dbAccessMgr);
     fRolledUpDevices.clear ();
     fRaw2RollupIDMap_.clear ();
+    fNamesSeen_.clear ();
     for (const auto& di : fRawDevices_) {
         if (MergeIn_ (dbAccessMgr, di) == PassFailType_::eFail) {
             Assert (false); //nyi - or maybe just bug since we have mapping so device goes into two different rollups?
