@@ -17,6 +17,9 @@ import PageOptions from 'src/components/PageOptions.vue';
 
 const store = useNetStateStore();
 
+// the machine WTF runs on: every measurement is from it
+const host = ref<{ id: string; name: string }>();
+
 // How this page was last viewed: kept in this browser
 const pageUserOptions = useViewOptions('Home-Page-User-Options', {
   OnTop: 'Wired' as 'Wired' | 'Wi-Fi',
@@ -27,18 +30,18 @@ const kOnTop_ = [
   { label: 'Wired and internet', value: 'Wired' },
   { label: 'Wi-Fi', value: 'Wi-Fi' },
 ];
-const kShown_ = [
+const shownOptions = computed(() => [
   { label: 'Usual times', value: 'usual' },
   { label: 'Graphs of the last hour', value: 'graphs' },
   { label: "Each device's time", value: 'deviceTimes' },
-  { label: "This machine's traffic", value: 'traffic' },
-];
+  {
+    label: host.value ? `${host.value.name}'s traffic` : 'Traffic',
+    value: 'traffic',
+  },
+]);
 
 const kRefreshSeconds_ = 15;
 let polling: ReturnType<typeof setInterval> | undefined;
-
-// the machine WTF runs on: every measurement is from it
-const host = ref<{ id: string; name: string }>();
 
 onMounted(async () => {
   store.fetchActiveDevicesAtOnce();
@@ -97,7 +100,7 @@ const otherCount = computed(
         multiple
         dense
         options-dense
-        :options="kShown_"
+        :options="shownOptions"
         display-value="Parts"
         label="Shown"
         emit-value

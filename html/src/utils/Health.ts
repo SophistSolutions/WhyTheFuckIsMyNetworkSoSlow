@@ -4,7 +4,7 @@
  *  Wi-Fi), the verdict's words, the colors, and the bursts of the last hour for a sparkline, from the samples
  *  (GET .../measurements/recent).
  */
-import { IDevice } from 'src/models/device/IDevice';
+import { DeviceConnection, IDevice } from 'src/models/device/IDevice';
 import {
   HealthStatus,
   IMeasurementRecent,
@@ -158,24 +158,30 @@ const kAccessPointMakers_ =
 const kAccessPointNames_ =
   /archer|deco|easymesh|\bmesh|orbi|nighthawk|eero|unifi|\bu[67]-|\buap|velop|zenwifi|\brt-a[cx]|amplifi|\bw?ap-?\d|access.?point|wi-?fi/i;
 
-/*
- *  The devices taken to be access points. The user's word (their Connection) settles it. Else those that say so over SSDP;
- *  those whose maker and name both suggest it; and the one this machine's Wi-Fi is connected to - its address there (its
- *  BSSID) is within a few numbers of its wired port's, as a maker numbers one box's ports in a row.
- */
-export function accessPoints(
+// The devices taken to be access points, by ID, each with why: those that say so over SSDP; those whose maker and name both
+// suggest it; and the one this machine's Wi-Fi is connected to - its address there (its BSSID) is within a few numbers of its
+// wired port's, as a maker numbers one box's ports in a row. {host} in a why is the machine WTF runs on: shown by HostText.
+function guessAccessPoints_(
   devices: IDevice[],
   recent: IMeasurementRecent[]
-): Set<string> {
+): Map<string, string> {
   const kNear = 16;
-  const looksLikeOne = (d: IDevice) =>
-    ((d.type ?? []).includes('Network-Infrastructure') &&
-      !(d.type ?? []).includes('Router')) ||
-    (kAccessPointMakers_.test(
-      `${d.manufacturer?.shortName ?? ''} ${d.manufacturer?.fullName ?? ''}`
-    ) &&
-      (d.names ?? []).some((n) => kAccessPointNames_.test(n.name)));
-  const result = new Set(devices.filter(looksLikeOne).map((d) => d.id));
+  const result = new Map<string, string>();
+  for (const d of devices) {
+    if (
+      (d.type ?? []).includes('Network-Infrastructure') &&
+      !(d.type ?? []).includes('Router')
+    ) {
+      result.set(d.id, 'the device says it is network equipment');
+    } else if (
+      kAccessPointMakers_.test(
+        `${d.manufacturer?.shortName ?? ''} ${d.manufacturer?.fullName ?? ''}`
+      ) &&
+      (d.names ?? []).some((n) => kAccessPointNames_.test(n.name))
+    ) {
+      result.set(d.id, 'its maker and name suggest it');
+    }
+  }
   const bssids = new Set(
     recent.flatMap((r) =>
       r.series.kind === 'WiFi-Signal-Quality' && r.series.targetHardwareAddress
@@ -196,9 +202,18 @@ export function accessPoints(
       .filter((x) => x.distance <= kNear)
       .sort((x, y) => x.distance - y.distance);
     if (near.length > 0) {
-      result.add(near[0].id);
+      result.set(near[0].id, 'the Wi-Fi of {host} is connected to it');
     }
   }
+  return result;
+}
+
+// The devices taken to be access points: the user's word (their Connection), or else the guess
+export function accessPoints(
+  devices: IDevice[],
+  recent: IMeasurementRecent[]
+): Set<string> {
+  const result = new Set(guessAccessPoints_(devices, recent).keys());
   for (const d of devices) {
     if (d.userOverrides?.connection === 'Access-Point') {
       result.add(d.id);
@@ -207,6 +222,90 @@ export function accessPoints(
     }
   }
   return result;
+}
+
+// What WTF makes of a device's connection by itself, and why. The words follow "WTF guesses X: " or "WTF cannot tell: "
+export interface IConnectionGuess {
+  connection?: DeviceConnection; // none: it cannot tell
+  why: string;
+}
+
+// A network, with what WTF measured there
+export interface IMeasuredNetwork {
+  id: string;
+  health: INetworkHealth;
+  recent: IMeasurementRecent[];
+}
+
+// From its usual round trip on a network, as layersOf does
+function guessFromTimes_(
+  device: IDevice,
+  network: IMeasuredNetwork
+): IConnectionGuess {
+  const own = ownLink(network.recent);
+  if (!own.wired) {
+    return {
+      why: own.wifi
+        ? 'it measures from {host}, which is on Wi-Fi itself, so ping times say nothing of the device'
+        : 'it measures from {host}, and does not know how that is connected',
+    };
+  }
+  const gateway = network.health.hops.find((h) => h.kind === 'Gateway');
+  if (answersAsWired_(gateway) === false) {
+    return { why: 'your router answers too slowly for ping times to say' };
+  }
+  const addresses = device.attachedNetworks?.[network.id]?.localAddresses ?? [];
+  const probed = [gateway, ...(network.health.watchedDevices ?? [])].filter(
+    (h) => h?.targets?.some((t) => addresses.includes(t))
+  );
+  if (probed.length === 0 && !device.userOverrides?.watch) {
+    return { why: 'it times only the devices you watch' };
+  }
+  const usuals = probed.flatMap((h) =>
+    h?.usual === undefined ? [] : [h.usual]
+  );
+  if (usuals.length === 0 || gateway?.usual === undefined) {
+    return { why: 'it needs a day of measurements first' };
+  }
+  const wired = usuals.filter((u) => u < kWiredBelowMS_).length;
+  return {
+    connection:
+      wired === usuals.length ? 'Wired' : wired === 0 ? 'Wi-Fi' : 'Both',
+    why: `the device usually answers a ping in ${usuals
+      .map((u) => u.toFixed(1))
+      .join(' and ')} ms`,
+  };
+}
+
+// The guess for a device, whatever the user says it is, from the networks it is on. hostID: the machine WTF runs on.
+// devices: those known, as an access point is found by comparing them.
+export function guessConnection(
+  device: IDevice,
+  hostID: string,
+  networks: IMeasuredNetwork[],
+  devices: IDevice[]
+): IConnectionGuess {
+  const measured = networks.filter((n) => n.health.status !== 'None');
+  if (measured.length === 0) {
+    return { why: 'it is not measuring a network the device is on' };
+  }
+  if (device.id === hostID) {
+    const links = measured.map((n) => ownLink(n.recent));
+    const wired = links.some((l) => l.wired);
+    const wifi = links.some((l) => l.wifi);
+    return {
+      connection: wired && wifi ? 'Both' : wifi ? 'Wi-Fi' : 'Wired',
+      why: 'it runs on this device',
+    };
+  }
+  for (const n of measured) {
+    const why = guessAccessPoints_(devices, n.recent).get(device.id);
+    if (why) {
+      return { connection: 'Access-Point', why };
+    }
+  }
+  const guesses = measured.map((n) => guessFromTimes_(device, n));
+  return guesses.find((g) => g.connection) ?? guesses[0];
 }
 
 // The parts of the network past this machine's router, on its own side: each rests on the one before

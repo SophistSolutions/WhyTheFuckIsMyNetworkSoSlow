@@ -11,6 +11,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import EChart from 'components/EChart.vue';
+import HostText from 'components/HostText.vue';
 import MeasurementsCard from 'components/MeasurementsCard.vue';
 import MeasurementsDetails from 'components/MeasurementsDetails.vue';
 import { IMeasurementDay, MeasurementKind } from 'src/models/IMeasurements';
@@ -211,9 +212,6 @@ function loadNames() {
 async function loadHost() {
   host.value = await fetchHost();
 }
-const hosts = computed(() =>
-  host.value === undefined ? "This host's" : `${host.value.name}'s`
-);
 
 // the watched devices' names - fetched once one's series is shown, as all the devices are fetched for them
 const deviceNames = ref(new Map<string, string>());
@@ -810,11 +808,14 @@ const readSummaries = computed(() =>
         <q-spinner v-if="loading && !lastHour" size="1.4em" />
       </div>
       <div class="hostLine text-grey-8">
-        Measured from
-        <router-link v-if="host" :to="`/device/${host.id}`">{{
-          host.name
-        }}</router-link
-        ><template v-else>this host</template>, the machine WTF runs on
+        <HostText
+          :text="
+            host
+              ? 'Measured from {host}, the machine WTF runs on'
+              : 'Measured from {host}'
+          "
+          :host="host"
+        />
       </div>
       <q-tabs
         v-model="pageUserOptions.Tab"
@@ -861,8 +862,8 @@ const readSummaries = computed(() =>
             Nothing measured of {{ measuredOfText }} on this day. WTF probes
             each network's gateways, the devices you watch (on a device's
             Details tab), and the ISP and public hosts through the network
-            holding the default route; it times DNS lookups, and reads Wi-Fi and
-            traffic from this host.
+            holding the default route; it times DNS lookups, and reads
+            <HostText text="the Wi-Fi and traffic of {host}" :host="host" />.
           </template>
           <template v-else>
             Nothing measured on this day. WTF measures every few minutes; what
@@ -894,12 +895,12 @@ const readSummaries = computed(() =>
           <q-card-section class="caption q-pt-xs">
             Each interval's burst of probes, as its
             {{ kStatistics_.find((s) => s.value === statistic)?.label }}.
-            Gateways show this host's network; the ISP's router, the line to the
-            ISP too; the public hosts, everything to them. A router answers such
-            probes slowly, so the ISP's can read slower than the hosts past it:
-            watch how it changes, not its level. A red mark: probes lost in that
-            interval - the bigger, the more. Point at a time for its values;
-            click it for the details.
+            Gateways show <HostText text="{host}'s network" :host="host" />; the
+            ISP's router, the line to the ISP too; the public hosts, everything
+            to them. A router answers such probes slowly, so the ISP's can read
+            slower than the hosts past it: watch how it changes, not its level.
+            A red mark: probes lost in that interval - the bigger, the more.
+            Point at a time for its values; click it for the details.
           </q-card-section>
           <q-card-section class="q-pt-none">
             <div class="roundTripChart">
@@ -964,15 +965,15 @@ const readSummaries = computed(() =>
           />
         </q-card-section>
         <q-card-section class="caption q-pt-xs">
-          How long {{ hosts }} lookups took: a few of each kind with each burst
-          of probes, as their
+          How long <HostText text="{host}'s lookups" :host="host" /> took: a few
+          of each kind with each burst of probes, as their
           {{ kStatistics_.find((s) => s.value === statistic)?.label }}. New
           names are made up, so no cache knows them: the DNS server must ask
           others, as when a site is opened for the first time. Popular names are
-          often in the cache of this host, or of the DNS server. If only new
-          names are slow, the trouble is past the DNS server; if both are, it is
-          the server, or the way to it. A red mark: failed lookups. Click a time
-          for the details.
+          often in the cache of <HostText text="{host}" :host="host" />, or of
+          the DNS server. If only new names are slow, the trouble is past the
+          DNS server; if both are, it is the server, or the way to it. A red
+          mark: failed lookups. Click a time for the details.
         </q-card-section>
         <q-card-section class="q-pt-none">
           <div class="roundTripChart">
@@ -1001,9 +1002,9 @@ const readSummaries = computed(() =>
           <div class="text-h6">Wi-Fi</div>
         </q-card-section>
         <q-card-section class="caption q-pt-xs">
-          {{ hosts }} Wi-Fi, read from its OS: each interval's average. Signal
-          quality: 0% is -100 dBm, 100% is -50 dBm. A new access point is a new
-          line. Click a time for the details.
+          <HostText text="{host}'s Wi-Fi" :host="host" />, read from its OS:
+          each interval's average. Signal quality: 0% is -100 dBm, 100% is -50
+          dBm. A new access point is a new line. Click a time for the details.
         </q-card-section>
         <q-card-section class="q-pt-none">
           <div class="smallChart">
@@ -1051,9 +1052,9 @@ const readSummaries = computed(() =>
         </q-card-section>
         <template v-if="traffic.length > 0">
           <q-card-section class="caption q-pt-xs">
-            {{ hosts }} traffic through each network with a gateway, read from
-            its OS: each interval's average - received above the axis, sent
-            below. Click a time for the details.
+            <HostText text="{host}'s traffic" :host="host" /> through each
+            network with a gateway, read from its OS: each interval's average -
+            received above the axis, sent below. Click a time for the details.
           </q-card-section>
           <q-card-section class="q-pt-none">
             <div class="trafficChart">
@@ -1077,7 +1078,7 @@ const readSummaries = computed(() =>
           average.
           <!-- until Stroika #1384 counts lost packets apart from ignored ones (WTF #114) -->
           <template v-if="trouble.some((s) => s.kind === 'Packets-Dropped')">
-            On Linux, drops include broadcasts this host has no use for: a
+            On Linux, drops include broadcasts the machine has no use for: a
             steady one or so a second is usually harmless.
           </template>
         </q-card-section>

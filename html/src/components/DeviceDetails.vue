@@ -22,6 +22,8 @@ import {
   IsHostInternalDevice,
 } from 'src/models/network/Utils';
 import * as proxyAPI from 'src/proxy/API';
+import { IMeasuredNetwork, guessConnection } from 'src/utils/Health';
+import { fetchHost } from 'src/utils/Measurements';
 
 import { useNetStateStore } from 'src/stores/Net-State-store';
 import { INetwork } from 'src/models/network/INetwork';
@@ -35,6 +37,7 @@ import {
 } from 'src/proxy/API';
 
 // Components
+import HostText from 'src/components/HostText.vue';
 import ReadOnlyTextWithHover from 'src/components/ReadOnlyTextWithHover.vue';
 import Link2DetailsPage from 'src/components/Link2DetailsPage.vue';
 import NetworkInterfacesDetails from 'src/components/NetworkInterfacesDetails.vue';
@@ -193,11 +196,13 @@ const kConnections_: { label: string; value: DeviceConnection | null }[] = [
 ];
 async function notifyOfDeviceConnectionEdit_(v: DeviceConnection | null) {
   if (currentDevice.value?.id) {
+    connectionPending.value = v;
     try {
       await patchDeviceUserProps_connection(currentDevice.value?.id, v);
       void store.refetchDevice(currentDevice.value?.id);
       Notify.create('updated');
     } catch (e) {
+      connectionPending.value = undefined;
       Notify.create(
         `Failed updating device connection: ${(e as any)?.message}!`
       );
@@ -255,6 +260,73 @@ watch(
       watchPending.value = undefined;
     }
   }
+);
+
+// The Connection buttons, likewise (null: WTF guesses)
+const connectionPending = ref<DeviceConnection | null | undefined>();
+const connection = computed(() =>
+  connectionPending.value !== undefined
+    ? connectionPending.value
+    : currentDevice.value?.userOverrides?.connection ?? null
+);
+watch(
+  () => currentDevice.value?.userOverrides?.connection ?? null,
+  (c) => {
+    if (c === connectionPending.value) {
+      connectionPending.value = undefined;
+    }
+  }
+);
+
+// What WTF makes of its connection by itself, and why: told beside the buttons
+const measuredNetworks_ = ref<IMeasuredNetwork[]>();
+const host_ = ref<{ id: string; name: string }>(); // the machine WTF runs on
+const guessText = computed(() => {
+  if (!currentDevice.value || !measuredNetworks_.value || !host_.value) {
+    return undefined;
+  }
+  const device = currentDevice.value;
+  const g = guessConnection(
+    device,
+    host_.value.id,
+    measuredNetworks_.value,
+    [device, ...store.getDevices.filter((d) => d.id !== device.id)]
+  );
+  const label = kConnections_.find((c) => c.value === g.connection)?.label;
+  return `${label ? `WTF guesses ${label}` : 'WTF cannot tell'}: ${g.why}`;
+});
+async function fetchForGuess_(device: IDevice) {
+  try {
+    const [host, networks] = await Promise.all([
+      fetchHost(),
+      Promise.all(
+        Object.keys(device.attachedNetworks ?? {}).map(async (id) => {
+          const health = await proxyAPI.fetchNetworkHealth(id);
+          const recent =
+            health.status === 'None'
+              ? []
+              : await proxyAPI.fetchRecentMeasurements({ network: id });
+          return { id, health, recent };
+        })
+      ),
+    ]);
+    if (currentDevice.value?.id === device.id) {
+      host_.value = host;
+      measuredNetworks_.value = networks;
+    }
+  } catch {
+    // the API has logged it: no guess is shown
+  }
+}
+watch(
+  () => currentDevice.value?.id,
+  () => {
+    measuredNetworks_.value = undefined;
+    if (props.allowEdit && currentDevice.value) {
+      void fetchForGuess_(currentDevice.value);
+    }
+  },
+  { immediate: true }
 );
 
 // the device's history (shown with the extra details): the snapshots rolled into it
@@ -453,14 +525,13 @@ const aliases = computed<string[] | undefined>(() => {
           text-color="black"
           toggle-color="primary"
           :options="kConnections_"
-          :model-value="currentDevice.userOverrides?.connection ?? null"
+          :model-value="connection"
           @update:model-value="notifyOfDeviceConnectionEdit_"
         />
         <span v-else>{{
-          kConnections_.find(
-            (c) => c.value === currentDevice?.userOverrides?.connection
-          )?.label
+          kConnections_.find((c) => c.value === connection)?.label
         }}</span>
+        <HostText v-if="props.allowEdit && guessText" class="text-grey-8 q-ml-sm" :text="guessText" :host="host_" />
       </div>
     </div>
     <div class="row" v-if="currentDevice.type">

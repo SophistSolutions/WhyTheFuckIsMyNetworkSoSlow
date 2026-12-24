@@ -43,6 +43,7 @@ import {
   verdict,
 } from 'src/utils/Health';
 
+import HostText from 'src/components/HostText.vue';
 import Sparkline from 'src/components/Sparkline.vue';
 
 const props = defineProps<{
@@ -321,9 +322,10 @@ function hopRow_(kind: HopKind, name: string): IRow {
     more: usualText(h),
     title: limitsTitle(h),
     bursts: burstsOf(recent.value ?? [], kind),
-    text: router
-      ? `${router.name} (${targetsText(kind, h)})`
-      : targetsText(kind, h),
+    text:
+      router && router.name !== targetsText(kind, h)
+        ? `${router.name} (${targetsText(kind, h)})`
+        : targetsText(kind, h),
     textTitle: targetsTitle(kind, h),
     textLink: router ? `/#/device/${router.id}` : undefined,
   };
@@ -362,7 +364,7 @@ function ownWiFiRow_(): IRow[] {
   return [
     {
       key: 'OwnWiFi',
-      name: "This machine's Wi-Fi",
+      name: "{host}'s Wi-Fi",
       status: toRouter?.status ?? 'None',
       value: toRouter
         ? healthText(toRouter)
@@ -440,7 +442,7 @@ const sections = computed(() => {
         inTrouble(status.base) && !inTrouble(status.wifi)
           ? `the trouble ${wifiFirst ? 'below' : 'above'} affects it too`
           : own.value.wifi === undefined
-          ? 'judged only by other devices, as this machine is not on it'
+          ? 'judged only by other devices, as {host} is not on it'
           : undefined,
       rows: [
         ...devicesRow_('AccessPoints', 'Access points'),
@@ -474,7 +476,7 @@ const sections = computed(() => {
               ? 'loading'
               : own.value.wired
               ? 'wired or on Wi-Fi: not known yet'
-              : 'wired or on Wi-Fi: not known, seen only through the Wi-Fi of this machine',
+              : 'wired or on Wi-Fi: not known, seen only through the Wi-Fi of {host}',
             devices: waiting.value ? undefined : o.devices,
           })),
           empty: '',
@@ -528,12 +530,16 @@ const ispText = computed(() =>
           <q-badge :color="statusColor(s.status)" class="q-ml-sm">{{
             s.word
           }}</q-badge>
-          <span v-if="s.note" class="q-ml-sm small">{{ s.note }}</span>
+          <HostText
+            v-if="s.note"
+            class="q-ml-sm small"
+            :text="s.note"
+            :host="host"
+          />
           <span v-if="s.measuredFrom" class="q-ml-md small text-grey-7"
-            ><q-icon name="computer" /> measured from
-            <a v-if="host" :href="`/#/device/${host.id}`">{{ host.name }}</a
-            ><template v-else>this machine</template></span
-          >
+            ><q-icon name="computer" class="q-mr-xs" />
+            <HostText text="measured from {host}" :host="host"
+          /></span>
         </div>
         <div v-if="s.rows.length === 0" class="small text-grey-7">
           {{ s.empty }}
@@ -544,10 +550,10 @@ const ispText = computed(() =>
               <q-icon
                 name="circle"
                 size="9px"
-                class="q-mr-xs"
+                class="q-mr-sm"
                 :color="statusColor(row.status)"
               />
-              {{ row.name }}
+              <HostText :text="row.name" :host="host" />
               <span v-if="row.guessed" class="text-grey-7">
                 <q-icon name="help_outline" />
                 <q-tooltip max-width="30em">{{ kGuessText_ }}</q-tooltip>
@@ -577,7 +583,7 @@ const ispText = computed(() =>
               <span v-if="row.text" class="q-mr-md text-grey-7">
                 <q-tooltip v-if="row.textTitle">{{ row.textTitle }}</q-tooltip>
                 <a v-if="row.textLink" :href="row.textLink">{{ row.text }}</a>
-                <template v-else>{{ row.text }}</template>
+                <HostText v-else :text="row.text" :host="host" />
               </span>
               <!-- one as usual is just its name, unless asked: how long it took is in its tooltip -->
               <span
@@ -615,9 +621,10 @@ const ispText = computed(() =>
         :class="{ stale: stale }"
       >
         <span class="q-mr-sm"
-          >This machine's traffic: in {{ mbits(received.now) }} / out
-          {{ mbits(sent.now) }} Mbit/s, peak {{ mbits(received.peak) }} /
-          {{ mbits(sent.peak) }} in the last hour</span
+          ><HostText text="{host}'s traffic" :host="host" />: in
+          {{ mbits(received.now) }} / out {{ mbits(sent.now) }} Mbit/s, peak
+          {{ mbits(received.peak) }} / {{ mbits(sent.peak) }} in the last
+          hour</span
         >
         <Sparkline
           :values="received.line"

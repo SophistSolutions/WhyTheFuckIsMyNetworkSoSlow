@@ -7,6 +7,7 @@
 import { useQuasar } from 'quasar';
 import { computed, onMounted, reactive, ref } from 'vue';
 
+import HostText from 'components/HostText.vue';
 import { IInstanceSettings, ISettings } from 'src/models/ISettings';
 import { IDevice } from 'src/models/device/IDevice';
 import {
@@ -16,6 +17,7 @@ import {
   putSettings,
 } from 'src/proxy/API';
 import { PluralizeNoun } from 'src/utils/Linguistics';
+import { fetchHost } from 'src/utils/Measurements';
 import { useViewOptions } from 'src/utils/ViewOptions';
 import {
   kDefaultPublicHosts,
@@ -55,7 +57,7 @@ const kProbes_: IMeasurementKind_[] = [
   {
     name: 'Gateway',
     explanation:
-      "Round-trip time and loss to each network's router - and over each link, where this host has several to one network (e.g. wired and Wi-Fi).",
+      "Round-trip time and loss to each network's router - and over each link, where {host} has several to one network (e.g. wired and Wi-Fi).",
     field: 'gateways',
   },
   {
@@ -73,7 +75,7 @@ const kProbes_: IMeasurementKind_[] = [
   {
     name: 'DNS',
     explanation:
-      "How long this host's DNS lookups take: a few names made up in well-known domains (e.g. github.io), which no cache knows, and a few popular ones (e.g. www.google.com), often cached.",
+      "How long {host}'s DNS lookups take: a few names made up in well-known domains (e.g. github.io), which no cache knows, and a few popular ones (e.g. www.google.com), often cached.",
     field: 'dns',
   },
   {
@@ -86,13 +88,13 @@ const kProbes_: IMeasurementKind_[] = [
 const kReadFromOS_: IMeasurementKind_[] = [
   {
     name: 'Wi-Fi',
-    explanation: "Signal quality and link rates of this host's Wi-Fi.",
+    explanation: "Signal quality and link rates of {host}'s Wi-Fi.",
     field: 'wifi',
   },
   {
     name: 'Traffic',
     explanation:
-      "This host's bytes in and out of each interface, its errors and drops, and TCP retransmits. Windows and Linux, for now.",
+      "{host}'s bytes in and out of each interface, its errors and drops, and TCP retransmits. Windows and Linux, for now.",
     field: 'traffic',
   },
 ];
@@ -108,12 +110,14 @@ const loadError = ref<string | undefined>();
 const saving = ref(false);
 // the devices watched - none until all the devices are fetched (not cheap: after the settings)
 const watchedDevices = ref<IDevice[] | undefined>();
+const host = ref<{ id: string; name: string } | undefined>(); // the machine WTF runs on
 
 function copy_<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
 }
 
 onMounted(async () => {
+  void fetchHost().then((h) => (host.value = h));
   try {
     const [s, i] = await Promise.all([
       fetchSettings(),
@@ -456,7 +460,9 @@ const kRememberedViews_: { page: string; what: string }[] = [
                       label="Planned"
                     />
                   </q-item-label>
-                  <q-item-label caption>{{ k.explanation }}</q-item-label>
+                  <q-item-label caption
+                    ><HostText :text="k.explanation" :host="host"
+                  /></q-item-label>
                 </q-item-section>
                 <q-item-section side>
                   <q-toggle v-if="k.field" v-model="m[k.field]" />
@@ -464,12 +470,17 @@ const kRememberedViews_: { page: string; what: string }[] = [
                 </q-item-section>
               </q-item>
               <q-item-label header class="listHeader">
-                Read from this host's operating system - no network traffic
+                <HostText
+                  text="Read from {host}'s operating system - no network traffic"
+                  :host="host"
+                />
               </q-item-label>
               <q-item v-for="k in kReadFromOS_" :key="k.name" tag="label" dense>
                 <q-item-section>
                   <q-item-label>{{ k.name }}</q-item-label>
-                  <q-item-label caption>{{ k.explanation }}</q-item-label>
+                  <q-item-label caption
+                    ><HostText :text="k.explanation" :host="host"
+                  /></q-item-label>
                 </q-item-section>
                 <q-item-section side>
                   <q-toggle v-if="k.field" v-model="m[k.field]" />
