@@ -77,7 +77,9 @@ optional<tuple<GEOLocationInformation, InternetServiceProvider>> BackendApp::Com
             using namespace IO::Network::Transfer;
             Debug::TraceContextBumper ctx{"GEOLocAndISPLookup::{}... real lookup - cache miss"};
 
-            auto&& connection = Connection::New ();
+            constexpr Time::DurationSeconds kTimeout_{5s};
+            auto&&                          connection = Connection::New ();
+            connection.SetTimeout (kTimeout_);
             Mapping<String, VariantValue> m = Variant::JSON::Reader ()
                                                   .Read (connection.GET (URI{"http://ip-api.com/json/" + ia.ToString ()}).GetDataTextInputStream ())
                                                   .As<Mapping<String, VariantValue>> ();

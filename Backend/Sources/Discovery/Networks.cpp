@@ -10,6 +10,7 @@
 #include "Stroika/Foundation/Cache/TimedCache.h"
 #include "Stroika/Foundation/Characters/StringBuilder.h"
 #include "Stroika/Foundation/Characters/ToString.h"
+#include "Stroika/Foundation/Common/StroikaVersion.h"
 #include "Stroika/Foundation/Containers/Mapping.h"
 #include "Stroika/Foundation/Containers/MultiSet.h"
 #include "Stroika/Foundation/Cryptography/Digest/Algorithm/MD5.h"
@@ -17,6 +18,7 @@
 #include "Stroika/Foundation/DataExchange/Variant/JSON/Reader.h"
 #include "Stroika/Foundation/Execution/IntervalTimer.h"
 #include "Stroika/Foundation/Execution/Thread.h"
+#include "Stroika/Foundation/Execution/WaitableEvent.h"
 #include "Stroika/Foundation/IO/Network/Interface.h"
 #include "Stroika/Foundation/IO/Network/LinkMonitor.h"
 #include "Stroika/Foundation/IO/Network/Neighbors.h"
@@ -50,33 +52,38 @@ using namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery;
 //#define USE_NOISY_TRACE_IN_THIS_MODULE_ 1
 
 namespace {
-    optional<InternetAddress> LookupExternalInternetAddress_ (optional<Time::DurationSeconds> allowedStaleness = {})
+    optional<InternetAddress> LookupExternalInternetAddress_ ()
     {
-        static Cache::SynchronizedTimedCache<void, optional<InternetAddress>> sCache_;
-        return sCache_.LookupValue (allowedStaleness.value_or (30s), [] () -> optional<InternetAddress> {
-            /*
-             * Alternative sources for this information:
-             *
-             *  o   http://api.ipify.org/
-             *  o   http://myexternalip.com/raw
-             */
-            static const URI kSources_[]{
-                URI{"http://api.ipify.org/"sv},
-                URI{"http://myexternalip.com/raw"sv},
-            };
-            // @todo - when one fails, we should try the other first next time
-            for (const auto& url : kSources_) {
-                try {
-                    // this goes through the gateway, not necesarily this network, if we had multiple networks with gateways!
-                    auto&& connection = IO::Network::Transfer::Connection::New ();
-                    return IO::Network::InternetAddress{connection.GET (url).GetDataTextInputStream ().ReadAll ().Trim ()};
-                }
-                catch (...) {
-                    DbgTrace ("ignore exception fetching public(external) IP address: {}"_f, current_exception ());
-                }
+        /*
+         * Alternative sources for this information:
+         *
+         *  o   http://api.ipify.org/
+         *  o   http://myexternalip.com/raw
+         */
+        static const URI kSources_[]{
+            URI{"http://api.ipify.org/"sv},
+            URI{"http://myexternalip.com/raw"sv},
+        };
+        constexpr Time::DurationSeconds kTimeout_{5s};
+        // @todo - when one fails, we should try the other first next time
+        for (const auto& url : kSources_) {
+#if qStroika_Version_FullVersion < Stroika_Make_FULL_VERSION(3, 0, qStroika_Version_Stage_Dev, 27, 1)
+            Execution::Thread::CheckForInterruption ();
+#endif
+            try {
+                // this goes through the gateway, not necesarily this network, if we had multiple networks with gateways!
+                auto&& connection = IO::Network::Transfer::Connection::New ();
+                connection.SetTimeout (kTimeout_);
+                return IO::Network::InternetAddress{connection.GET (url).GetDataTextInputStream ().ReadAll ().Trim ()};
             }
-            return nullopt;
-        });
+            catch (const Execution::Thread::AbortException&) {
+                Execution::ReThrow ();
+            }
+            catch (...) {
+                DbgTrace ("ignore exception fetching public(external) IP address: {}"_f, current_exception ());
+            }
+        }
+        return nullopt;
     }
 }
 
@@ -151,14 +158,12 @@ namespace {
             return nullopt;
         }
         static Synchronized<Mapping<InternetAddress, Time::TimePointSeconds>> sLastForced_;
-        {
-            auto                   l   = sLastForced_.rwget ();
-            Time::TimePointSeconds now = Time::GetTickCount ();
-            if (optional<Time::TimePointSeconds> last = l->Lookup (ia); last and now - *last < 1min) {
-                return nullopt;
-            }
-            l->Add (ia, now);
+        auto                   lastForced = sLastForced_.rwget (); // till done, so another thread asking meanwhile gets what this one finds
+        Time::TimePointSeconds now        = Time::GetTickCount ();
+        if (optional<Time::TimePointSeconds> last = lastForced->Lookup (ia); last and now - *last < 1min) {
+            return lookup ();
         }
+        lastForced->Add (ia, now);
         DbgTrace ("LookupHardwareAddress_: {} not in the cached neighbors, so reading them again"_f, ia);
         sKeepCachedMonitorsUpToDate_.DoOnce ();
         if (optional<String> r = lookup ()) {
@@ -171,15 +176,57 @@ namespace {
     }
 }
 
+namespace {
+    /*
+     *  The way out to the internet: the gateways of all the active networks. By another one, this machine may have another
+     *  external address.
+     */
+    struct WayOut_ {
+        Set<InternetAddress> fGateways;
+        Set<String>          fGatewayHardwareAddresses;
+
+        bool operator== (const WayOut_&) const = default;
+    };
+    WayOut_ GetWayOut_ (const Iterable<Network>& networks)
+    {
+        WayOut_ result;
+        for (const Network& n : networks) {
+            result.fGateways += n.fGateways;
+            result.fGatewayHardwareAddresses += n.fGatewayHardwareAddresses;
+        }
+        return result;
+    }
+
+    /*
+     *  What sites on the internet say of this machine's address there.
+     *
+     *  A thread of its own asks them (AskInternetLoop_), and a list of the networks has what is known by then. It never waits
+     *  for them: most of WTF needs that list, and when the internet is down, each site takes until its timeout.
+     */
+    struct FromInternet_ {
+        WayOut_                           fWayOut; // by which they were asked
+        optional<InternetAddress>         fExternalAddress;
+        optional<GEOLocationInformation>  fGEOLocInfo;
+        optional<InternetServiceProvider> fISP;
+
+        bool operator== (const FromInternet_&) const = default;
+    };
+    Synchronized<FromInternet_>          sFromInternet_;
+    unique_ptr<Execution::WaitableEvent> sAskInternet_; // set to ask now - while the Activator exists
+    Execution::Thread::Ptr               sAskInternetThread_;
+    void                                 AskInternetLoop_ ();
+}
+
 /*
  ********************************************************************************
  ********************** Discovery::NetworksMgr::Activator ***********************
  ********************************************************************************
  */
 namespace {
-    constexpr Time::DurationSeconds  kDefaultItemCacheLifetime_{20s};
-    bool                             sActive_{false};
-    unique_ptr<IntervalTimer::Adder> sIntervalTimerAdder_;
+    constexpr Time::DurationSeconds                        kDefaultItemCacheLifetime_{20s};
+    bool                                                   sActive_{false};
+    unique_ptr<IntervalTimer::Adder>                       sIntervalTimerAdder_;
+    Cache::SynchronizedTimedCache<void, Sequence<Network>> sActiveNetworksCache_;
 }
 
 Discovery::NetworksMgr::Activator::Activator ()
@@ -189,14 +236,19 @@ Discovery::NetworksMgr::Activator::Activator ()
     sActive_ = true;
     sIntervalTimerAdder_ =
         make_unique<IntervalTimer::Adder> ([] () { sKeepCachedMonitorsUpToDate_.DoOnce (); }, 1min, IntervalTimer::Adder::eRunImmediately);
+    sAskInternet_       = make_unique<Execution::WaitableEvent> ();
+    sAskInternetThread_ = Execution::Thread::New (AskInternetLoop_, Execution::Thread::eAutoStart, "Ask internet"sv);
 }
 
 Discovery::NetworksMgr::Activator::~Activator ()
 {
     DbgTrace ("Discovery::NetworksMgr::Activator::~Activator: deactivating network discovery"_f);
     Require (sActive_);
-    sActive_ = false;
     Execution::Thread::SuppressInterruptionInContext suppressInterruption; // must complete this abort and wait for done - this cannot abort/throw
+    sAskInternetThread_.AbortAndWaitForDone ();                            // before the rest: it uses it
+    sAskInternetThread_ = nullptr;
+    sAskInternet_.reset ();
+    sActive_ = false;
     sIntervalTimerAdder_.reset ();
 }
 
@@ -206,10 +258,13 @@ Discovery::NetworksMgr::Activator::~Activator ()
  ********************************************************************************
  */
 namespace {
-    Sequence<Network> CollectActiveNetworks_ ()
+    /*
+     *  The active networks, with all this machine knows of them by itself: so without what is in FromInternet_
+     */
+    Collection<Network> CollectActiveNetworksLocally_ (optional<Time::DurationSeconds> allowedStaleness = {})
     {
 #if USE_NOISY_TRACE_IN_THIS_MODULE_
-        Debug::TraceContextBumper ctx{"Discovery::CollectActiveNetworks"};
+        Debug::TraceContextBumper ctx{"Discovery::CollectActiveNetworksLocally_"};
 #endif
         Require (sActive_);
 
@@ -268,7 +323,7 @@ namespace {
         };
 
         Collection<Network> accumResults;
-        for (const NetworkInterface& i : Discovery::NetworkInterfacesMgr::sThe.CollectActiveNetworkInterfaces ()) {
+        for (const NetworkInterface& i : Discovery::NetworkInterfacesMgr::sThe.CollectActiveNetworkInterfaces (allowedStaleness)) {
             if (not i.fBindings.fAddressRanges.empty ()) {
                 Network nw;
                 {
@@ -303,16 +358,6 @@ namespace {
                     }
                     nw.fAttachedNetworkInterfaces += i.fGUID;
 
-                    if (not nw.fGateways.empty ()) {
-                        ///tmphack - eventually support doing lookup through gateway from this network (all gateways on this network)
-                        Memory::AccumulateIf (&nw.fExternalAddresses, LookupExternalInternetAddress_ ());
-                    }
-
-                    if (nw.fExternalAddresses and not nw.fExternalAddresses->empty ()) {
-                        nw.fGEOLocInfo = LookupGEOLocation ((*nw.fExternalAddresses).Nth (0));
-                        nw.fISP        = LookupInternetServiceProvider ((*nw.fExternalAddresses).Nth (0));
-                    }
-
                     // Stroika IO::Network::Interface::fNetworkGUID field appears useless - since only defined on windows and not really documented what it means
                     // and doesn't appear to vary interestingly (maybe didnt test enough) - like my virtual adapters and localhost adapter alll have same network as
                     // the real ethernet adapter).
@@ -338,14 +383,84 @@ namespace {
             }
         }
 
-        // foreach network, replace friendly name (computed from arbitrarily chosen interface name) with info about
-        // geoloc
-        for (Iterator<Network> nwi = accumResults.begin (); nwi != accumResults.end (); ++nwi) {
-            if (nwi->fGEOLocInfo and nwi->fGEOLocInfo->fCity) {
-                Network nw = *nwi;
-                nw.fNames.Add (*nwi->fGEOLocInfo->fCity, 50);
-                accumResults.Update (nwi, nw, &nwi);
+        return accumResults;
+    }
+
+    /*
+     *  sAskInternetThread_: asks when sAskInternet_ is set, and now and then, as the external address can change. When no
+     *  site answers, what they said before still holds for its way out: so in an outage, the ISP's name stays.
+     */
+    void AskInternetLoop_ ()
+    {
+        constexpr Time::DurationSeconds kAskEvery_{30s}; // where the address is, is asked less often: GEOLocAndISPLookup caches it
+        Debug::TraceContextBumper       ctx{"Discovery::AskInternetLoop_"};
+        while (true) {
+            sAskInternet_->WaitQuietly (kAskEvery_);
+            sAskInternet_->Reset ();
+            try {
+                auto          getWayOutNow = [] () { return GetWayOut_ (CollectActiveNetworksLocally_ (0s)); };
+                const WayOut_ wayOut       = getWayOutNow ();
+                if (wayOut.fGateways.empty ()) {
+                    continue;
+                }
+                const optional<InternetAddress> address = LookupExternalInternetAddress_ ();
+                if (not address) {
+                    continue;
+                }
+                const FromInternet_ before = sFromInternet_.load ();
+                FromInternet_       now    = before;
+                if (before.fWayOut != wayOut or before.fExternalAddress != address) {
+                    now = FromInternet_{.fWayOut = wayOut, .fExternalAddress = address};
+                }
+                try {
+                    now.fGEOLocInfo = LookupGEOLocation (*address);
+                    now.fISP        = LookupInternetServiceProvider (*address);
+                }
+                catch (const Execution::Thread::AbortException&) {
+                    Execution::ReThrow ();
+                }
+                catch (...) {
+                    DbgTrace ("ignore exception looking up where {} is: {}"_f, *address, current_exception ());
+                }
+                // if the way out changed meanwhile, that address may be the other one's
+                if (now != before and getWayOutNow () == wayOut) {
+                    sFromInternet_.store (now);
+                    sActiveNetworksCache_.clear (); // so the next list has it
+                }
             }
+            catch (const Execution::Thread::AbortException&) {
+                Execution::ReThrow ();
+            }
+            catch (...) {
+                DbgTrace ("ignore exception asking the internet for this machine's address (will retry): {}"_f, current_exception ());
+            }
+        }
+    }
+
+    Sequence<Network> CollectActiveNetworks_ ()
+    {
+#if USE_NOISY_TRACE_IN_THIS_MODULE_
+        Debug::TraceContextBumper ctx{"Discovery::CollectActiveNetworks_"};
+#endif
+        Collection<Network> accumResults = CollectActiveNetworksLocally_ ();
+
+        if (FromInternet_ fromInternet = sFromInternet_.load (); fromInternet.fWayOut == GetWayOut_ (accumResults)) {
+            for (Iterator<Network> nwi = accumResults.begin (); nwi != accumResults.end (); ++nwi) {
+                if (not nwi->fGateways.empty ()) {
+                    ///tmphack - eventually support doing lookup through gateway from this network (all gateways on this network)
+                    Network nw = *nwi;
+                    Memory::AccumulateIf (&nw.fExternalAddresses, fromInternet.fExternalAddress);
+                    nw.fGEOLocInfo = fromInternet.fGEOLocInfo;
+                    nw.fISP        = fromInternet.fISP;
+                    if (nw.fGEOLocInfo and nw.fGEOLocInfo->fCity) {
+                        nw.fNames.Add (*nw.fGEOLocInfo->fCity, 50); // before its friendly name, of an arbitrarily chosen interface
+                    }
+                    accumResults.Update (nwi, nw, &nwi);
+                }
+            }
+        }
+        else {
+            sAskInternet_->Set ();
         }
 
         // Score guess best network
@@ -390,9 +505,8 @@ Sequence<Network> Discovery::NetworksMgr::CollectActiveNetworks (optional<Time::
     Debug::TraceContextBumper ctx{"Discovery::CollectAllNetworkInterfaces"};
 #endif
     Require (sActive_);
-    Sequence<Network>                                             results;
-    static Cache::SynchronizedTimedCache<void, Sequence<Network>> sCache_;
-    results = sCache_.LookupValue (allowedStaleness.value_or (kDefaultItemCacheLifetime_), [] () { return CollectActiveNetworks_ (); });
+    Sequence<Network> results = sActiveNetworksCache_.LookupValue (allowedStaleness.value_or (kDefaultItemCacheLifetime_),
+                                                                   [] () { return CollectActiveNetworks_ (); });
 #if USE_NOISY_TRACE_IN_THIS_MODULE_
     DbgTrace ("returns: {}"_f, results);
 #endif
