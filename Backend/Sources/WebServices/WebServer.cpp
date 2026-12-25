@@ -639,10 +639,10 @@ public:
         }
         try {
             if (optional<PortType> port = config.GetHTTPSPort ()) {
-                fListening_.rwget ()->fStatus.fHTTPS = InstanceSettings::HTTPS{.fPort = *port};
-                HTTPSCertificate certificate         = HTTPSCertificate::Get ();
-                fListening_.rwget ()->fStatus.fHTTPS->fCertificate =
-                    InstanceSettings::HTTPS::Certificate{.fFile = certificate.fFile, .fMadeByWTF = certificate.fMadeByWTF, .fExpires = certificate.fExpires};
+                fListening_.rwget ()->fStatus.fHTTPS               = InstanceSettings::HTTPS{.fPort = *port};
+                HTTPSCertificate certificate                       = HTTPSCertificate::Get ();
+                fListening_.rwget ()->fStatus.fHTTPS->fCertificate = InstanceSettings::HTTPS::Certificate{
+                    .fFile = certificate.fFile, .fMadeByWTF = certificate.fMadeByWTF, .fExpires = certificate.fExpires};
                 StartListening_ (&fHTTPS_, *port, certificate.fTLS);
             }
         }
@@ -843,7 +843,9 @@ const WebServiceMethodDescription WebServer::Rep_::kMeasurements_{
         "averages over the last week, once there is a day of them), soFar (ms, the same before that, from its first hour on), and "
         "the slowAbove and badAbove it was judged by - from usual or soFar; without either, only a fixed badAbove. A hop's status "
         "is as it bears on the traffic out: Normal if a hop past it is, unless its own round trip is bad and none past it is much "
-        "shorter. status and troubleAt: the nearest hop not Normal - where any trouble starts"sv},
+        "shorter. publicHosts: each public host judged by itself; the Internet hop is Slow or Bad if more than half of those "
+        "answering are, Down if none answers, and its figures are those of the hosts that make it so. "
+        "status and troubleAt: the nearest hop not Normal - where any trouble starts"sv},
 };
 const WebServiceMethodDescription WebServer::Rep_::kSettings_{
     "api/v1/settings"sv,

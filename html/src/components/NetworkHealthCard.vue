@@ -131,11 +131,29 @@ function targetsText(hop: HopKind, h?: IProbedHealth): string {
   if (hop === 'DNS') {
     return 'uncached name lookup';
   }
-  const targets = h?.targets ?? [];
   if (hop === 'Internet') {
-    return targets.map((t) => kPublicHostOperators[t] ?? t).join(', ');
+    // with how each host is doing, where that is not how the internet is
+    return publicHosts.value
+      .map((p) =>
+        p.status === h?.status || (isSlow_(p) && isSlow_(h))
+          ? hostName_(p)
+          : `${hostName_(p)} (${healthText(p)})`
+      )
+      .join(', ');
   }
-  return targets.join(', ');
+  return (h?.targets ?? []).join(', ');
+}
+
+// Those probed lately: one just taken off the settings' list no longer is
+const publicHosts = computed(() =>
+  (health.value?.publicHosts ?? []).filter((h) => h.status !== 'None')
+);
+function hostName_(h: IProbedHealth): string {
+  const target = h.targets?.[0] ?? '';
+  return kPublicHostOperators[target] ?? target;
+}
+function isSlow_(h?: IProbedHealth): boolean {
+  return h?.status === 'Slow' || h?.status === 'Bad';
 }
 function healthText(h?: IProbedHealth): string {
   if (h === undefined || h.status === 'None') {
@@ -176,6 +194,17 @@ function limitsTitle(h?: IProbedHealth): string | undefined {
   return `Slow above ${h.slowAbove.toFixed(
     1
   )} ms, bad above ${h.badAbove.toFixed(1)} ms - ${from}`;
+}
+// what the internet was judged by: a line for each public host
+function publicHostsTitle_(): string {
+  return [
+    'Each public host is judged by itself: the internet is slow only if more than half of those answering are',
+    ...publicHosts.value.map((h) =>
+      [`${hostName_(h)}: ${healthText(h)}`, usualText(h)]
+        .filter((x) => x)
+        .join(' - ')
+    ),
+  ].join('\n');
 }
 // what a hop's targets are, in full
 function targetsTitle(hop: HopKind, h?: IProbedHealth): string {
@@ -322,6 +351,14 @@ interface IRow {
   devices?: ReturnType<typeof deviceItems_>;
 }
 
+// the public hosts to draw: one never answering would mark every burst as losing probes - unless none answers
+function answeringHosts_(): string[] {
+  const answering = publicHosts.value.filter((h) => h.status !== 'Down');
+  return (answering.length > 0 ? answering : publicHosts.value).flatMap(
+    (h) => h.targets ?? []
+  );
+}
+
 function hopRow_(kind: HopKind, name: string): IRow {
   const h = health.value?.hops.find((h) => h.kind === kind);
   const router =
@@ -332,8 +369,12 @@ function hopRow_(kind: HopKind, name: string): IRow {
     status: h?.status ?? 'None',
     value: healthText(h),
     more: usualText(h),
-    title: limitsTitle(h),
-    bursts: burstsOf(recent.value ?? [], kind),
+    title: kind === 'Internet' ? publicHostsTitle_() : limitsTitle(h),
+    bursts: burstsOf(
+      recent.value ?? [],
+      kind,
+      kind === 'Internet' ? answeringHosts_() : undefined
+    ),
     text:
       router && router.name !== targetsText(kind, h)
         ? `${router.name} (${targetsText(kind, h)})`

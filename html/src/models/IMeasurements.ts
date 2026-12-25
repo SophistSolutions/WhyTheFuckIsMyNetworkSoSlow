@@ -56,12 +56,13 @@ export interface IProbedHealth {
 }
 
 /**
- *  How a network is doing now: its hops on the way out, each as it bears on the traffic out; each device watched on it;
- *  and the nearest hop not normal, where any trouble starts. GET /api/v1/networks/{id}/health (Model.h's
- *  Measurements::Health)
+ *  How a network is doing now: its hops on the way out, each as it bears on the traffic out; each public host, judged by
+ *  itself (the Internet hop is judged from them); each device watched on it; and the nearest hop not normal, where any
+ *  trouble starts. GET /api/v1/networks/{id}/health (Model.h's Measurements::Health)
  */
 export interface INetworkHealth {
   hops: IProbedHealth[]; // Gateway, ISP, Internet, in that order - then DNS
+  publicHosts?: IProbedHealth[];
   watchedDevices?: IProbedHealth[];
   status: HealthStatus;
   troubleAt?: MeasurementKind;

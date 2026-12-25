@@ -984,6 +984,7 @@ const ObjectVariantMapper Measurements::kMapper = [] () {
     mapper.AddCommonType<optional<Measurements::Series::Kind>> ();
     mapper.AddClass<Measurements::Health> ({
         {"hops"sv, &Measurements::Health::fHops},
+        {"publicHosts"sv, &Measurements::Health::fPublicHosts},
         {"watchedDevices"sv, &Measurements::Health::fWatchedDevices},
         {"status"sv, &Measurements::Health::fStatus},
         {"troubleAt"sv, &Measurements::Health::fTroubleAt},

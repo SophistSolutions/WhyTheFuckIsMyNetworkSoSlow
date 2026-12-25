@@ -932,7 +932,12 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
                  *  tell slow from far away.
                  */
                 double fSlowAbove{};
-                double fBadAbove{}; ///< ms: and bad: from the same, but never above a fixed limit for its kind
+
+                /**
+                 *  ms: and bad: from the same, but never above a fixed limit for its kind - higher for a public host, by as much
+                 *  as it is further away than the nearest one
+                 */
+                double fBadAbove{};
             };
 
             /**
@@ -943,8 +948,18 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
              *
              *  Then DNS (eDNS: the lookups of made-up names) - not a hop, so it says nothing of those before it, but what
              *  makes everything slow to start while each of them is normal.
+             *
+             *  The public hosts' fStatus is from each one's own (fPublicHosts): slow, or bad, if more than half of those answering
+             *  are; down if none answers. Its fTargets are all of them, its other figures those of the hosts that make it so - the
+             *  normal ones if it is normal, else the others.
              */
             Sequence<Probed> fHops;
+
+            /**
+             *  Each public host probed in the last hour, judged by itself: any one may be blocked, far away, or have troubles of
+             *  its own
+             */
+            Sequence<Probed> fPublicHosts;
 
             Sequence<Probed> fWatchedDevices; ///< one for each address of a watched device probed in the last hour
 

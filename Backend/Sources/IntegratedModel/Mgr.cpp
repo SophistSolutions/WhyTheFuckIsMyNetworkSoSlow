@@ -510,6 +510,7 @@ optional<Sequence<Measurements::Recent>> IntegratedModel::Mgr::GetNetworkRecentM
 
 namespace {
     using HealthStatus_ = Measurements::Health::Status;
+    using Probed_       = Measurements::Health::Probed;
     using Kind_         = Measurements::Series::Kind;
 
     // the probes "now" is judged from: the last three bursts, at the default interval (5 minutes)
@@ -555,10 +556,12 @@ namespace {
      *
      *  With nothing to compare with, only that last limit applies: no one number tells a slow link from one far from the
      *  public hosts, where 60 ms can be as good as it gets.
+     *
+     *  distance: ms of the round trip known not to be the link's doing. That last limit is higher by as much.
      */
-    RoundTripLimits_ RoundTripLimitsFrom_ (Kind_ kind, const optional<double>& usual)
+    RoundTripLimits_ RoundTripLimitsFrom_ (Kind_ kind, const optional<double>& usual, double distance)
     {
-        double badAnywhere = BadOnAnyNetwork_ (kind);
+        double badAnywhere = BadOnAnyNetwork_ (kind) + distance;
         if (not usual) {
             return {badAnywhere, badAnywhere};
         }
@@ -569,15 +572,15 @@ namespace {
     using RoundTripAverages_ = IntegratedModel::Private_::DBAccess::Mgr::RoundTripAverages;
 
     /*
-     *  One hop, or one watched device - the series isOf picks - judged: their probes in the window before now together,
-     *  against the usual from their averages in past. Pooled, as the now is: one hop's series change their labels (the
+     *  What one hop, or one watched device - the series isOf picks - is judged by: their probes in the window before now
+     *  together, and the usual from their averages in past. Pooled, as the now is: one hop's series change their labels (the
      *  network's interfaces, as the OS reports them, come and go).
      */
-    Measurements::Health::Probed JudgeProbed_ (Kind_ kind, const SeriesFilter_& isOf, const Iterable<Measurements::Recent>& recent,
-                                               const Iterable<RoundTripAverages_>& past, const DateTime& now)
+    Probed_ Figures_ (Kind_ kind, const SeriesFilter_& isOf, const Iterable<Measurements::Recent>& recent,
+                      const Iterable<RoundTripAverages_>& past, const DateTime& now)
     {
-        Measurements::Health::Probed result{.fKind = kind};
-        Sequence<double>             averages;
+        Probed_          result{.fKind = kind};
+        Sequence<double> averages;
         // how long it was measured: a hop's targets are probed at the same times, so that is the longest any of them was
         map<optional<InternetAddress>, Time::DurationSeconds> measuredByTarget;
         Time::DurationSeconds                                 measured{};
@@ -593,9 +596,6 @@ namespace {
         else if (measured >= kSoFarNeeds_) {
             result.fSoFar = averages.Median ();
         }
-        RoundTripLimits_ limits = RoundTripLimitsFrom_ (kind, result.fUsual ? result.fUsual : result.fSoFar);
-        result.fSlowAbove       = limits.fSlowAbove;
-        result.fBadAbove        = limits.fBadAbove;
 
         Sequence<double> answered;
         unsigned int     sent = 0;
@@ -616,13 +616,26 @@ namespace {
                 }
             }
         }
-        if (sent == 0) {
-            result.fStatus = HealthStatus_::eNone;
-            return result;
+        if (sent != 0) {
+            result.fRoundTrip   = answered.Median ();
+            result.fLossPercent = (sent - answered.size ()) * 100.0 / sent;
         }
-        result.fRoundTrip   = answered.Median ();
-        result.fLossPercent = (sent - answered.size ()) * 100.0 / sent;
-        if (not result.fRoundTrip) {
+        return result;
+    }
+
+    /*
+     *  Those figures (Figures_), judged. distance: as RoundTripLimitsFrom_'s.
+     */
+    Probed_ Judged_ (const Probed_& figures, double distance = 0)
+    {
+        Probed_          result = figures;
+        RoundTripLimits_ limits = RoundTripLimitsFrom_ (figures.fKind, figures.fUsual ? figures.fUsual : figures.fSoFar, distance);
+        result.fSlowAbove       = limits.fSlowAbove;
+        result.fBadAbove        = limits.fBadAbove;
+        if (not result.fLossPercent) {
+            result.fStatus = HealthStatus_::eNone;
+        }
+        else if (not result.fRoundTrip) {
             result.fStatus = HealthStatus_::eDown;
         }
         else if (*result.fRoundTrip > limits.fBadAbove or *result.fLossPercent >= kBadLossPercent_) {
@@ -634,6 +647,79 @@ namespace {
         else {
             result.fStatus = HealthStatus_::eNormal;
         }
+        return result;
+    }
+
+    /*
+     *  The public hosts, each judged by itself, and the hop they make together. They share the way out, and so its troubles;
+     *  but any one of them may be blocked here, be far from here, or have troubles of its own.
+     *
+     *  So the hop is slow, or bad, only if more than half of those answering are, and down only if none answers. Its figures
+     *  are those of the hosts that make it so: the normal ones if it is normal, else the others.
+     *
+     *  And the round trip that is bad on any network is the nearest host's limit. Another host's is higher, by as much as it
+     *  is further away.
+     */
+    struct PublicHosts_ {
+        Probed_           fHop;
+        Sequence<Probed_> fHosts;
+    };
+    PublicHosts_ JudgePublicHosts_ (const Iterable<Measurements::Recent>& recent, const Iterable<RoundTripAverages_>& past, const DateTime& now)
+    {
+        auto figuresOf = [&] (const Set<InternetAddress>& hosts) {
+            return Figures_ (
+                Kind_::eInternet,
+                [&] (const Measurements::Series& s) { return s.fKind == Kind_::eInternet and s.fTarget and hosts.Contains (*s.fTarget); },
+                recent, past, now);
+        };
+        Set<InternetAddress> all;
+        for (const Measurements::Recent& r : recent) {
+            if (r.fSeries.fKind == Kind_::eInternet and r.fSeries.fTarget) {
+                all += *r.fSeries.fTarget;
+            }
+        }
+        Sequence<Probed_> figures;
+        for (const InternetAddress& a : all) {
+            figures += figuresOf (Set<InternetAddress>{a});
+        }
+
+        // What to expect of a host: its usual, once known. Until then its round trip now: a slow link delays every host alike, so
+        // that still tells how much further away one is than another
+        auto             expected = [] (const Probed_& h) { return h.fUsual ? h.fUsual : h.fSoFar ? h.fSoFar : h.fRoundTrip; };
+        optional<double> nearest;
+        for (const Probed_& h : figures) {
+            if (optional<double> e = expected (h)) {
+                nearest = min (nearest.value_or (*e), *e);
+            }
+        }
+        auto judged = [&] (const Probed_& h) {
+            optional<double> e = expected (h);
+            return Judged_ (h, e ? *e - *nearest : 0);
+        };
+
+        PublicHosts_            result;
+        Sequence<HealthStatus_> answering;
+        for (const Probed_& h : figures) {
+            result.fHosts += judged (h);
+            if (h.fRoundTrip) {
+                answering += result.fHosts.Last ()->fStatus;
+            }
+        }
+        if (answering.empty ()) {
+            result.fHop = judged (figuresOf (all));
+            return result;
+        }
+        // best first: so more than half of them are as bad as this one, or worse
+        HealthStatus_        status = answering.OrderBy (less<HealthStatus_>{}).Nth ((answering.size () - 1) / 2);
+        Set<InternetAddress> makeItSo;
+        for (const Probed_& h : result.fHosts) {
+            if (h.fRoundTrip and (h.fStatus == HealthStatus_::eNormal) == (status == HealthStatus_::eNormal)) {
+                makeItSo += h.fTargets;
+            }
+        }
+        result.fHop          = judged (figuresOf (makeItSo));
+        result.fHop.fStatus  = status;
+        result.fHop.fTargets = all;
         return result;
     }
 }
@@ -650,9 +736,12 @@ optional<Measurements::Health> IntegratedModel::Mgr::GetNetworkHealth (const GUI
         sDBAccessMgr_->GetRoundTripAverages ().Where ([&] (const RoundTripAverages_& a) { return (*measuredOn) (a.fSeries); });
     DateTime             now = DateTime::NowUTC ();
     Measurements::Health result;
-    for (Kind_ hop : {Kind_::eGateway, Kind_::eISP, Kind_::eInternet}) {
-        result.fHops += JudgeProbed_ (hop, [hop] (const Measurements::Series& s) { return s.fKind == hop; }, recent, past, now);
-    }
+    auto                 judgeKind = [&] (Kind_ kind) {
+        return Judged_ (Figures_ (kind, [kind] (const Measurements::Series& s) { return s.fKind == kind; }, recent, past, now));
+    };
+    PublicHosts_ publicHosts = JudgePublicHosts_ (recent, past, now);
+    result.fHops             = {judgeKind (Kind_::eGateway), judgeKind (Kind_::eISP), publicHosts.fHop};
+    result.fPublicHosts      = publicHosts.fHosts;
     /*
      *  Each hop as it bears on the traffic out: normal if a hop past it is, as a router can be slow to answer pings, or drop
      *  them, and still pass the traffic on well.
@@ -661,7 +750,12 @@ optional<Measurements::Health> IntegratedModel::Mgr::GetNetworkHealth (const GUI
      *  further out are higher, so it can be normal with all of a bad Wi-Fi link's delay in its own round trip.
      */
     bool             normalPast = false;
-    optional<double> soonestPast; // ms: the shortest round trip of the hops past this one
+    optional<double> soonestPast; // ms: the shortest round trip of the hops past this one, and of each public host
+    for (const Probed_& h : result.fPublicHosts) {
+        if (h.fRoundTrip) {
+            soonestPast = min (soonestPast.value_or (*h.fRoundTrip), *h.fRoundTrip);
+        }
+    }
     for (size_t i = result.fHops.size (); i-- > 0;) {
         Measurements::Health::Probed h            = result.fHops[i];
         bool                         normal       = h.fStatus == HealthStatus_::eNormal;
@@ -677,7 +771,7 @@ optional<Measurements::Health> IntegratedModel::Mgr::GetNetworkHealth (const GUI
         }
     }
     // after them, as it is no hop: DNS working says nothing of the ISP's router or the public hosts, nor they of it
-    result.fHops += JudgeProbed_ (Kind_::eDNS, [] (const Measurements::Series& s) { return s.fKind == Kind_::eDNS; }, recent, past, now);
+    result.fHops += judgeKind (Kind_::eDNS);
     // where the trouble starts: the nearest hop not normal - DNS only if every hop is
     if (result.fHops.All ([] (const Measurements::Health::Probed& h) { return h.fStatus == HealthStatus_::eNone; })) {
         result.fStatus = HealthStatus_::eNone;
@@ -699,8 +793,8 @@ optional<Measurements::Health> IntegratedModel::Mgr::GetNetworkHealth (const GUI
         }
     }
     for (const InternetAddress& a : watched) {
-        result.fWatchedDevices += JudgeProbed_ (
-            Kind_::eDevice, [&a] (const Measurements::Series& s) { return s.fKind == Kind_::eDevice and s.fTarget == a; }, recent, past, now);
+        result.fWatchedDevices += Judged_ (Figures_ (
+            Kind_::eDevice, [&a] (const Measurements::Series& s) { return s.fKind == Kind_::eDevice and s.fTarget == a; }, recent, past, now));
     }
     return result;
 }
