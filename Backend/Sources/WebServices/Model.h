@@ -763,7 +763,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
          */
         template <typename OBJECT>
         struct Row : OBJECT {
-            GUID fObserver; ///< the WTF instance that saw it - an ID made with its database
+            GUID fObserver; ///< the WTF agent that saw it - an ID made with its database
             GUID fRun;      ///< an ID made at each start of WTF
 
             /**
@@ -860,7 +860,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
          */
         struct Day {
             String                           fID;
-            GUID                             fObserver; ///< the WTF instance that measured it
+            GUID                             fObserver; ///< the WTF agent that measured it
             Series                           fSeries;
             Time::Date                       fDay{Time::Date::kMin}; ///< UTC
             unsigned int                     fIntervalSeconds{};

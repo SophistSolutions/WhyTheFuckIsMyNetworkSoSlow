@@ -771,13 +771,13 @@ const WebServiceMethodDescription WebServer::Rep_::kDevices_{
         "'[{\"op\":\"add\",\"path\":\"/userOverrides/connection\",\"value\":\"Wi-Fi\"}]' "
         "http://localhost/api/v1/devices/a1fe525c-6bb7-271a-0f57-70d50f889dd3"},
     Sequence<String>{
-        "Fetch the list of known devices for the currently connected network. By default, this list is sorted so the most interesting devices come first (like this machine is first)"sv,
+        "Fetch the list of known devices for the currently connected network. By default, this list is sorted so the most interesting devices come first (like the machine this WTF agent runs on is first)"sv,
         "query-string: sort={[by: Address|Priority|Name|Type, ascending: true|false]+, compareNetwork?: CIDR|network-id}; sort=ARG is JSON encoded SearchTerm={by: string, ascending?: bool}, {searchTerms: SearchTerm[], compareNetwork: string}"sv,
         "query-string: sortBy=Address|Priority|Name|Type sortAscending=true|false (requires sortBy); both are aliases for sort=...)"sv,
         "query-string: ids=[a,b,c] - optional - if omitted returns all)"sv,
         "Note: sorts are stable, so they can be combined one after the other. To get a GroupBy, just do the grouping as the final 'sort'."sv,
         "GET /devices/{ID}/history: the snapshots rolled into that device, most recently seen first - each the device as one "
-        "observer (a WTF instance) saw it in one run, with when; the networks and interfaces it names are rollups"sv,
+        "observer (a WTF agent) saw it in one run, with when; the networks and interfaces it names are rollups"sv,
         "For PATCH API, only supported operations are 'add /userSettings/name' and 'delete /userSettings/name' (and /userSettings/tags, /userSettings/notes)"sv,
         "PATCH /userOverrides/watch: true probes the device with every measurement burst, at the addresses it has now (its "
         "series are then among its measurements); remove, or false, stops that"sv,
@@ -862,7 +862,7 @@ const WebServiceMethodDescription WebServer::Rep_::kSettings_{
         "publicHosts: the user's own, pinged besides the three WTF chooses - or instead, if automaticPublicHosts is false"sv,
         "PUT /settings: replaces them all (a field left out takes its default), and returns them as stored; 400 says what is "
         "wrong with settings that cannot be used"sv,
-        "GET /settings/instance: this instance's settings, from AppSettings.json - its ports, database, backup and logging. "
+        "GET /settings/instance: this WTF agent's settings, from AppSettings.json - its ports, database, backup and logging. "
         "Read-only: to change one, edit that file and restart WTF. webServerProblem (for http) and https.problem say why WTF is "
         "not answering on that port - missing if it is"sv,
     },

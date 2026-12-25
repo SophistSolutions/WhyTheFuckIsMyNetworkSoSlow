@@ -34,11 +34,11 @@ type KeptIn_ = 'instance' | 'database' | 'browser';
 const kKeptIn_: Record<KeptIn_, { icon: string; text: string }> = {
   instance: {
     icon: 'mdi-application-cog-outline',
-    text: 'this WTF instance (AppSettings.json) - read-only here',
+    text: 'AppSettings.json, on the machine the WTF agent runs on - read-only on this page',
   },
   database: {
     icon: 'mdi-database-outline',
-    text: 'the database (shared with other WTF instances, later)',
+    text: 'the database (shared with other WTF agents, later)',
   },
   browser: { icon: 'mdi-web', text: 'this browser' },
 };
@@ -408,7 +408,7 @@ const kTabs_: { name: Tab_; label: string }[] = [
   { name: 'measurements', label: 'Measurements' },
   { name: 'aging', label: 'Aging' },
   { name: 'sharing', label: 'Sharing' },
-  { name: 'instance', label: 'This instance' },
+  { name: 'instance', label: 'This WTF agent' },
   { name: 'display', label: 'Display' },
   { name: 'all', label: 'All' },
 ];
@@ -546,7 +546,8 @@ const kRememberedViews_: { page: string; what: string }[] = [
                 <q-icon name="mdi-information-outline" class="text-grey-7" />
                 <q-tooltip max-width="26em">
                   Hosts on the internet that WTF pings, to judge how well the
-                  internet is working from here.
+                  internet is working from
+                  {{ host?.name ?? 'the machine WTF runs on' }}.
                 </q-tooltip></span
               >
             </div>
@@ -559,8 +560,8 @@ const kRememberedViews_: { page: string; what: string }[] = [
                 @update:model-value="setPublicHostsMode"
                 ><q-tooltip max-width="26em">
                   <div>
-                    WTF chooses three well-known hosts that answer quickly from
-                    here.
+                    WTF chooses three well-known hosts that answer
+                    {{ host?.name ?? 'the machine WTF runs on' }} quickly.
                   </div>
                   <div v-if="chosenHostsText" class="q-mt-xs">
                     Now: {{ chosenHostsText }}
@@ -929,7 +930,7 @@ const kRememberedViews_: { page: string; what: string }[] = [
         <q-card v-if="shows_('sharing')" class="pageCard settingsCard">
           <q-card-section class="q-pb-sm">
             <div class="row items-center">
-              <div class="text-h6">Sharing with other WTF instances</div>
+              <div class="text-h6">Sharing with other WTF agents</div>
               <q-badge
                 class="q-ml-sm"
                 outline
@@ -945,16 +946,16 @@ const kRememberedViews_: { page: string; what: string }[] = [
           <q-separator />
           <q-card-section>
             <div class="para">
-              WTF instances on several machines share what each one sees, so
-              each shows the whole network - and two vantage points tell "the
-              network is bad" from "this host's Wi-Fi is bad". Peers tell each
-              other every peer they know, so one on another network becomes
+              WTF agents on several machines share what each one sees, so each
+              shows the whole network - and two vantage points tell "the network
+              is bad" from "one machine's Wi-Fi is bad". WTF agents tell each
+              other every WTF agent they know, so one on another network becomes
               known through the others.
             </div>
             <q-list>
               <q-item tag="label" dense disable>
                 <q-item-section>
-                  <q-item-label>Find WTF instances on this LAN</q-item-label>
+                  <q-item-label>Find WTF agents on this LAN</q-item-label>
                   <q-item-label caption>
                     By SSDP - multicast, so on this LAN only.
                   </q-item-label>
@@ -964,7 +965,7 @@ const kRememberedViews_: { page: string; what: string }[] = [
                 </q-item-section>
               </q-item>
             </q-list>
-            <div class="subHeading">Peers added by address</div>
+            <div class="subHeading">WTF agents added by address</div>
             <div class="emptyState">
               None. Add one that SSDP cannot reach - across a VPN, say.
             </div>
@@ -988,13 +989,19 @@ const kRememberedViews_: { page: string; what: string }[] = [
           </q-card-section>
         </q-card>
 
-        <!--This instance-->
+        <!--This WTF agent-->
         <q-card
           v-if="instance && shows_('instance')"
           class="pageCard settingsCard"
         >
           <q-card-section class="q-pb-sm">
-            <div class="text-h6">This instance</div>
+            <div class="text-h6">
+              This WTF agent<HostText
+                v-if="host"
+                text=", on {host}"
+                :host="host"
+              />
+            </div>
             <div class="keptIn">
               <q-icon :name="kKeptIn_.instance.icon" /> Kept in:
               {{ kKeptIn_.instance.text }}

@@ -26,7 +26,7 @@ export interface ISettings {
 }
 
 /**
- *  This instance's settings, from AppSettings.json - GET /api/v1/settings/instance, read-only (Model.h's
+ *  This WTF agent's settings, from AppSettings.json - GET /api/v1/settings/instance, read-only (Model.h's
  *  InstanceSettings)
  */
 export interface IInstanceSettings {

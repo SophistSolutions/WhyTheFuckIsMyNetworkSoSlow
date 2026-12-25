@@ -106,9 +106,9 @@ const rowViews_ = computed<IRowView_[]>(() => {
   });
 });
 
-// the Observer / Run cell's title: the observer, and each run with when it saw the object
+// the WTF agent / Run cell's title: the WTF agent (the row's observer), and each run with when it saw the object
 function observerRunTitle_(v: IRowView_): string {
-  const observer = 'observer ' + v.rows[0].observer;
+  const observer = 'WTF agent ' + v.rows[0].observer;
   if (v.rows.length === 1) {
     return observer + ', run ' + v.rows[0].run;
   }
@@ -133,7 +133,7 @@ function shortID_(id: string): string {
         <th v-for="c in props.columns" :key="c.label" class="text-left">
           {{ c.label }}
         </th>
-        <th class="text-left">Observer / Run</th>
+        <th class="text-left">WTF agent / Run</th>
       </tr>
     </thead>
     <tbody>

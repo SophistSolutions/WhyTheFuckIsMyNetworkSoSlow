@@ -189,9 +189,10 @@ function webServerMsg_(info: IWebServerStats, showShort: boolean): string {
           abberations, to help see why your network maybe sometimes slow.
         </q-card-section>
         <q-card-section style="margin-left: 2em">
-          Multiple WTF instances can be setup on different machines on a network to share
-          information with each other, to help get a better multi-dimensional (and
-          sometimes more consitent) view of your network.
+          Each running copy of WTF is a WTF agent: it sees the network from the machine it
+          runs on. Multiple WTF agents can be set up on different machines on a network to
+          share information with each other, to help get a better multi-dimensional (and
+          sometimes more consistent) view of your network.
         </q-card-section>
       </q-card>
 

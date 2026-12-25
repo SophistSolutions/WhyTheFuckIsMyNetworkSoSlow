@@ -473,7 +473,7 @@ const sections = computed(() => {
             wifiFirst ? 'above' : 'below'
           }, which is in trouble`
         : health.value && stillLearning(health.value)
-        ? 'still learning what is usual here: that takes a day'
+        ? 'still learning what is usual on this network: that takes a day'
         : undefined,
       rows: [
         hopRow_('Internet', 'The internet'),

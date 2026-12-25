@@ -269,7 +269,7 @@ const emptyText = computed(() => {
   }
   return range.value === '1h'
     ? `${nothing} WTF keeps the last hour's samples in memory, so none from before it started.`
-    : `${nothing} WTF probes each network's gateways, the devices you watch (on a device's Details tab), and the ISP and public hosts through the network holding the default route; it times DNS lookups, and reads Wi-Fi and traffic from this host.`;
+    : `${nothing} WTF probes each network's gateways, the devices you watch (on a device's Details tab), and the ISP and public hosts through the network holding the default route; it times DNS lookups, and reads the Wi-Fi and traffic of the machine it runs on.`;
 });
 
 // The readout, the 24 hours: each line's interval average at the time pointed at

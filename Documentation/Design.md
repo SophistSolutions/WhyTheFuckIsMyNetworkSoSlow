@@ -21,10 +21,16 @@ sometimes: getting them roughly right is enough.
 - **WTF stops and restarts.** What it saw must survive that: that is what snapshots are for.
 - **Old data is worth less than new, and is used differently.** Keep detail for recent data, summaries for old.
 
+## WTF agents
+
+Each running copy of WTF is a **WTF agent**: it runs on one machine, with that machine's network configuration, collects
+what can be seen from there, and serves the UI and the API. Several can share what they collect (see Peers), so all data
+says which WTF agent it came from: its **observer**, as the stored rows call it.
+
 ## Three layers
 
 ```
- 1. SNAPSHOTS   what was seen, by which observer, when - no identity
+ 1. SNAPSHOTS   what was seen, by which WTF agent, when - no identity
         |
  2. ROLLUP      gives identity to the objects in the snapshots: which are the same thing, and its ID
         |       (automatic rules, overridden by the user's)
@@ -38,7 +44,7 @@ WTF runs on a laptop on home Wi-Fi. (Documentation addresses: 203.0.113.x, and M
 snapshot for one 5-minute bucket (bucket sizes are open - see Aging):
 
 ```
-observer  instance I1 (the laptop), through its interface "Wi-Fi"
+observer  WTF agent A1 (the laptop), through its interface "Wi-Fi"
 bucket    2026-10-31 10:00-10:05 UTC
 
 network   range 192.168.0.0/24, gateway 192.168.0.1, gateway MAC 00:00:5e:00:53:01, external 203.0.113.7
@@ -68,7 +74,7 @@ What happens next:
    row. Rollup: nothing known on both sides differs, and the gateway MAC matches, so it is N1.
 2. **11:00, WTF restarts.** The same attributes give the same keys; the 11:00 bucket's rows are just the next rows.
    Nothing about the restart needs storing.
-3. **A second instance, I2, on a wired desktop.** Its rows say observer I2, interface "Ethernet". The same network
+3. **A second WTF agent, A2, on a wired desktop.** Its rows say observer A2, interface "Ethernet". The same network
    attributes make it N1; the laptop (MAC ...:22, seen by ARP) is D1, the router D2. When the laptop's ping to the
    router climbs and the desktop's stays flat, the fault is the laptop's Wi-Fi, not the router.
 4. **Next week the ISP changes the address to 203.0.113.99.** A known difference, so a new network, N2 - rollup errs
@@ -78,14 +84,14 @@ What happens next:
 
 ## Snapshots
 
-- A snapshot records the attributes of something as seen, the observer (which WTF instance, through which of its
+- A snapshot records the attributes of something as seen, the observer (which WTF agent, through which of its
   interfaces), and when. For example:
   - a device: MAC, IP, the network it was on, host name, how it was seen (ARP, SSDP, ping, ...);
   - a network: address ranges, gateway IPs, gateway MACs, external address.
   
   Attributes not known at the time are left empty.
 - **A snapshot carries no identity.** Whether two sightings are the same thing is rollup's decision, not the
-  collector's. Rollup can merge later; nothing can split a merge already stored. And snapshots from several observers
+  WTF agent's. Rollup can merge later; nothing can split a merge already stored. And snapshots from several observers
   then combine without conflict (see Peers).
 - **Stored by its attributes (its key), not by an ID.** A sighting with the same key in the same time bucket extends
   the same row - after a restart too. A changed attribute makes a new key; a stored row is never overwritten with
@@ -145,7 +151,7 @@ for (N1, with gateway MAC 00:00:5e:00:53:01).
 - Each group takes the ID of the anchor whose keys it holds, so an ID - and the user settings stored under it -
   survives restarts and rule changes.
 - Two groups become one, or two anchors for one thing (made by two peers at once): the older ID wins, the other becomes
-  its alias, so a link holding it still works. Every instance applies the same rule, so all converge.
+  its alias, so a link holding it still works. Every WTF agent applies the same rule, so all converge.
 - A group splits: the part holding the anchor's keys keeps the ID; the other part gets a new one.
 - Automatic anchors are kept apart from the user's own settings.
 
@@ -214,16 +220,16 @@ Two kinds of data, handled differently:
 
 ## Peers
 
-- **N instances, decentralized**: any instance collects any peer's snapshots and runs its own rollup over all of them.
+- **N WTF agents, decentralized**: any one collects any peer's snapshots and runs its own rollup over all of them.
 - **Finding peers:** UPnP (SSDP - multicast, so the same LAN only), and the UI ("look here"). Peers tell each other
   every peer they know, so a peer on another network becomes known through the others.
 - **Trust:** everyone, for now.
 - Each snapshot carries its observer and a sequence number, so "everything from observer O after N" can be fetched from
   any peer, and fetching one snapshot twice is harmless.
 - Anchors and user settings are shared too - small - and converge by the older-ID-wins rule.
-- Identity across perspectives is where rollup matters most: one phone seen by two instances may share no attribute (a
+- Identity across perspectives is where rollup matters most: one phone seen by two WTF agents may share no attribute (a
   different random MAC per Wi-Fi network) - hence wildcard matching and stable non-MAC attributes.
-- Two vantage points separate "the network is bad" from "this host's Wi-Fi is bad".
+- Two vantage points separate "the network is bad" from "one machine's Wi-Fi is bad".
 
 ## Where the code stands (2026-12-08)
 
@@ -319,7 +325,7 @@ discoverer sighting is the design taken literally, but means rewriting every dis
 | Network | address ranges, gateways, gateway MACs, external addresses, the interfaces it is seen through | names, DNS servers, geolocation, ISP |
 | Device | its MACs - its IPs if it has none | IPs, names, types, open ports, OS, manufacturer, icon, presentation URL, SSDP data; the networks and interfaces it was seen on (gathered) |
 
-Every row holds its observer - this instance, a GUID made with the database (peers will name it) - and the run, a GUID
+Every row holds its observer - this WTF agent, a GUID made with the database (peers will name it) - and the run, a GUID
 made at each start, so the gaps between runs show. Seen ranges are cut to the row's life.
 
 **Discovery stops merging devices on a shared IP alone** (`FindMatchingDevice_`): a sighting joins a device that shares
@@ -440,6 +446,6 @@ Each names the step that needs it settled.
   a month or a year later.
 - **Storage** (Measurements): proposed in "Measurements: the first slice" - day documents, in one SQLite database.
 - **UI** (merge and split controls): merges, splits.
-- **A tunnel seen by two peers** (Peers): its identity includes the observer's interface, so two instances on one VPN
+- **A tunnel seen by two peers** (Peers): its identity includes the observer's interface, so two WTF agents on one VPN
   see two networks - right for a host-internal network, likely wrong for a shared VPN.
 - **Peer protocol** (Peers): transport and API.

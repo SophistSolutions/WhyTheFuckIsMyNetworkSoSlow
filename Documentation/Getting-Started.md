@@ -115,7 +115,7 @@ WTF serves its web page and API over http, on port 80 unless `WebServerPort` say
 To see what is using a port: `netstat -ano | findstr :80` on Windows, `sudo ss -ltnp | grep :80` on Linux. On Windows,
 WTF's firewall rule needs no change: it allows WTF's program, whatever its ports.
 
-If one of the two ports is taken, WTF runs with the other, and says why on the **Settings** page (under This instance)
+If one of the two ports is taken, WTF runs with the other, and says why on the **Settings** page (under This WTF agent)
 and in its log: "Not answering http" (or https), with "Address already in use" on Linux, "Only one usage of each socket
 address ..." on Windows. Once the port is free, restart WTF. If both are taken, WTF stops; on Linux, systemd starts it
 again every few seconds.

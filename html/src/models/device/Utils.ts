@@ -64,6 +64,13 @@ export function ComputeOSIconURLList(t: OperatingSystem): Array<{
 }
 
 /*
+ *  A device type as shown: its name in the API, but for a WTF agent's.
+ */
+export function DeviceTypeLabel(type: string): string {
+  return type === 'WTFIMNSS-Collector' ? 'WTF agent' : type;
+}
+
+/*
  *  Return an array of image-url/label pairs, for the given array of device types.
  */
 export function ComputeDeviceTypeIconURLs(t: string[] | null): Array<{
@@ -146,7 +153,7 @@ export function ComputeDeviceTypeIconURLs(t: string[] | null): Array<{
         case 'WTFIMNSS-Collector':
           result.push({
             url: 'images/WTFCollector.png',
-            label: ti,
+            label: DeviceTypeLabel(ti),
           });
           break;
         default:

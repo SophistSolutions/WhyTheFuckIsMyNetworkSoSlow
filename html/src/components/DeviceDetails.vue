@@ -14,6 +14,7 @@ import {
 import { IHistoryColumn } from 'src/models/common/IHistoryRow';
 import {
   ComputeServiceTypeIconURL,
+  DeviceTypeLabel,
   IsProbablyPhoneOrTablet,
   kProbablyPhoneOrTablet,
 } from 'src/models/device/Utils';
@@ -542,7 +543,7 @@ const aliases = computed<string[] | undefined>(() => {
       <div class="col-3">
         {{ PluralizeNoun('Type', currentDevice.type.length) }}
       </div>
-      <div class="col">{{ currentDevice.type.join(', ') }}</div>
+      <div class="col">{{ currentDevice.type.map(DeviceTypeLabel).join(', ') }}</div>
     </div>
     <div class="row" v-if="IsProbablyPhoneOrTablet(currentDevice) && !hostInternalOn_">
       <div class="col-3">Type</div>

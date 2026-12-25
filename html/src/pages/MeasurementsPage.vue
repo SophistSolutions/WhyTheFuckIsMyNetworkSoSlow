@@ -811,7 +811,7 @@ const readSummaries = computed(() =>
         <HostText
           :text="
             host
-              ? 'Measured from {host}, the machine WTF runs on'
+              ? 'Measured by the WTF agent on {host}'
               : 'Measured from {host}'
           "
           :host="host"
