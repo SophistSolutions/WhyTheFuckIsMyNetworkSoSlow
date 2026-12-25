@@ -81,9 +81,9 @@ const pageUserOptions = useViewOptions('Devices-Page-User-Options', {
   VisibleColumns: [
     'name',
     'type',
-    'lastSeenAt',
-    'manufacturerSummary',
     'operatingSystem',
+    'manufacturerSummary',
+    'lastSeenAt',
     'services',
     'localAddresses',
     'networksSummary',
@@ -217,11 +217,9 @@ const tableHeaders = ref([
     headerStyle: 'width: 5em',
   }),
   mkTblHdr_({
-    name: 'lastSeenAt',
-    label: 'Last Seen',
-    classes: 'truncateWithElipsis cellNoScribble',
-    headerStyle: 'width: 9em; ',
-    field: (row) => row.seen?.Ever?.upperBound,
+    name: 'operatingSystem',
+    label: 'OS',
+    headerStyle: 'width: 5em',
   }),
   mkTblHdr_({
     name: 'manufacturerSummary',
@@ -230,9 +228,11 @@ const tableHeaders = ref([
     headerStyle: 'width: 18%; ',
   }),
   mkTblHdr_({
-    name: 'operatingSystem',
-    label: 'OS',
-    headerStyle: 'width: 5em',
+    name: 'lastSeenAt',
+    label: 'Last Seen',
+    classes: 'truncateWithElipsis cellNoScribble',
+    headerStyle: 'width: 9em; ',
+    field: (row) => row.seen?.Ever?.upperBound,
   }),
   mkTblHdr_({
     name: 'services',
@@ -584,13 +584,6 @@ const pagination = computed({
                   <q-tooltip>{{ kProbablyPhoneOrTablet }}</q-tooltip>
                 </span>
               </q-td>
-              <q-td :props="props" key="lastSeenAt">
-                <ReadOnlyTextWithHover v-if="props.row.seen?.Ever?.upperBound"
-                  :message="DateTime.fromJSDate(props.row.seen.Ever.upperBound).toRelative()" />
-              </q-td>
-              <q-td :props="props" key="manufacturerSummary">
-                <ReadOnlyTextWithHover :message="props.row.manufacturerSummary" />
-              </q-td>
               <q-td :props="props" key="operatingSystem">
                 <span v-for="(t, i) in ComputeOSIconURLList(
                   props.row.operatingSystem
@@ -599,6 +592,13 @@ const pagination = computed({
                   <q-tooltip v-if="t.url">{{ t.label }}</q-tooltip>
                   <ReadOnlyTextWithHover v-if="!t.url" :message="t.label" />
                 </span>
+              </q-td>
+              <q-td :props="props" key="manufacturerSummary">
+                <ReadOnlyTextWithHover :message="props.row.manufacturerSummary" />
+              </q-td>
+              <q-td :props="props" key="lastSeenAt">
+                <ReadOnlyTextWithHover v-if="props.row.seen?.Ever?.upperBound"
+                  :message="DateTime.fromJSDate(props.row.seen.Ever.upperBound).toRelative()" />
               </q-td>
               <q-td :props="props" key="services">
                 <span v-for="(s, i) in props.row.services" :key="i">
