@@ -987,17 +987,28 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
         struct Measurements {
             bool fGateways{true};       ///< probe each network's gateways - and over each link to it, where this host has several
             bool fISP{true};            ///< probe the ISP's first router, past the gateway of the network holding the default route
-            bool fInternet{true};       ///< probe fPublicHosts, through the network holding the default route
+            bool fInternet{true};       ///< probe the public hosts, through the network holding the default route
             bool fDNS{true};            ///< time DNS lookups, through the OS's resolver: of made-up names, and of popular ones
             bool fWiFi{true};           ///< read each Wi-Fi interface's signal quality and link rates
             bool fTraffic{true};        ///< read each interface's bytes, errors and drops, and this host's TCP retransmits
             bool fWatchedDevices{true}; ///< probe the devices the user watches (Device's fWatch), at the addresses each has now
-            Sequence<InternetAddress> fPublicHosts{InternetAddress{1, 1, 1, 1}, InternetAddress{8, 8, 8, 8}, InternetAddress{9, 9, 9, 9}};
-            unsigned int              fIntervalMinutes{5}; ///< a divisor of 60, so the intervals start on UTC boundaries
-            unsigned int              fProbesPerBurst{20};
-            double                    fProbeSpacingSeconds{1};
-            double                    fProbeTimeoutSeconds{2};
-            unsigned int              fSampleSeconds{10}; ///< how often Wi-Fi and traffic are read
+
+            /**
+             *  WTF chooses three well-known public hosts - Cloudflare, Google and Quad9, or others where one of those does not
+             *  answer, or is far away
+             */
+            bool fAutomaticPublicHosts{true};
+
+            /**
+             *  The user's own public hosts: probed too, or instead (not fAutomaticPublicHosts)
+             */
+            Sequence<InternetAddress> fPublicHosts;
+
+            unsigned int fIntervalMinutes{5}; ///< a divisor of 60, so the intervals start on UTC boundaries
+            unsigned int fProbesPerBurst{20};
+            double       fProbeSpacingSeconds{1};
+            double       fProbeTimeoutSeconds{2};
+            unsigned int fSampleSeconds{10}; ///< how often Wi-Fi and traffic are read
 
             /**
              *  How long a burst can take: the last probe starts (fProbesPerBurst - 1) spacings after the first

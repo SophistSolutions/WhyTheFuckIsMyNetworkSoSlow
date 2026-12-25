@@ -858,7 +858,8 @@ const WebServiceMethodDescription WebServer::Rep_::kSettings_{
         "curl http://localhost/api/v1/settings/instance"sv,
     },
     Sequence<String>{
-        "GET /settings: the settings kept in the database - what to measure, and how often; the defaults if none are stored"sv,
+        "GET /settings: the settings kept in the database - what to measure, and how often; the defaults if none are stored. "
+        "publicHosts: the user's own, pinged besides the three WTF chooses - or instead, if automaticPublicHosts is false"sv,
         "PUT /settings: replaces them all (a field left out takes its default), and returns them as stored; 400 says what is "
         "wrong with settings that cannot be used"sv,
         "GET /settings/instance: this instance's settings, from AppSettings.json - its ports, database, backup and logging. "

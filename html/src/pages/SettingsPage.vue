@@ -13,6 +13,7 @@ import { IDevice } from 'src/models/device/IDevice';
 import {
   fetchAllDevices,
   fetchInstanceSettings,
+  fetchRecentMeasurements,
   fetchSettings,
   putSettings,
 } from 'src/proxy/API';
@@ -23,6 +24,7 @@ import {
   kDefaultPublicHosts,
   kDefaultPublicHostsIPv6,
   kPublicHostOperators,
+  PublicHostsLastProbed,
 } from 'src/utils/PublicHosts';
 
 const $q = useQuasar();
@@ -129,6 +131,18 @@ onMounted(async () => {
   } catch (e) {
     loadError.value = e instanceof Error ? e.message : String(e);
   }
+  showPublicHostsMode();
+  const own = saved.value?.measurements;
+  if (own?.automaticPublicHosts) {
+    fetchRecentMeasurements()
+      .then(
+        (r) =>
+          (chosenHosts.value = PublicHostsLastProbed(r)?.filter(
+            (h) => !own.publicHosts.includes(h)
+          ))
+      )
+      .catch(() => undefined); // the page only does not name them
+  }
   try {
     watchedDevices.value = (await fetchAllDevices())
       .filter((d) => d.userOverrides?.watch)
@@ -172,6 +186,7 @@ async function save() {
 function discard() {
   if (saved.value !== undefined) {
     edited.value = copy_(saved.value);
+    showPublicHostsMode();
   }
 }
 
@@ -185,10 +200,52 @@ function toSeconds_(v: string | number | null, min: number): number {
   return Number.isFinite(n) && n >= min ? n : min;
 }
 
-// Public hosts: IPv4 addresses, as Stroika's Ping is (v3.0d25)
+// Public hosts: those WTF chooses, the user's own too, or only the user's own
+type PublicHostsMode_ = 'automatic' | 'both' | 'own';
+const chosenHosts = ref<string[] | undefined>(); // those WTF chose last - undefined if not known: only the user's own were probed
+const chosenHostsText = computed(() =>
+  chosenHosts.value
+    ?.map((h) =>
+      kPublicHostOperators[h] ? `${kPublicHostOperators[h]} (${h})` : h
+    )
+    .join(', ')
+);
+const publicHostsMode = ref<PublicHostsMode_>('automatic'); // not computed: 'both' starts with none of the user's own
+let ownLists_: Partial<Record<PublicHostsMode_, string[]>> = {}; // each mode's as last edited, to come back to
+// as the settings have it
+function showPublicHostsMode() {
+  publicHostsMode.value = !m.value?.automaticPublicHosts
+    ? 'own'
+    : m.value.publicHosts.length > 0
+    ? 'both'
+    : 'automatic';
+  ownLists_ = {};
+}
+function setPublicHostsMode(mode: PublicHostsMode_) {
+  if (m.value !== undefined) {
+    ownLists_[publicHostsMode.value] = m.value.publicHosts;
+    publicHostsMode.value = mode;
+    m.value.automaticPublicHosts = mode !== 'own';
+    m.value.publicHosts = [
+      ...(ownLists_[mode] ??
+        // only their own: to start from, those probed now
+        (mode === 'own'
+          ? new Set([
+              ...(chosenHosts.value ?? kDefaultPublicHosts),
+              ...m.value.publicHosts,
+            ])
+          : [])),
+    ];
+  }
+}
+
+// IPv4 addresses, as Stroika's Ping is (v3.0d25)
 const kIPv4_ =
   /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 const newPublicHost = ref('');
+const listedChosenHosts = computed(() =>
+  publicHostsMode.value === 'both' ? chosenHosts.value ?? [] : []
+);
 const newPublicHostError = computed((): string | undefined => {
   const h = newPublicHost.value.trim();
   if (h === '') {
@@ -197,7 +254,7 @@ const newPublicHostError = computed((): string | undefined => {
   if (!kIPv4_.test(h)) {
     return 'An IPv4 address, for now - like 1.1.1.1';
   }
-  if (m.value?.publicHosts.includes(h)) {
+  if (listedChosenHosts.value.includes(h) || m.value?.publicHosts.includes(h)) {
     return 'Already in the list';
   }
   return undefined;
@@ -207,8 +264,8 @@ const canAddPublicHost = computed(
     newPublicHost.value.trim() !== '' && newPublicHostError.value === undefined
 );
 function addPublicHost() {
-  if (canAddPublicHost.value && m.value !== undefined) {
-    m.value.publicHosts.push(newPublicHost.value.trim());
+  if (canAddPublicHost.value) {
+    m.value?.publicHosts.push(newPublicHost.value.trim());
     newPublicHost.value = '';
   }
 }
@@ -217,17 +274,12 @@ function removePublicHost(h: string) {
     m.value.publicHosts = m.value.publicHosts.filter((x) => x !== h);
   }
 }
-const publicHostsAreTheDefaults = computed(
-  () =>
-    m.value !== undefined &&
-    m.value.publicHosts.length === kDefaultPublicHosts.length &&
-    m.value.publicHosts.every((h, i) => h === kDefaultPublicHosts[i])
+const publicHostCount = computed(() =>
+  m.value?.internet
+    ? (m.value.automaticPublicHosts ? kDefaultPublicHosts.length : 0) + // it chooses as many as it prefers
+      m.value.publicHosts.length
+    : 0
 );
-function restoreDefaultPublicHosts() {
-  if (m.value !== undefined) {
-    m.value.publicHosts = [...kDefaultPublicHosts];
-  }
-}
 
 // What the schedule costs, in words
 const probeTargets = computed((): string[] => {
@@ -238,7 +290,7 @@ const probeTargets = computed((): string[] => {
   if (m.value?.isp) {
     result.push("the ISP's router");
   }
-  const nHosts = m.value?.internet ? m.value.publicHosts.length : 0;
+  const nHosts = publicHostCount.value;
   if (nHosts > 0) {
     result.push(`${nHosts} ${PluralizeNoun('public host', nHosts)}`);
   }
@@ -246,9 +298,7 @@ const probeTargets = computed((): string[] => {
 });
 const probeTargetCount = computed(
   () =>
-    (m.value?.gateways ? 1 : 0) +
-    (m.value?.isp ? 1 : 0) +
-    (m.value?.internet ? m.value.publicHosts.length : 0)
+    (m.value?.gateways ? 1 : 0) + (m.value?.isp ? 1 : 0) + publicHostCount.value
 );
 const burstSeconds = computed(() => {
   if (m.value === undefined) {
@@ -490,8 +540,65 @@ const kRememberedViews_: { page: string; what: string }[] = [
           </q-card-section>
 
           <q-card-section :class="{ faded: !m.internet }">
-            <div class="subHeading">Public hosts</div>
-            <q-list bordered separator class="hostList">
+            <div class="subHeading">
+              <span
+                >Public hosts
+                <q-icon name="mdi-information-outline" class="text-grey-7" />
+                <q-tooltip max-width="26em">
+                  Hosts on the internet that WTF pings, to judge how well the
+                  internet is working from here.
+                </q-tooltip></span
+              >
+            </div>
+            <div class="row q-gutter-x-lg q-gutter-y-xs q-mb-sm">
+              <q-radio
+                :model-value="publicHostsMode"
+                val="automatic"
+                dense
+                label="Automatic"
+                @update:model-value="setPublicHostsMode"
+                ><q-tooltip max-width="26em">
+                  <div>
+                    WTF chooses three well-known hosts that answer quickly from
+                    here.
+                  </div>
+                  <div v-if="chosenHostsText" class="q-mt-xs">
+                    Now: {{ chosenHostsText }}
+                  </div>
+                  <div v-if="chosenHostsText" class="q-mt-xs">
+                    Click "Only my own" to start from these.
+                  </div>
+                </q-tooltip></q-radio
+              >
+              <q-radio
+                :model-value="publicHostsMode"
+                val="both"
+                dense
+                label="Automatic, plus my own"
+                @update:model-value="setPublicHostsMode"
+              />
+              <q-radio
+                :model-value="publicHostsMode"
+                val="own"
+                dense
+                label="Only my own"
+                @update:model-value="setPublicHostsMode"
+              />
+            </div>
+            <q-list
+              v-if="publicHostsMode !== 'automatic'"
+              bordered
+              separator
+              class="hostList q-mt-sm"
+            >
+              <q-item v-for="h in listedChosenHosts" :key="h" dense>
+                <q-item-section class="text-grey-7">
+                  <q-item-label class="mono">{{ h }}</q-item-label>
+                </q-item-section>
+                <q-item-section side>
+                  {{ kPublicHostOperators[h] }} - automatic
+                </q-item-section>
+              </q-item>
               <q-item v-for="h in m.publicHosts" :key="h" dense>
                 <q-item-section>
                   <q-item-label class="mono">{{ h }}</q-item-label>
@@ -514,11 +621,18 @@ const kRememberedViews_: { page: string; what: string }[] = [
               </q-item>
               <q-item v-if="m.publicHosts.length === 0" dense>
                 <q-item-section class="text-grey-7">
-                  None: the Internet probes have nothing to probe.
+                  {{
+                    publicHostsMode === 'both'
+                      ? 'None of your own yet: add one below.'
+                      : 'None: the Internet probes have nothing to probe.'
+                  }}
                 </q-item-section>
               </q-item>
             </q-list>
-            <div class="row items-start no-wrap q-mt-sm hostList">
+            <div
+              v-if="publicHostsMode !== 'automatic'"
+              class="row items-start no-wrap q-mt-sm hostList"
+            >
               <q-input
                 v-model="newPublicHost"
                 class="col"
@@ -537,14 +651,6 @@ const kRememberedViews_: { page: string; what: string }[] = [
                 label="Add"
                 :disable="!canAddPublicHost"
                 @click="addPublicHost"
-              />
-              <q-btn
-                v-if="!publicHostsAreTheDefaults"
-                class="q-ml-sm"
-                flat
-                color="primary"
-                label="Restore the defaults"
-                @click="restoreDefaultPublicHosts"
               />
             </div>
             <div class="note">

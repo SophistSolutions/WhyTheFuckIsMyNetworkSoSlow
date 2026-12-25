@@ -148,19 +148,20 @@ namespace {
     Discovery::MeasurementOptions ToDiscovery_ (const Model::Settings::Measurements& m)
     {
         return Discovery::MeasurementOptions{
-            .fGateways       = m.fGateways,
-            .fISP            = m.fISP,
-            .fInternet       = m.fInternet,
-            .fDNS            = m.fDNS,
-            .fWiFi           = m.fWiFi,
-            .fTraffic        = m.fTraffic,
-            .fWatchedDevices = m.fWatchedDevices,
-            .fPublicHosts    = m.fPublicHosts,
-            .fInterval       = chrono::minutes{m.fIntervalMinutes},
-            .fProbesPerBurst = m.fProbesPerBurst,
-            .fProbeSpacing   = Time::DurationSeconds{m.fProbeSpacingSeconds},
-            .fProbeTimeout   = Time::DurationSeconds{m.fProbeTimeoutSeconds},
-            .fSampleInterval = chrono::seconds{m.fSampleSeconds},
+            .fGateways             = m.fGateways,
+            .fISP                  = m.fISP,
+            .fInternet             = m.fInternet,
+            .fDNS                  = m.fDNS,
+            .fWiFi                 = m.fWiFi,
+            .fTraffic              = m.fTraffic,
+            .fWatchedDevices       = m.fWatchedDevices,
+            .fAutomaticPublicHosts = m.fAutomaticPublicHosts,
+            .fPublicHosts          = m.fPublicHosts,
+            .fInterval             = chrono::minutes{m.fIntervalMinutes},
+            .fProbesPerBurst       = m.fProbesPerBurst,
+            .fProbeSpacing         = Time::DurationSeconds{m.fProbeSpacingSeconds},
+            .fProbeTimeout         = Time::DurationSeconds{m.fProbeTimeoutSeconds},
+            .fSampleInterval       = chrono::seconds{m.fSampleSeconds},
         };
     }
 

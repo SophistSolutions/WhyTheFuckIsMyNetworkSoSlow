@@ -151,6 +151,28 @@ namespace {
     // how often to look for the ISP's first router again, when none was found
     constexpr Time::DurationSeconds kISPHopRetry_{1h};
 
+    // The public hosts to choose from (fAutomaticPublicHosts), the preferred first: public DNS servers, each run by someone
+    // else, and each at many places in the world under its one address. All of the first three are blocked in some countries;
+    // the last three are near in China and Russia.
+    constexpr InternetAddress kWellKnownHosts_[]{
+        InternetAddress{1, 1, 1, 1},        // Cloudflare
+        InternetAddress{8, 8, 8, 8},        // Google
+        InternetAddress{9, 9, 9, 9},        // Quad9
+        InternetAddress{208, 67, 222, 222}, // OpenDNS (Cisco)
+        InternetAddress{94, 140, 14, 14},   // AdGuard
+        InternetAddress{76, 76, 2, 0},      // Control D
+        InternetAddress{95, 85, 95, 85},    // Gcore
+        InternetAddress{223, 5, 5, 5},      // Alibaba
+        InternetAddress{119, 29, 29, 29},   // DNSPod (Tencent)
+        InternetAddress{77, 88, 8, 8},      // Yandex
+    };
+    constexpr size_t kPublicHostsWanted_{3};
+    // ms: a host further away than this is taken only if too few are nearer: what slows the way to it is seldom the user's line
+    constexpr double kFarHost_{150};
+    // how often to choose again - sooner while too few answer
+    constexpr Time::DurationSeconds kChooseHostsEvery_{24h};
+    constexpr Time::DurationSeconds kChooseHostsRetry_{1h};
+
     // A burst's DNS lookups: one of each name, fProbeSpacing apart (each is sent to others' servers, so not as many as the
     // probes). A trailing dot marks a name as complete, so the resolver does not also try it in the search domains.
     //
@@ -187,6 +209,14 @@ namespace {
         unsigned int              fTTL{};
         Time::TimePointSeconds    fFoundAt{};
         bool                      fUnanswered{}; // its last burst got no answer: look again
+    };
+
+    // The public hosts, as last chosen, and for which network
+    struct ChosenHosts_ {
+        Set<InternetAddress>      fGateways;
+        Set<String>               fGatewayHardwareAddresses;
+        Sequence<InternetAddress> fHosts;
+        Time::TimePointSeconds    fChooseAgainAt{};
     };
 
     /*
@@ -456,6 +486,89 @@ namespace {
         return nullopt;
     }
 
+    /*
+     *  Ping each of hosts a few times, and keep the fastest answer of each, ms, in fastest - which may hold one from before.
+     *  The fastest, as bad Wi-Fi delays some of them.
+     */
+    void PingHosts_ (span<const InternetAddress> hosts, span<optional<double>> fastest)
+    {
+        Require (fastest.size () >= hosts.size ());
+        const MeasurementOptions kOptions{.fProbesPerBurst = 5, .fProbeSpacing = 200ms, .fProbeTimeout = 1s};
+        Sequence<Thread::Ptr>    threads;
+        [[maybe_unused]] auto&&  cleanup = Execution::Finally ([&] () noexcept {
+            Thread::SuppressInterruptionInContext suppressInterruption; // must wait for them to finish
+            Thread::AbortAndWaitForDone (threads);
+        });
+        for (size_t i = 0; i < hosts.size (); ++i) {
+            threads += Thread::New (
+                [&kOptions, &best = fastest[i], host = hosts[i]] () {
+                    if (optional<Sequence<MeasurementSample>> samples = Burst_ (Probe_{.fPingTarget = host}, kOptions)) {
+                        for (const MeasurementSample& s : *samples) {
+                            if (s.fValue) {
+                                best = min (best.value_or (*s.fValue), *s.fValue);
+                            }
+                        }
+                    }
+                },
+                Thread::eAutoStart, "Try public host"sv);
+        }
+        for (const Thread::Ptr& t : threads) {
+            t.Join ();
+        }
+    }
+
+    /*
+     *  The first kPublicHostsWanted_ of kWellKnownHosts_ that answer from here and are not far away; if there are too few of
+     *  those, far ones too - so fewer than that only if no more answer.
+     *
+     *  In the list's order, not the nearest first: which are nearest changes from one time to the next, and a host's usual
+     *  round trip is known only for one kept. Where the first ones do, the others are never contacted.
+     */
+    Sequence<InternetAddress> ChooseHosts_ ()
+    {
+        constexpr span<const InternetAddress> kAll{kWellKnownHosts_};
+        vector<optional<double>>              fastest (kAll.size ());
+        auto                                  answering = [&] (bool farAway) {
+            Sequence<InternetAddress> result;
+            for (size_t i = 0; i < kAll.size (); ++i) {
+                if (fastest[i] and (*fastest[i] > kFarHost_) == farAway) {
+                    result += kAll[i];
+                }
+            }
+            return result;
+        };
+        PingHosts_ (kAll.first (kPublicHostsWanted_), fastest);
+        if (answering (false).size () < kPublicHostsWanted_) {
+            // the first ones again too: bad Wi-Fi can lose everything for a second or two
+            PingHosts_ (kAll, fastest);
+        }
+        return Sequence<InternetAddress>{(answering (false) + answering (true)).Take (kPublicHostsWanted_)};
+    }
+
+    /*
+     *  The public hosts chosen to probe through network n - again when the network changes, and every kChooseHostsEvery_: one
+     *  that no longer answers is replaced within a day.
+     */
+    Sequence<InternetAddress> AutomaticPublicHosts_ (const Network& n, optional<ChosenHosts_>* cache)
+    {
+        RequireNotNull (cache);
+        Time::TimePointSeconds now = Time::GetTickCount ();
+        bool sameNetwork = *cache and (*cache)->fGateways == n.fGateways and (*cache)->fGatewayHardwareAddresses == n.fGatewayHardwareAddresses;
+        if (not sameNetwork or now >= (*cache)->fChooseAgainAt) {
+            Sequence<InternetAddress> hosts     = ChooseHosts_ ();
+            Time::DurationSeconds     chosenFor = hosts.size () == kPublicHostsWanted_ ? kChooseHostsEvery_ : kChooseHostsRetry_;
+            if (hosts.empty ()) {
+                // the internet is down, more likely than all of them blocked: go on probing, and choose at the next burst
+                hosts     = sameNetwork ? (*cache)->fHosts : Sequence<InternetAddress>{span{kWellKnownHosts_}.first (kPublicHostsWanted_)};
+                chosenFor = 0s;
+            }
+            DbgTrace ("Measurements: public hosts: {}"_f, hosts);
+            *cache = ChosenHosts_{
+                .fGateways = n.fGateways, .fGatewayHardwareAddresses = n.fGatewayHardwareAddresses, .fHosts = hosts, .fChooseAgainAt = now + chosenFor};
+        }
+        return (*cache)->fHosts;
+    }
+
     // a network's label, for a series measured on it
     MeasurementSeries Label_ (MeasurementSeries::Kind kind, const Network& n, const Set<String>& interfaces)
     {
@@ -489,7 +602,7 @@ namespace {
      *  the user watches, and through the network holding the default route the ISP's first router, the public hosts,
      *  and DNS lookups - as options say, and over IPv4 only, as Stroika's Ping is (v3.0d25).
      */
-    Sequence<Probe_> CurrentProbes_ (const MeasurementOptions& options, optional<ISPHop_>* ispHop)
+    Sequence<Probe_> CurrentProbes_ (const MeasurementOptions& options, optional<ISPHop_>* ispHop, optional<ChosenHosts_>* chosenHosts)
     {
         Sequence<Network>            networks   = NetworksMgr::sThe.CollectActiveNetworks ();
         Collection<NetworkInterface> interfaces = NetworkInterfacesMgr::sThe.CollectAllNetworkInterfaces ();
@@ -543,7 +656,7 @@ namespace {
                 }
             }
         }
-        if (options.fISP or options.fDNS or (options.fInternet and not options.fPublicHosts.empty ())) {
+        if (options.fISP or options.fDNS or options.fInternet) {
             if (optional<Network> n = DefaultRouteNetwork_ (networks)) {
                 if (options.fISP) {
                     if (optional<pair<InternetAddress, unsigned int>> router = ISPRouter_ (*n, ispHop)) {
@@ -553,7 +666,9 @@ namespace {
                     }
                 }
                 if (options.fInternet) {
-                    for (const InternetAddress& h : options.fPublicHosts) {
+                    Sequence<InternetAddress> hosts =
+                        options.fAutomaticPublicHosts ? AutomaticPublicHosts_ (*n, chosenHosts) : Sequence<InternetAddress>{};
+                    for (const InternetAddress& h : (hosts + options.fPublicHosts).Distinct ()) {
                         result += Probe_{.fSeries = label (MeasurementSeries::Kind::eInternet, *n, h), .fPingTarget = h};
                     }
                 }
@@ -585,6 +700,7 @@ namespace {
     {
         Debug::TraceContextBumper ctx{"Discovery::ProbesLoop_"};
         optional<ISPHop_>         ispHop;
+        optional<ChosenHosts_>    chosenHosts;
         // its own, not DNS::sThe: the lookups of devices' names use that one's few threads, and these would wait for them. More
         // threads than bursts, as a lookup given up holds its thread until the OS gives up too.
         const DNS::Ptr dnsResolver = DNS::NativePlatform::New ({{.fTimeout = kDNSTimeout_}, 4});
@@ -598,7 +714,7 @@ namespace {
                         continue; // new options: the next interval may start sooner
                     }
                 }
-                Sequence<Probe_> probes = CurrentProbes_ (options, &ispHop);
+                Sequence<Probe_> probes = CurrentProbes_ (options, &ispHop, &chosenHosts);
                 // the bursts at once, so an interval's probes all come from the same moment
                 Synchronized<Sequence<pair<MeasurementSeries, MeasurementInterval>>> finished;
                 Sequence<Thread::Ptr>                                                bursts;

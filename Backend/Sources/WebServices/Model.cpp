@@ -1049,6 +1049,7 @@ const ObjectVariantMapper Settings::kMapper = [] () {
         {"wifi"sv, &Settings::Measurements::fWiFi},
         {"traffic"sv, &Settings::Measurements::fTraffic},
         {"watchedDevices"sv, &Settings::Measurements::fWatchedDevices},
+        {"automaticPublicHosts"sv, &Settings::Measurements::fAutomaticPublicHosts},
         {"publicHosts"sv, &Settings::Measurements::fPublicHosts},
         {"intervalMinutes"sv, &Settings::Measurements::fIntervalMinutes},
         {"probesPerBurst"sv, &Settings::Measurements::fProbesPerBurst},

@@ -9,7 +9,8 @@ export interface IMeasurementSettings {
   wifi: boolean;
   traffic: boolean;
   watchedDevices: boolean; // probe the devices watched (each device's own setting), at the addresses each has now
-  publicHosts: string[];
+  automaticPublicHosts: boolean; // WTF chooses three
+  publicHosts: string[]; // the user's own: too, or instead
   intervalMinutes: number;
   probesPerBurst: number;
   probeSpacingSeconds: number;

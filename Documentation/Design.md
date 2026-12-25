@@ -369,6 +369,9 @@ the router over UPnP IGD.
   where someone asks for it - a watched device, the "slow now" button - comes later, with settings.
 - Routers answer TTL-expired at low priority, so the ISP series is noisy: loss there that does not carry on to the
   public hosts is not real loss.
+- The public hosts are Cloudflare's, Google's and Quad9's DNS servers. Where one of those does not answer, or is over 150 ms
+  away, WTF takes others from a short list, each run by someone else. It chooses when it starts, when the network changes, and
+  once a day. The user can add hosts of their own, or have only those (Settings).
 - Public hosts and the ISP hop are probed through the default route, so they measure the network that holds it.
   Probing through each interface (binding the source address) can come later.
 - Probes need no special rights, except on Linux: there, WTF must run as root, or in a group that the system's

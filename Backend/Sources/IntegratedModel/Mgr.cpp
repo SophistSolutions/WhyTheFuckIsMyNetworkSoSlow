@@ -655,7 +655,8 @@ namespace {
      *  but any one of them may be blocked here, be far from here, or have troubles of its own.
      *
      *  So the hop is slow, or bad, only if more than half of those answering are, and down only if none answers. Its figures
-     *  are those of the hosts that make it so: the normal ones if it is normal, else the others.
+     *  are those of the hosts that make it so: the normal ones if it is normal, else the others. Its usual is known once each
+     *  of theirs is: with only the others' in it, a host probed since lately would make it look slower than usual, or faster.
      *
      *  And the round trip that is bad on any network is the nearest host's limit. Another host's is higher, by as much as it
      *  is further away.
@@ -712,12 +713,22 @@ namespace {
         // best first: so more than half of them are as bad as this one, or worse
         HealthStatus_        status = answering.OrderBy (less<HealthStatus_>{}).Nth ((answering.size () - 1) / 2);
         Set<InternetAddress> makeItSo;
+        bool                 usualKnown = true;
+        bool                 soFarKnown = true;
         for (const Probed_& h : result.fHosts) {
             if (h.fRoundTrip and (h.fStatus == HealthStatus_::eNormal) == (status == HealthStatus_::eNormal)) {
                 makeItSo += h.fTargets;
+                usualKnown = usualKnown and h.fUsual;
+                soFarKnown = soFarKnown and (h.fUsual or h.fSoFar);
             }
         }
-        result.fHop          = judged (figuresOf (makeItSo));
+        Probed_ hop = figuresOf (makeItSo);
+        if (not usualKnown) {
+            optional<double> pooled = hop.fUsual ? hop.fUsual : hop.fSoFar;
+            hop.fSoFar              = soFarKnown ? pooled : nullopt;
+            hop.fUsual              = nullopt;
+        }
+        result.fHop          = judged (hop);
         result.fHop.fStatus  = status;
         result.fHop.fTargets = all;
         return result;

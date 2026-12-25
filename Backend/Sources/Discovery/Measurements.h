@@ -161,14 +161,15 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
      *  What to measure, and how often - the defaults are what is measured until SetOptions says otherwise
      */
     struct MeasurementOptions {
-        bool fGateways{true};       ///< each network's (IPv4) gateways - and over each link to it, where this host has several
-        bool fISP{true};            ///< the ISP's first router, past the gateway of the network holding the default route
-        bool fInternet{true};       ///< fPublicHosts, through the network holding the default route
-        bool fDNS{true};            ///< how long DNS lookups take, through the OS's resolver
-        bool fWiFi{true};           ///< each Wi-Fi interface's signal quality and link rates, read from the OS
-        bool fTraffic{true};        ///< each interface's bytes, errors and drops, and this host's TCP retransmits, read from the OS
-        bool fWatchedDevices{true}; ///< the devices the user watches, at the addresses each has now (SetWatchedDeviceAddresses)
-        Sequence<InternetAddress> fPublicHosts{InternetAddress{1, 1, 1, 1}, InternetAddress{8, 8, 8, 8}, InternetAddress{9, 9, 9, 9}};
+        bool fGateways{true};             ///< each network's (IPv4) gateways - and over each link to it, where this host has several
+        bool fISP{true};                  ///< the ISP's first router, past the gateway of the network holding the default route
+        bool fInternet{true};             ///< the public hosts, through the network holding the default route
+        bool fDNS{true};                  ///< how long DNS lookups take, through the OS's resolver
+        bool fWiFi{true};                 ///< each Wi-Fi interface's signal quality and link rates, read from the OS
+        bool fTraffic{true};              ///< each interface's bytes, errors and drops, and this host's TCP retransmits, read from the OS
+        bool fWatchedDevices{true};       ///< the devices the user watches, at the addresses each has now (SetWatchedDeviceAddresses)
+        bool fAutomaticPublicHosts{true}; ///< probe three well-known public hosts, chosen for the network by which answer there
+        Sequence<InternetAddress> fPublicHosts;    ///< and these
         chrono::seconds           fInterval{5min}; ///< how often a burst starts, on UTC boundaries; each is summarized as one interval
         unsigned int              fProbesPerBurst{20};
         Time::DurationSeconds     fProbeSpacing{1s};
