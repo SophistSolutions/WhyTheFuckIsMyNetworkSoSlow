@@ -7,7 +7,6 @@
 #include <atomic>
 #include <map>
 
-#include "Stroika/Foundation/Cache/TimedCache.h"
 #include "Stroika/Foundation/Characters/RegularExpression.h"
 #include "Stroika/Foundation/Common/GUID.h"
 #include "Stroika/Foundation/Common/KeyValuePair.h"
@@ -24,6 +23,8 @@
 #include "../../Discovery/NetworkInterfaces.h"
 #include "../../Discovery/Networks.h"
 #include "../../Discovery/PortScanner.h"
+
+#include "RollupCache.h"
 
 #include "RolledUpDevices.h"
 
@@ -155,19 +156,10 @@ void RolledUpDevices::MergeIn (DBAccess::Mgr* dbAccessMgr, const Iterable<Device
 RolledUpDevices RolledUpDevices::GetCached (DBAccess::Mgr* dbAccessMgr, Time::DurationSeconds allowedStaleness)
 {
     RequireNotNull (dbAccessMgr);
-    Debug::TraceContextBumper ctx{Stroika_Foundation_Debug_OptionalizeTraceArgs (L"...RolledUpDevices::GetCached")};
-    Debug::TimingTrace        ttrc{L"...RolledUpDevices::GetCached", 1s};
-    // SynchronizedCallerStalenessCache object just assures one rollup RUNS internally at a time, and
-    // that two calls in rapid succession, the second call re-uses the previous value
-    static Cache::SynchronizedTimedCache<void, RolledUpDevices> sCache_;
-    // Disable this cache setting due to https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/23
-    // See also
-    //      https://stroika.atlassian.net/browse/STK-906 - possible enhancement to this configuration to work better avoiding
-    //      See https://stroika.atlassian.net/browse/STK-907 - about needing some new mechanism in Stroika for deadlock detection/avoidance.
-    // sCache_.fHoldWriteLockDuringCacheFill = true; // so only one call to filler lambda at a time
-    // NOW testable with TRAITS on TimedCache!!! --LGP 2026-03-27
-    // BUT because of DEADLOCK issue noted below - probably should explicitly set to FALSE (already defaults to false) --LGP 2026-03-27
-    auto cacheFiller = [dbAccessMgr, allowedStaleness] () -> RolledUpDevices {
+    Debug::TraceContextBumper           ctx{Stroika_Foundation_Debug_OptionalizeTraceArgs (L"...RolledUpDevices::GetCached")};
+    Debug::TimingTrace                  ttrc{L"...RolledUpDevices::GetCached", 1s};
+    static RollupCache<RolledUpDevices> sCache_;
+    auto                                cacheFiller = [dbAccessMgr, allowedStaleness] () -> RolledUpDevices {
         Debug::TraceContextBumper ctx{Stroika_Foundation_Debug_OptionalizeTraceArgs ("...RolledUpDevices::GetCached...cachefiller")};
         Debug::TimingTrace        ttrc{L"RolledUpDevices::GetCached...cachefiller", 1s};
 
@@ -217,13 +209,9 @@ RolledUpDevices RolledUpDevices::GetCached (DBAccess::Mgr* dbAccessMgr, Time::Du
     };
     // a cached rollup from before the last InvalidateCache (one that returned before this call) is recomputed - whatever
     // allowedStaleness says - so a GET after an edit shows it
-    unsigned int    userSettingsGeneration = sUserSettingsGeneration_;
-    RolledUpDevices result                 = sCache_.LookupValue (allowedStaleness, cacheFiller);
-    if (result.fUserSettingsGeneration_ < userSettingsGeneration) {
-        result = cacheFiller ();
-        sCache_.Add (result);
-    }
-    return result;
+    unsigned int userSettingsGeneration = sUserSettingsGeneration_;
+    return sCache_.LookupValue (
+        allowedStaleness, [=] (const RolledUpDevices& r) { return r.fUserSettingsGeneration_ >= userSettingsGeneration; }, cacheFiller);
 }
 
 void RolledUpDevices::InvalidateCache ()

@@ -63,8 +63,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_ {
     public:
         /**
          *  Call after a change of user settings: a GetCached that starts after this returns does not return a rollup from
-         *  before the change (whatever its allowedStaleness), so a GET after an edit shows it. Cheap: it only counts the change,
-         *  and that GetCached recomputes the rollup with the new settings, on its own copy, holding no lock.
+         *  before the change (whatever its allowedStaleness), so a GET after an edit shows it. Cheap, and never waits: it only counts
+         *  the change, and the next GetCached recomputes the rollup with the new settings.
          *
          *  \note   \em Thread-Safety   <a href="Thread-Safety.md#Internally-Synchronized-Thread-Safety">Internally-Synchronized-Thread-Safety</a>
          */

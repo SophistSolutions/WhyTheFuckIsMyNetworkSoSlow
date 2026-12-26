@@ -3,7 +3,6 @@
  */
 #include "Stroika/Frameworks/StroikaPreComp.h"
 
-#include "Stroika/Foundation/Cache/TimedCache.h"
 #include "Stroika/Foundation/Common/GUID.h"
 #include "Stroika/Foundation/Common/KeyValuePair.h"
 #include "Stroika/Foundation/Containers/KeyedCollection.h"
@@ -20,6 +19,7 @@
 #include "../../Discovery/Networks.h"
 
 #include "FromDiscovery.h"
+#include "RollupCache.h"
 
 #include "RolledUpNetworkInterfaces.h"
 
@@ -197,17 +197,8 @@ RolledUpNetworkInterfaces RolledUpNetworkInterfaces::GetCached (DBAccess::Mgr* d
     RequireNotNull (dbAccessMgr);
     Debug::TraceContextBumper ctx{Stroika_Foundation_Debug_OptionalizeTraceArgs (L"...RolledUpNetworkInterfaces::GetCached")};
     Debug::TimingTrace        ttrc{L"RolledUpNetworkInterfaces::GetCached", 1s};
-    // SynchronizedTimedCache object just assures one rollup RUNS internally at a time, and
-    // that two calls in rapid succession, the second call re-uses the previous value
-    static Cache::SynchronizedTimedCache<void, RolledUpNetworkInterfaces> sCache_;
-    // Disable fHoldWriteLockDuringCacheFill due to https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/23
-    // See also
-    //      https://stroika.atlassian.net/browse/STK-906 - possible enhancement to this configuration to work better avoiding
-    //      See https://stroika.atlassian.net/browse/STK-907 - about needing some new mechanism in Stroika for deadlock detection/avoidance.
-    // sCache_.fHoldWriteLockDuringCacheFill = true; // so only one call to filler lambda at a time
-    // NOW testable with TRAITS on TimedCache!!! --LGP 2026-03-27
-    // BUT because of DEADLOCK issue noted below - probably should explicitly set to FALSE (already defaults to false) --LGP 2026-03-27
-    return sCache_.LookupValue (allowedStaleness, [dbAccessMgr] () -> RolledUpNetworkInterfaces {
+    static RollupCache<RolledUpNetworkInterfaces> sCache_;
+    auto                                          cacheFiller = [dbAccessMgr] () -> RolledUpNetworkInterfaces {
         /*
          *  DEADLOCK NOTE
          *      Since this can be called while rolling up DEVICES, its important that this code not call anything involving device rollup since
@@ -257,7 +248,9 @@ RolledUpNetworkInterfaces RolledUpNetworkInterfaces::GetCached (DBAccess::Mgr* d
         result.SetStatus_ (current);
         sRolledUpNetworksInterfaces_.store (result); // save here so we can update rollup networks instead of creating anew each time
         return result;
-    });
+    };
+    // no user settings change it
+    return sCache_.LookupValue (allowedStaleness, [] (const RolledUpNetworkInterfaces&) { return true; }, cacheFiller);
 }
 
 void RolledUpNetworkInterfaces::MergeIn_ (DBAccess::Mgr* dbAccessMgr, const optional<GUID>& forDeviceID, const Iterable<NetworkInterface>& netInterfaces2MergeIn)

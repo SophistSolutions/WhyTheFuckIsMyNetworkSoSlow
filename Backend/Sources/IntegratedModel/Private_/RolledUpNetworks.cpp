@@ -5,7 +5,6 @@
 
 #include <atomic>
 
-#include "Stroika/Foundation/Cache/TimedCache.h"
 #include "Stroika/Foundation/Common/GUID.h"
 #include "Stroika/Foundation/Common/KeyValuePair.h"
 #include "Stroika/Foundation/Containers/KeyedCollection.h"
@@ -20,6 +19,8 @@
 #include "../../Discovery/Devices.h"
 #include "../../Discovery/NetworkInterfaces.h"
 #include "../../Discovery/Networks.h"
+
+#include "RollupCache.h"
 
 #include "RolledUpNetworks.h"
 
@@ -345,19 +346,10 @@ void RolledUpNetworks::MergeIn (DBAccess::Mgr* dbAccessMgr, const Iterable<Netwo
 RolledUpNetworks RolledUpNetworks::GetCached (DBAccess::Mgr* dbAccessMgr, Time::DurationSeconds allowedStaleness)
 {
     RequireNotNull (dbAccessMgr);
-    Debug::TraceContextBumper ctx{Stroika_Foundation_Debug_OptionalizeTraceArgs ("...RolledUpNetworks::GetCached")};
-    Debug::TimingTrace        ttrc{L"RolledUpNetworks::GetCached", 1s};
-    // SynchronizedCallerStalenessCache object just assures one rollup RUNS internally at a time, and
-    // that two calls in rapid succession, the second call re-uses the previous value
-    static Cache::SynchronizedTimedCache<void, RolledUpNetworks> sCache_;
-    // Disable fHoldWriteLockDuringCacheFill due to https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/23
-    // See also
-    //      https://stroika.atlassian.net/browse/STK-906 - possible enhancement to this configuration to work better avoiding
-    //      See https://stroika.atlassian.net/browse/STK-907 - about needing some new mechanism in Stroika for deadlock detection/avoidance.
-    // sCache_.fHoldWriteLockDuringCacheFill = true; // so only one call to filler lambda at a time
-    // NOW testable with TRAITS on TimedCache!!! --LGP 2026-03-27
-    // BUT because of DEADLOCK issue noted below - probably should explicitly set to FALSE (already defaults to false) --LGP 2026-03-27
-    auto cacheFiller = [allowedStaleness, dbAccessMgr] () -> RolledUpNetworks {
+    Debug::TraceContextBumper            ctx{Stroika_Foundation_Debug_OptionalizeTraceArgs ("...RolledUpNetworks::GetCached")};
+    Debug::TimingTrace                   ttrc{L"RolledUpNetworks::GetCached", 1s};
+    static RollupCache<RolledUpNetworks> sCache_;
+    auto                                 cacheFiller = [allowedStaleness, dbAccessMgr] () -> RolledUpNetworks {
         /*
          *  DEADLOCK NOTE
          *      Since this can be called while rolling up DEVICES, its important that this code not call anything involving device rollup since
@@ -401,13 +393,9 @@ RolledUpNetworks RolledUpNetworks::GetCached (DBAccess::Mgr* dbAccessMgr, Time::
     };
     // a cached rollup from before the last InvalidateCache (one that returned before this call) is recomputed - whatever
     // allowedStaleness says - so a GET after an edit shows it
-    unsigned int     userSettingsGeneration = sUserSettingsGeneration_;
-    RolledUpNetworks result                 = sCache_.LookupValue (allowedStaleness, cacheFiller);
-    if (result.fUserSettingsGeneration_ < userSettingsGeneration) {
-        result = cacheFiller ();
-        sCache_.Add (result);
-    }
-    return result;
+    unsigned int userSettingsGeneration = sUserSettingsGeneration_;
+    return sCache_.LookupValue (
+        allowedStaleness, [=] (const RolledUpNetworks& r) { return r.fUserSettingsGeneration_ >= userSettingsGeneration; }, cacheFiller);
 }
 
 void RolledUpNetworks::InvalidateCache ()
