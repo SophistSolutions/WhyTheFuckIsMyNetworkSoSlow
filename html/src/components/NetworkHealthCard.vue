@@ -7,12 +7,14 @@
  *  the sparklines and the traffic. Refreshed.
  */
 import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 
 import { IDevice } from 'src/models/device/IDevice';
 import {
   HealthStatus,
   IMeasurementRecent,
   INetworkHealth,
+  INetworkPastHealth,
   IProbedHealth,
   MeasurementKind,
 } from 'src/models/IMeasurements';
@@ -25,11 +27,17 @@ import {
   GetNetworkName,
 } from 'src/models/network/Utils';
 import { PluralizeNoun, TimeText } from 'src/utils/Linguistics';
-import { fetchNetworkHealth, fetchRecentMeasurements } from 'src/proxy/API';
+import {
+  fetchNetworkHealth,
+  fetchNetworkPastHealth,
+  fetchRecentMeasurements,
+} from 'src/proxy/API';
 import { kPublicHostOperators } from 'src/utils/PublicHosts';
 import {
   HopKind,
   IBurst,
+  ILayer,
+  IPastBlock,
   LayerKind,
   accessPoints,
   burstsOf,
@@ -37,6 +45,7 @@ import {
   inTrouble,
   layersOf,
   ownLink,
+  pastBlocks,
   samplesOf,
   statusColor,
   statusesOf,
@@ -44,6 +53,7 @@ import {
   verdict,
 } from 'src/utils/Health';
 
+import HealthStrip from 'src/components/HealthStrip.vue';
 import HostText from 'src/components/HostText.vue';
 import Sparkline from 'src/components/Sparkline.vue';
 
@@ -53,7 +63,7 @@ const props = defineProps<{
   devicesLoading: boolean; // more are on their way
   host?: { id: string; name: string }; // the machine WTF runs on, which measures - once known
   onTop: 'Wired' | 'Wi-Fi'; // the layer shown first
-  shown: string[]; // the optional parts: usual, graphs, deviceTimes, traffic
+  shown: string[]; // the optional parts: lastDay, usual, graphs, deviceTimes, traffic
 }>();
 
 const kRefreshSeconds_ = 15;
@@ -94,13 +104,42 @@ async function load() {
     }
   }
 }
+
+// The last 24 hours change as intervals are stored, every 5 minutes - but there are none yet while WTF, just started,
+// gathers them
+const kPastRefreshSeconds_ = 5 * 60;
+const past = ref<INetworkPastHealth[]>();
+let pastLoadedAt_ = 0; // ms since the epoch
+let pastLoading_ = false;
+async function loadPast() {
+  const old = Date.now() - pastLoadedAt_ > kPastRefreshSeconds_ * 1000;
+  if (
+    pastLoading_ ||
+    !props.shown.includes('lastDay') ||
+    !(old || past.value?.length === 0)
+  ) {
+    return;
+  }
+  pastLoading_ = true;
+  try {
+    past.value = await fetchNetworkPastHealth(props.network.id);
+    pastLoadedAt_ = Date.now();
+  } catch {
+    // logged; what was loaded before is still true, and it is tried again
+  } finally {
+    pastLoading_ = false;
+  }
+}
+
 let timer: ReturnType<typeof setInterval> | undefined;
 onMounted(() => {
   void load();
+  void loadPast();
   timer = setInterval(() => {
     if (!loading_) {
       void load();
     }
+    void loadPast();
   }, kRefreshSeconds_ * 1000);
 });
 onUnmounted(() => clearInterval(timer));
@@ -273,25 +312,24 @@ const waiting = computed(
 const accessPointIDs = computed(() =>
   accessPoints(props.devices, recent.value ?? [])
 );
+function knownLayer_(h: IProbedHealth): LayerKind | undefined {
+  const device = deviceAt_(h.targets?.[0] ?? '');
+  if (waiting.value) {
+    return 'NotKnown';
+  }
+  if (device && accessPointIDs.value.has(device.id)) {
+    return 'AccessPoints';
+  }
+  switch (device?.userOverrides?.connection) {
+    case 'Wired':
+      return 'Wired';
+    case 'Wi-Fi':
+      return 'WiFi';
+  }
+  return undefined; // 'Both' too: each of its addresses is guessed
+}
 const layers = computed(
-  () =>
-    health.value &&
-    layersOf(health.value, own.value, (h) => {
-      const device = deviceAt_(h.targets?.[0] ?? '');
-      if (waiting.value) {
-        return 'NotKnown';
-      }
-      if (device && accessPointIDs.value.has(device.id)) {
-        return 'AccessPoints';
-      }
-      switch (device?.userOverrides?.connection) {
-        case 'Wired':
-          return 'Wired';
-        case 'Wi-Fi':
-          return 'WiFi';
-      }
-      return undefined; // 'Both' too: each of its addresses is guessed
-    })
+  () => health.value && layersOf(health.value, own.value, knownLayer_)
 );
 const layerStatuses = computed(() =>
   health.value && layers.value
@@ -359,13 +397,13 @@ function answeringHosts_(): string[] {
   );
 }
 
-function hopRow_(kind: HopKind, name: string): IRow {
+function hopRow_(kind: HopKind): IRow {
   const h = health.value?.hops.find((h) => h.kind === kind);
   const router =
     kind === 'Gateway' ? deviceAt_(h?.targets?.[0] ?? '') : undefined;
   return {
     key: kind,
-    name,
+    name: kHopNames_[kind],
     status: h?.status ?? 'None',
     value: healthText(h),
     more: usualText(h),
@@ -444,6 +482,95 @@ function ownWiFiRow_(): IRow[] {
   ];
 }
 
+const kHopNames_: Record<HopKind, string> = {
+  Gateway: 'Your router',
+  ISP: 'Your ISP',
+  Internet: 'The internet',
+  DNS: 'DNS',
+};
+
+// What was wrong with the devices of a layer in trouble, a line each
+function devicesTrouble_(layer: ILayer): string[] {
+  return inTrouble(layer.status)
+    ? deviceItems_(layer.devices)
+        .filter((d) => inTrouble(d.health.status))
+        .map((d) => troubleText_(d.name, d.health))
+    : [];
+}
+function troubleText_(name: string, h: IProbedHealth): string {
+  return [`${name}: ${healthText(h)}`, usualText(h)]
+    .filter((x) => x)
+    .join(', ');
+}
+
+interface ILastDay_ {
+  wifi: IPastBlock[];
+  base: IPastBlock[];
+}
+// The last 24 hours of the two layers, each judged as it is now - with the devices where they are now, and this machine
+// linked as it is now: what is stored does not say
+const lastDay = computed((): ILastDay_ | undefined => {
+  const now = health.value;
+  if (
+    !props.shown.includes('lastDay') ||
+    past.value === undefined ||
+    past.value.length === 0 ||
+    now === undefined ||
+    waiting.value
+  ) {
+    return undefined;
+  }
+  const text = (status: HealthStatus, trouble: string[]) =>
+    [kStatusWords_[status].toLowerCase(), ...trouble].join('\n');
+  const judge = (key: 'wifi' | 'base') => (h: INetworkHealth) => {
+    const ofThen = layersOf(h, own.value, knownLayer_);
+    const status = statusesOf(h, ofThen, own.value)[key];
+    // on Wi-Fi alone, the way to the router is the Wi-Fi's
+    const hops = h.hops.filter(
+      (x) =>
+        inTrouble(x.status) &&
+        (x.kind === 'Gateway' && !own.value.wired ? 'wifi' : 'base') === key
+    );
+    const trouble = [
+      ...hops.map((x) => troubleText_(kHopNames_[x.kind as HopKind], x)),
+      ...(key === 'base'
+        ? devicesTrouble_(ofThen.Wired)
+        : [
+            ...devicesTrouble_(ofThen.AccessPoints),
+            ...devicesTrouble_(ofThen.WiFi),
+          ]),
+    ];
+    return {
+      status,
+      text:
+        key === 'base' && status === 'None' && h.status !== 'None'
+          ? 'not known, as the Wi-Fi it is seen through was in trouble'
+          : text(status, inTrouble(status) ? trouble : []),
+    };
+  };
+  return {
+    wifi: pastBlocks(past.value, now, judge('wifi')),
+    base: pastBlocks(past.value, now, judge('base')),
+  };
+});
+
+// The measurements of then: the DNS lookups' where those alone were slow
+const router = useRouter();
+function showThen_(b: IPastBlock) {
+  const slow = (b.health?.hops ?? []).filter((h) => inTrouble(h.status));
+  void router.push({
+    path: '/measurements',
+    query: {
+      network: props.network.id,
+      tab:
+        slow.length > 0 && slow.every((h) => h.kind === 'DNS')
+          ? 'dns'
+          : 'roundTrip',
+      at: new Date(Math.min((b.start + b.end) / 2, Date.now())).toISOString(),
+    },
+  });
+}
+
 const kStatusWords_: Record<HealthStatus, string> = {
   None: 'Not measured',
   Normal: 'Normal',
@@ -467,6 +594,7 @@ const sections = computed(() => {
       name: 'Wired network and internet',
       measuredFrom: own.value.wired,
       status: status.base,
+      lastDay: lastDay.value?.base,
       word: hidden ? 'Not known' : kStatusWords_[status.base],
       note: hidden
         ? `seen only through the Wi-Fi ${
@@ -476,10 +604,10 @@ const sections = computed(() => {
         ? 'still learning what is usual on this network: that takes a day'
         : undefined,
       rows: [
-        hopRow_('Internet', 'The internet'),
-        hopRow_('DNS', 'DNS'),
-        hopRow_('ISP', 'Your ISP'),
-        hopRow_('Gateway', 'Your router'),
+        hopRow_('Internet'),
+        hopRow_('DNS'),
+        hopRow_('ISP'),
+        hopRow_('Gateway'),
         ...devicesRow_('Wired', 'Wired devices'),
       ],
       empty: '',
@@ -489,6 +617,7 @@ const sections = computed(() => {
       name: 'Wi-Fi',
       measuredFrom: own.value.wifi !== undefined,
       status: status.wifi,
+      lastDay: lastDay.value?.wifi,
       word:
         status.wifi === 'None' && own.value.wifi
           ? 'Not judged yet'
@@ -523,6 +652,7 @@ const sections = computed(() => {
           name: undefined, // no layer: just the line
           measuredFrom: false,
           status: 'None' as const,
+          lastDay: undefined,
           word: '',
           note: undefined,
           rows: others.map((o) => ({
@@ -595,6 +725,18 @@ const ispText = computed(() =>
             ><q-icon name="computer" class="q-mr-xs" />
             <HostText text="measured from {host}" :host="host"
           /></span>
+        </div>
+        <HealthStrip
+          v-if="s.lastDay"
+          class="q-my-xs"
+          :blocks="s.lastDay"
+          @pick="showThen_"
+        />
+        <div
+          v-else-if="s.key === 'base' && past?.length === 0"
+          class="small text-grey-7"
+        >
+          The last 24 hours will be here in a few minutes: WTF has just started
         </div>
         <div v-if="s.rows.length === 0" class="small text-grey-7">
           {{ s.empty }}

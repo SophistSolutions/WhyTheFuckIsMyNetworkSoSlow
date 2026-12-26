@@ -138,6 +138,13 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices {
 
     public:
         /**
+         *  How that network was doing in the last 24 hours: each quarter of an hour it was measured in, oldest first
+         *  (IntegratedModel::Mgr::GetNetworkPastHealth)
+         */
+        virtual Sequence<Measurements::PastHealth> GetNetworkPastHealth (const String& id) const = 0;
+
+    public:
+        /**
          *  curl  http://localhost/api/v1/settings
          *      the settings kept in the database - the defaults, if none are stored
          */

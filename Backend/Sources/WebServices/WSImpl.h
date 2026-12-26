@@ -77,10 +77,11 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices {
         virtual Sequence<Measurements::Recent> GetDeviceRecentMeasurements (const String& id) const override;
         virtual Sequence<Measurements::Recent> GetNetworkRecentMeasurements (const String& id) const override;
         virtual Measurements::Health           GetNetworkHealth (const String& id) const override;
-        virtual Settings                       GetSettings () const override;
-        virtual Settings                       PutSettings (const Settings& settings) const override;
-        virtual InstanceSettings               GetInstanceSettings () const override;
-        virtual double                         Operation_Ping (const String& address) const override;
+        virtual Sequence<Measurements::PastHealth> GetNetworkPastHealth (const String& id) const override;
+        virtual Settings                           GetSettings () const override;
+        virtual Settings                           PutSettings (const Settings& settings) const override;
+        virtual InstanceSettings                   GetInstanceSettings () const override;
+        virtual double                             Operation_Ping (const String& address) const override;
         virtual Operations::TraceRouteResults Operation_TraceRoute (const String& address, optional<bool> reverseDNSResults) const override;
         virtual Duration                      Operation_DNS_CalculateNegativeLookupTime (optional<unsigned int> samples) const override;
         virtual Operations::DNSLookupResults  Operation_DNS_Lookup (const String& name) const override;

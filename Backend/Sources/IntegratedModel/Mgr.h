@@ -212,6 +212,14 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel {
 
     public:
         /**
+         *  How that network was doing in each quarter of an hour of the last 24 hours it was measured in, oldest first: judged as
+         *  GetNetworkHealth does, by the usuals of now, but from the intervals stored (DBAccess::Mgr::GetRoundTripDays). None
+         *  until those usuals are gathered, a few minutes after WTF starts - nullopt if there is no such network
+         */
+        nonvirtual optional<Sequence<Measurements::PastHealth>> GetNetworkPastHealth (const Common::GUID& id) const;
+
+    public:
+        /**
          *  The settings stored in the database - the defaults, if none are
          */
         nonvirtual WebServices::Model::Settings GetSettings () const;

@@ -435,6 +435,12 @@ public:
                       WriteResponse (m.rwResponse (), kMeasurements_, Measurements::kMapper.FromObject (fWSAPI_->GetNetworkHealth (id)));
                   }},
               Route{
+                  "api/v1/networks/([^/]+)/health/history"_RegEx,
+                  [this] (Message& m, const String& id) {
+                      ActiveCallCounter_ acc{*this};
+                      WriteResponse (m.rwResponse (), kMeasurements_, Measurements::kMapper.FromObject (fWSAPI_->GetNetworkPastHealth (id)));
+                  }},
+              Route{
                   "api/v1/networks/([^/]+)/measurements"_RegEx,
                   [this] (Message& m, const String& id) {
                       ActiveCallCounter_ acc{*this};
@@ -827,9 +833,9 @@ const WebServiceMethodDescription WebServer::Rep_::kMeasurements_{
     InternetMediaTypes::kJSON,
     {},
     Sequence<String>{"curl http://localhost/api/v1/measurements"sv, "curl http://localhost/api/v1/measurements?day=2026-12-07"sv,
-                     "curl http://localhost/api/v1/devices/{ID}/measurements?day=2026-12-07"sv,
-                     "curl http://localhost/api/v1/networks/{ID}/measurements?day=2026-12-07"sv, "curl http://localhost/api/v1/measurements/recent"sv,
-                     "curl http://localhost/api/v1/devices/{ID}/measurements/recent"sv, "curl http://localhost/api/v1/networks/{ID}/health"sv},
+                     "curl http://localhost/api/v1/devices/{ID}/measurements?day=2026-12-07"sv, "curl http://localhost/api/v1/networks/{ID}/measurements?day=2026-12-07"sv,
+                     "curl http://localhost/api/v1/measurements/recent"sv, "curl http://localhost/api/v1/devices/{ID}/measurements/recent"sv,
+                     "curl http://localhost/api/v1/networks/{ID}/health"sv, "curl http://localhost/api/v1/networks/{ID}/health/history"sv},
     Sequence<String>{
         "Fetch one day's measurements (UTC): a document per series and interval length - what it measures (its kind, the network as seen, its target), and its intervals' values by column (5-minute intervals, unless the settings say otherwise), the Nth the interval starting N intervals after midnight UTC; null where none was measured. Round-trip times, and the times of DNS lookups (kind DNS: of made-up names, which no cache knows; DNS-Popular: of names many use), are in milliseconds."sv,
         "devices/{ID}/measurements: those of the series measuring that device - probing it, and for this host's device, what is read from its OS (Wi-Fi, traffic) and its DNS lookups. networks/{ID}/measurements: those of the series measured on that network. Rollup decides which device or network a series belongs to."sv,
@@ -845,7 +851,10 @@ const WebServiceMethodDescription WebServer::Rep_::kMeasurements_{
         "is as it bears on the traffic out: Normal if a hop past it is, unless its own round trip is bad and none past it is much "
         "shorter. publicHosts: each public host judged by itself; the Internet hop is Slow or Bad if more than half of those "
         "answering are, Down if none answers, and its figures are those of the hosts that make it so. "
-        "status and troubleAt: the nearest hop not Normal - where any trouble starts"sv},
+        "status and troubleAt: the nearest hop not Normal - where any trouble starts"sv,
+        "networks/{ID}/health/history: the same for each quarter of an hour (when) of the last 24 hours, oldest first - judged by the "
+        "same usuals, but from the stored intervals' averages. One in which nothing was measured is left out; for the first minutes "
+        "after WTF starts, till it has gathered the usuals, all are"sv},
 };
 const WebServiceMethodDescription WebServer::Rep_::kSettings_{
     "api/v1/settings"sv,

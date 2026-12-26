@@ -362,10 +362,19 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
     public:
         /**
          *  Each probed series' interval averages stored in the last kRoundTripAveragesDays days (UTC) - what is usual, to
-         *  judge a round trip by. None until the database thread first gathers them, a few minutes after WTF starts; then
-         *  again every hour, from each past day as it first read it, and today's as stored.
+         *  judge a round trip by. nullopt until the database thread first gathers them, a few minutes after WTF starts; then
+         *  again every hour.
          */
-        nonvirtual Sequence<RoundTripAverages> GetRoundTripAverages () const;
+        nonvirtual optional<Sequence<RoundTripAverages>> GetRoundTripAverages () const;
+
+    public:
+        /**
+         *  Of GetMeasurementDays, for since and each day after it, the probed series this WTF agent measured (those of
+         *  GetRoundTripAverages), with only their fTried, fAnswered and fAverage. Kept in memory, so quick: read from the
+         *  database a day at a time (today first) once WTF starts, and as stored from then on. \req since is at most
+         *  kRoundTripAveragesDays - 1 days ago
+         */
+        nonvirtual Sequence<MeasurementDay> GetRoundTripDays (const Time::Date& since) const;
 
     public:
         /**
@@ -500,8 +509,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         nonvirtual void StoreMeasurements_ ();
 
     private:
-        // reads a past day not read yet (one a call: a day's documents take a while to read); once all are read, gathers
-        // the round-trip averages, then again each hour
+        // reads a day not read yet into fRoundTripDays_ (one a call: a day's documents take a while to read); once all are
+        // read, gathers the round-trip averages, then again each hour
         nonvirtual void UpdateRoundTripAverages_ ();
 
     private:
@@ -535,9 +544,9 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         Synchronized<CurrentSnapshots_>                               fCurrentSnapshots_;
         Synchronized<Document::ObjectCollection::Ptr<MeasurementDay>> fMeasurementDayTableConnection_;
         Mapping<String, MeasurementDay> fCurrentMeasurementDays_; // only accessed from the background database thread - today's, as stored
-        Mapping<Time::Date, Sequence<MeasurementDay>> fPastRoundTripDays_; // '' - the past days' probed series, as read, with only their averages
+        Synchronized<Mapping<Time::Date, Mapping<String, MeasurementDay>>> fRoundTripDays_; // what GetRoundTripDays returns, by day and ID: each day once read
         optional<Time::TimePointSeconds>                               fRoundTripAveragesAt_; // '' - when last gathered
-        Synchronized<Sequence<RoundTripAverages>>                      fRoundTripAverages_;
+        Synchronized<optional<Sequence<RoundTripAverages>>>            fRoundTripAverages_;
         Synchronized<Document::ObjectCollection::Ptr<SettingsRecord_>> fSettingsTableConnection_;
         Synchronized<Settings>                                         fSettings_; // as stored (the defaults, if none is)
 

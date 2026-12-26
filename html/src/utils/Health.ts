@@ -9,6 +9,7 @@ import {
   HealthStatus,
   IMeasurementRecent,
   INetworkHealth,
+  INetworkPastHealth,
   IProbedHealth,
   MeasurementKind,
 } from 'src/models/IMeasurements';
@@ -426,6 +427,45 @@ export function statusesOf(
     wifi: worst_([toRouter, ...others]),
     base: inTrouble(toRouter) ? 'None' : health.status,
   };
+}
+
+// How something was doing in a quarter of an hour of the past (HealthStrip)
+export interface IPastBlock {
+  start: number; // ms since the epoch
+  end: number;
+  status: HealthStatus;
+  text: string; // when, and what was wrong
+  health?: INetworkHealth; // what it was judged from - none if nothing was measured
+}
+
+// The last 24 hours in blocks, the last still in progress: judge says how one's health was, and what of it is worth
+// saying. now: the health now, which is that last one's - so it always agrees with what is said beside it.
+export function pastBlocks(
+  past: INetworkPastHealth[],
+  now: INetworkHealth,
+  judge: (h: INetworkHealth) => { status: HealthStatus; text: string }
+): IPastBlock[] {
+  const kBlockMS = 15 * 60 * 1000;
+  const kBlocks = 24 * 4;
+  const byStart = new Map<number, INetworkHealth>(
+    past.map((h) => [Date.parse(h.when.lowerBound), h])
+  );
+  const last = Math.floor(Date.now() / kBlockMS) * kBlockMS;
+  byStart.set(last, now);
+  const timeText = (t: number) =>
+    new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return Array.from({ length: kBlocks }, (_, i) => {
+    const start = last - (kBlocks - 1 - i) * kBlockMS;
+    const end = start + kBlockMS;
+    const when =
+      start === last ? 'Now' : `${timeText(start)} to ${timeText(end)}`;
+    const health = byStart.get(start);
+    if (health === undefined) {
+      return { start, end, status: 'None', text: `${when}: not measured` };
+    }
+    const { status, text } = judge(health);
+    return { start, end, status, text: `${when}: ${text}`, health };
+  });
 }
 
 // A network's first day: WTF does not know yet what is usual there

@@ -4,7 +4,7 @@
  *  local day overlaps are read), as charts - the probed series' round-trip times (a statistic of each interval's burst)
  *  and loss, and how long DNS lookups took; then what is read from this host's OS, its Wi-Fi and traffic - and a summary of each series. Today's
  *  refreshes every minute. With ?device=ID or ?network=ID, only that device's or network's (from its measurements API);
- *  ?tab= opens a tab.
+ *  ?tab= opens a tab, and ?at= (ISO 8601) that time's day, with that time picked.
  */
 import { DateTime } from 'luxon';
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
@@ -78,7 +78,16 @@ const kTabs_: { name: Tab_; label: string }[] = [
   { name: 'all', label: 'All' },
 ];
 
-const day = shallowRef(DateTime.local().startOf('day'));
+const route = useRoute();
+const router = useRouter();
+// the time to open at, if the link names one (as the home page's does)
+const linkedTime =
+  typeof route.query.at === 'string'
+    ? DateTime.fromISO(route.query.at).toLocal()
+    : undefined;
+const day = shallowRef(
+  (linkedTime?.isValid ? linkedTime : DateTime.local()).startOf('day')
+);
 // The tab and the statistic last shown - kept in this browser (the day shown starts at today)
 const pageUserOptions = useViewOptions('Measurements-Page-User-Options', {
   Tab: 'roundTrip' as Tab_,
@@ -121,10 +130,8 @@ const isToday = computed(() =>
 );
 const dayTitle = computed(() => day.value.toLocaleString(DateTime.DATE_HUGE));
 
-// The device or network whose measurements are shown (the route's ?device= or ?network=) - every one's, if neither
-const route = useRoute();
-const router = useRouter();
-// and the tab to open on, if the link names one (as the device and network pages' does)
+// The device or network whose measurements are shown (the route's ?device= or ?network=) - every one's, if neither.
+// And the tab to open on, if the link names one (as the device and network pages' does)
 const linkedTab = route.query.tab;
 if (typeof linkedTab === 'string' && kTabs_.some((t) => t.name === linkedTab)) {
   pageUserOptions.value.Tab = linkedTab as Tab_;
@@ -441,6 +448,16 @@ function pin_(chart: Chart_, x: number) {
     }
   }
   pinned.value = nearest === undefined ? undefined : { chart, t: nearest };
+}
+// the time the link names, once there is something to pick
+if (linkedTime?.isValid) {
+  const chart = pageUserOptions.value.Tab === 'dns' ? 'dns' : 'rtt';
+  const stop = watch(allSeries, () => {
+    if (allSeries.value.length > 0) {
+      pin_(chart, linkedTime.toMillis());
+      stop();
+    }
+  });
 }
 // given to the first series of each chart - with no line when nothing is picked on its section, so the line goes
 function pinMark_(chart: Chart_) {

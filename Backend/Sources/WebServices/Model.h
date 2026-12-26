@@ -968,7 +968,17 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
         };
 
         /**
-         *  Maps Day, Recent, Health and their Sequences - as the API returns them, and (Day) the database stores them
+         *  How a network was doing in a quarter of an hour of the past: judged as Health is, by the same usuals, but from the
+         *  intervals stored, as single probes are not - so a round trip is the median of the intervals' averages. Computed
+         *  when asked for, never stored.
+         */
+        struct PastHealth : Health {
+            Range<DateTime> fWhen{}; ///< that quarter of an hour, UTC
+        };
+
+        /**
+         *  Maps Day, Recent, Health, PastHealth and their Sequences - as the API returns them, and (Day) the database stores
+         *  them
          */
         extern const DataExchange::ObjectVariantMapper kMapper;
     }

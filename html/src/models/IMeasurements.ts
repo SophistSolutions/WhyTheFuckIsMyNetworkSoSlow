@@ -69,6 +69,14 @@ export interface INetworkHealth {
 }
 
 /**
+ *  How a network was doing in a quarter of an hour of the past, judged as now, by the same usuals.
+ *  GET /api/v1/networks/{id}/health/history (Model.h's Measurements::PastHealth)
+ */
+export interface INetworkPastHealth extends INetworkHealth {
+  when: { lowerBound: string; upperBound: string }; // ISO 8601
+}
+
+/**
  *  What a measurement series measures, labeled by what was seen (Model.h's Measurements::Series)
  */
 export interface IMeasurementSeries {

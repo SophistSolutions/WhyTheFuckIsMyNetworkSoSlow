@@ -989,6 +989,10 @@ const ObjectVariantMapper Measurements::kMapper = [] () {
         {"status"sv, &Measurements::Health::fStatus},
         {"troubleAt"sv, &Measurements::Health::fTroubleAt},
     });
+    mapper.AddSubClass<Measurements::PastHealth, Measurements::Health> ({
+        {"when"sv, &Measurements::PastHealth::fWhen, kDateRangeMapper_},
+    });
+    mapper.AddCommonType<Sequence<Measurements::PastHealth>> ();
     return mapper;
 }();
 

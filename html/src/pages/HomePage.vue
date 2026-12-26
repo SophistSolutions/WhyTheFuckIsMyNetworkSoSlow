@@ -23,7 +23,7 @@ const host = ref<{ id: string; name: string }>();
 // How this page was last viewed: kept in this browser
 const pageUserOptions = useViewOptions('Home-Page-User-Options', {
   OnTop: 'Wired' as 'Wired' | 'Wi-Fi',
-  Shown: ['usual', 'graphs', 'traffic'],
+  Parts: ['lastDay', 'usual', 'graphs', 'traffic'],
   OptionsPinned: false, // its options stay open (PageOptions)
 });
 const kOnTop_ = [
@@ -31,6 +31,7 @@ const kOnTop_ = [
   { label: 'Wi-Fi', value: 'Wi-Fi' },
 ];
 const shownOptions = computed(() => [
+  { label: 'The last 24 hours', value: 'lastDay' },
   { label: 'Usual times', value: 'usual' },
   { label: 'Graphs of the last hour', value: 'graphs' },
   { label: "Each device's time", value: 'deviceTimes' },
@@ -96,7 +97,7 @@ const otherCount = computed(
         :options-dark="false"
       />
       <q-select
-        v-model="pageUserOptions.Shown"
+        v-model="pageUserOptions.Parts"
         multiple
         dense
         options-dense
@@ -138,7 +139,7 @@ const otherCount = computed(
           :devicesLoading="devicesLoading"
           :host="host"
           :onTop="pageUserOptions.OnTop"
-          :shown="pageUserOptions.Shown"
+          :shown="pageUserOptions.Parts"
           class="q-mb-md"
         />
         <div v-if="otherCount > 0" class="text-grey-7 q-mb-md">

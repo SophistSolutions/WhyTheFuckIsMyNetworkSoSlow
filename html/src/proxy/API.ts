@@ -15,6 +15,7 @@ import {
   IMeasurementDay,
   IMeasurementRecent,
   INetworkHealth,
+  INetworkPastHealth,
 } from '../models/IMeasurements';
 import { INetwork, INetworkHistoryRow } from '../models/network/INetwork';
 import {
@@ -387,6 +388,28 @@ export async function fetchNetworkHealth(
     throwIfError_(response);
     const data = (await response.json()) as INetworkHealth;
     if (!Array.isArray(data.hops)) {
+      throw new Error('Server Data Format Error');
+    }
+    return data;
+  } catch (e) {
+    Logger.error(e);
+    throw e;
+  }
+}
+
+// how it was doing in each quarter of an hour of the last 24 hours it was measured in - for the first minutes after WTF
+// starts, none
+export async function fetchNetworkPastHealth(
+  networkID: string
+): Promise<INetworkPastHealth[]> {
+  try {
+    const response: Response = await fetch_(
+      `${gRuntimeConfiguration.API_ROOT}/api/v1/networks/${networkID}/health/history`,
+      kFetchOptions_
+    );
+    throwIfError_(response);
+    const data = (await response.json()) as INetworkPastHealth[];
+    if (!Array.isArray(data)) {
       throw new Error('Server Data Format Error');
     }
     return data;
