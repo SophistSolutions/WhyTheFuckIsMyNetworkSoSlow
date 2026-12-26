@@ -788,6 +788,17 @@ Sequence<MeasurementDay> Mgr::GetMeasurementDays (const Time::Date& day) const
     return fMeasurementDayTableConnection_.cget ().cref ().GetAll (onDay);
 }
 
+Mapping<String, MeasurementDay> Mgr::ReadRoundTripDay_ (const Time::Date& day) const
+{
+    Mapping<String, MeasurementDay> result;
+    for (const MeasurementDay& d : GetMeasurementDays (day)) {
+        if (d.fObserver == fInstance_.fID and IsRoundTrip_ (d.fSeries.fKind)) {
+            result.Add (d.fID, AsRoundTripDay_ (d));
+        }
+    }
+    return result;
+}
+
 void Mgr::UpdateRoundTripAverages_ ()
 {
     using DaysByID_   = Mapping<String, MeasurementDay>;
@@ -797,13 +808,7 @@ void Mgr::UpdateRoundTripAverages_ ()
     // read once: this thread stores all that changes a day later (StoreMeasurements_)
     for (Time::Date day = today; day >= oldest; day = day - 1) {
         if (not fRoundTripDays_.cget ()->ContainsKey (day)) {
-            DaysByID_ ofDay;
-            for (const MeasurementDay& d : GetMeasurementDays (day)) {
-                if (d.fObserver == fInstance_.fID and IsRoundTrip_ (d.fSeries.fKind)) {
-                    ofDay.Add (d.fID, AsRoundTripDay_ (d));
-                }
-            }
-            fRoundTripDays_.rwget ()->Add (day, ofDay);
+            fRoundTripDays_.rwget ()->Add (day, ReadRoundTripDay_ (day));
             return;
         }
     }
@@ -843,6 +848,14 @@ Sequence<MeasurementDay> Mgr::GetRoundTripDays (const Time::Date& since) const
         }
     }
     return result;
+}
+
+Sequence<MeasurementDay> Mgr::GetRoundTripDay (const Time::Date& day) const
+{
+    if (optional<Mapping<String, MeasurementDay>> ofDay = fRoundTripDays_.cget ()->Lookup (day)) {
+        return Sequence<MeasurementDay>{ofDay->MappedValues ()};
+    }
+    return Sequence<MeasurementDay>{ReadRoundTripDay_ (day).MappedValues ()};
 }
 
 Settings Mgr::GetSettings () const

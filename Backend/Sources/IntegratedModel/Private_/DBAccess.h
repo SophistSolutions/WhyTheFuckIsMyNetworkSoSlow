@@ -378,6 +378,12 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
 
     public:
         /**
+         *  The same of day alone, however long ago: one not in memory is read from the database, each time.
+         */
+        nonvirtual Sequence<MeasurementDay> GetRoundTripDay (const Time::Date& day) const;
+
+    public:
+        /**
          *  The settings stored - the defaults, if none are
          */
         nonvirtual Settings GetSettings () const;
@@ -507,6 +513,9 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
     private:
         // the intervals Discovery measured since the last call, into their days
         nonvirtual void StoreMeasurements_ ();
+
+    private:
+        nonvirtual Mapping<String, MeasurementDay> ReadRoundTripDay_ (const Time::Date& day) const;
 
     private:
         // reads a day not read yet into fRoundTripDays_ (one a call: a day's documents take a while to read); once all are

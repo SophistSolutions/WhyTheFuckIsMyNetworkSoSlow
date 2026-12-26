@@ -399,14 +399,17 @@ export async function fetchNetworkHealth(
   }
 }
 
-// how it was doing in each quarter of an hour of the last 24 hours it was measured in - for the first minutes after WTF
-// starts, none
+// how it was doing in each quarter of an hour of the last 24 hours it was measured in - or of day (UTC, YYYY-MM-DD); for the
+// first minutes after WTF starts, none
 export async function fetchNetworkPastHealth(
-  networkID: string
+  networkID: string,
+  day?: string
 ): Promise<INetworkPastHealth[]> {
   try {
     const response: Response = await fetch_(
-      `${gRuntimeConfiguration.API_ROOT}/api/v1/networks/${networkID}/health/history`,
+      `${gRuntimeConfiguration.API_ROOT}/api/v1/networks/${networkID}/health/history${
+        day ? `?day=${day}` : ''
+      }`,
       kFetchOptions_
     );
     throwIfError_(response);

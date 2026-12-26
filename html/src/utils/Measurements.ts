@@ -5,12 +5,14 @@
  */
 import { DateTime } from 'luxon';
 
+import { IDevice } from 'src/models/device/IDevice';
 import {
   IMeasurementDay,
   IMeasurementRecent,
   IMeasurementSeries,
   MeasurementKind,
 } from 'src/models/IMeasurements';
+import { INetwork } from 'src/models/network/INetwork';
 import { GetNetworkName, SortNetworks } from 'src/models/network/Utils';
 import {
   fetchAboutInfo,
@@ -56,9 +58,12 @@ const kOtherColor_ = '#9c9c9c';
 export function color(i: number): string {
   return kSeriesColors_[i] ?? kOtherColor_;
 }
-export function colored(i: number) {
-  const c = color(i);
+// a line in color c
+export function inColor(c: string) {
   return { itemStyle: { color: c }, lineStyle: { color: c, width: 2 } };
+}
+export function colored(i: number) {
+  return inColor(color(i));
 }
 
 // One interval of one series, in the series' unit
@@ -83,6 +88,7 @@ export interface ISeries {
   detail: string;
   interfaceName?: string;
   onGatewayNetwork: boolean; // on a network with a gateway: so not one inside this host (docker's, say)
+  stored: IMeasurementSeries; // what it is stored as - the latest, of several drawn as one
   points: IPoint[];
 }
 
@@ -123,34 +129,40 @@ export async function fetchInterfaceNames(): Promise<Map<string, string>> {
 
 // The devices' names, by each address they have, for the series probing a watched device: without, its address is shown
 export async function fetchDeviceNames(): Promise<Map<string, string>> {
-  const names = new Map<string, string>();
   try {
-    for (const d of await fetchAllDevices()) {
-      for (const a of Object.values(d.attachedNetworks ?? {})) {
-        for (const address of a.localAddresses ?? []) {
-          names.set(address, d.name);
-        }
+    return deviceNamesOf(await fetchAllDevices());
+  } catch {
+    return new Map(); // shown by address
+  }
+}
+export function deviceNamesOf(devices: IDevice[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const d of devices) {
+    for (const a of Object.values(d.attachedNetworks ?? {})) {
+      for (const address of a.localAddresses ?? []) {
+        names.set(address, d.name);
       }
     }
-  } catch {
-    // shown by address
   }
   return names;
 }
 
 // The networks' names, by each of their CIDRs - of two with one, the one seen last: without, the CIDR is shown
 export async function fetchNetworkNames(): Promise<Map<string, string>> {
-  const names = new Map<string, string>();
   try {
-    for (const n of SortNetworks(await fetchAllNetworks())) {
-      for (const a of n.networkAddresses) {
-        if (!names.has(a)) {
-          names.set(a, GetNetworkName(n));
-        }
+    return networkNamesOf(await fetchAllNetworks());
+  } catch {
+    return new Map(); // shown by CIDR
+  }
+}
+export function networkNamesOf(networks: INetwork[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const n of SortNetworks(networks)) {
+    for (const a of n.networkAddresses) {
+      if (!names.has(a)) {
+        names.set(a, GetNetworkName(n));
       }
     }
-  } catch {
-    // shown by CIDR
   }
   return names;
 }
@@ -291,6 +303,7 @@ export function seriesOfDays(
       kind: d.series.kind,
       ...seriesLabel_(d.series, names),
       onGatewayNetwork: (d.series.gateways ?? []).length > 0,
+      stored: d.series,
       points: [],
     };
     byKey.set(key, s);
@@ -347,6 +360,7 @@ export function seriesOfRecent(
       kind: r.series.kind,
       ...seriesLabel_(r.series, names),
       onGatewayNetwork: (r.series.gateways ?? []).length > 0,
+      stored: r.series,
       samples: [],
     };
     byKey.set(key, s);
@@ -612,7 +626,13 @@ export function shortName(
 }
 
 // The charts' plot area, inside the canvas
-export const kGrid = { left: 64, right: 24, top: 40, bottom: 28 };
+export interface IGrid {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+export const kGrid: IGrid = { left: 64, right: 24, top: 40, bottom: 28 };
 
 function escapeHTML_(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -644,18 +664,18 @@ export function readoutHTML(
 function readoutPosition_(
   point: number[],
   size: { contentSize: number[]; viewSize: number[] },
-  plotTop: number
+  grid: IGrid
 ): number[] {
-  const y = plotTop + 4;
+  const y = grid.top + 4;
   return point[0] > size.viewSize[0] / 2
-    ? [kGrid.left + 8, y]
-    : [size.viewSize[0] - size.contentSize[0] - kGrid.right - 8, y];
+    ? [grid.left + 8, y]
+    : [size.viewSize[0] - size.contentSize[0] - grid.right - 8, y];
 }
 
-// ECharts' tooltip option for the readout, with its formatter; plotTop: the plot's top in the canvas, where not kGrid's
+// ECharts' tooltip option for the readout, with its formatter; grid: the plot area
 export function readoutTooltip(
   formatter: (params: unknown) => string,
-  plotTop = kGrid.top
+  grid = kGrid
 ) {
   return {
     trigger: 'axis',
@@ -666,7 +686,7 @@ export function readoutTooltip(
       _dom: unknown,
       _rect: unknown,
       size: { contentSize: number[]; viewSize: number[] }
-    ) => readoutPosition_(point, size, plotTop),
+    ) => readoutPosition_(point, size, grid),
     transitionDuration: 0,
     backgroundColor: 'rgba(255, 255, 255, 0.9)',
     borderColor: '#e0e0e0',

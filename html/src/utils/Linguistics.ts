@@ -22,3 +22,14 @@ export function TimeText(d: Date): string {
         minute: '2-digit',
       });
 }
+
+// A time of the clock, for a scale: "3 PM", or "3:15 PM" where it is not a whole hour. t: ms since the epoch
+export function clockText(t: number): string {
+  const at = new Date(t);
+  return at.toLocaleTimeString(
+    [],
+    at.getMinutes() === 0
+      ? { hour: 'numeric' }
+      : { hour: 'numeric', minute: '2-digit' }
+  );
+}

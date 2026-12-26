@@ -3,7 +3,8 @@
  *  An ECharts chart, as big as its element: draws option, and again whenever it changes (series replaced, so a zoom is
  *  kept). Charts given the same group zoom and show their tooltips together (echarts.connect). A click in the plot emits
  *  pick, with the x axis' value there (a time, on a time axis). A click on the legend emits legend, with which series
- *  it shows: a name false is hidden.
+ *  it shows: a name false is hidden. A zoom emits zoom, with the part of the x axis then shown, in % of it - and so does
+ *  mounting, as a new chart shows all of it.
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { BarChart, LineChart, ScatterChart } from 'echarts/charts';
@@ -39,6 +40,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   pick: [x: number];
   legend: [shown: Record<string, boolean>];
+  zoom: [start: number, end: number];
 }>();
 
 const element = ref<HTMLDivElement>();
@@ -68,6 +70,16 @@ onMounted(() => {
       ...(e as { selected: Record<string, boolean> }).selected,
     });
   });
+  chart.on('datazoom', () => {
+    const [zoom] = (chart?.getOption().dataZoom ?? []) as {
+      start: number;
+      end: number;
+    }[];
+    if (zoom !== undefined) {
+      emit('zoom', zoom.start, zoom.end);
+    }
+  });
+  emit('zoom', 0, 100);
   resizeObserver = new ResizeObserver(() => chart?.resize());
   resizeObserver.observe(element.value);
 });

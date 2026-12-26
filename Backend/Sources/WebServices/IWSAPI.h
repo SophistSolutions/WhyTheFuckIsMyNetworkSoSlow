@@ -138,10 +138,10 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices {
 
     public:
         /**
-         *  How that network was doing in the last 24 hours: each quarter of an hour it was measured in, oldest first
-         *  (IntegratedModel::Mgr::GetNetworkPastHealth)
+         *  How that network was doing on day (UTC) - the last 24 hours, if missing: each quarter of an hour it was measured in,
+         *  oldest first (IntegratedModel::Mgr::GetNetworkPastHealth)
          */
-        virtual Sequence<Measurements::PastHealth> GetNetworkPastHealth (const String& id) const = 0;
+        virtual Sequence<Measurements::PastHealth> GetNetworkPastHealth (const String& id, const optional<Time::Date>& day) const = 0;
 
     public:
         /**

@@ -807,12 +807,12 @@ Measurements::Health WSImpl::GetNetworkHealth (const String& id) const
     Throw (ClientErrorException{"no such id"sv});
 }
 
-Sequence<Measurements::PastHealth> WSImpl::GetNetworkPastHealth (const String& id) const
+Sequence<Measurements::PastHealth> WSImpl::GetNetworkPastHealth (const String& id, const optional<Time::Date>& day) const
 {
     Debug::TimingTrace                              ttrc{L"WSImpl::GetNetworkPastHealth", 100ms};
     Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
     GUID networkID = ClientErrorException::TreatExceptionsAsClientError ([&] () { return GUID{id}; });
-    if (auto r = IntegratedModel::Mgr::sThe.GetNetworkPastHealth (networkID)) {
+    if (auto r = IntegratedModel::Mgr::sThe.GetNetworkPastHealth (networkID, day)) {
         return *r;
     }
     Throw (ClientErrorException{"no such id"sv});

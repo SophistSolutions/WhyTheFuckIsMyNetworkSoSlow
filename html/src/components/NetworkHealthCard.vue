@@ -14,7 +14,6 @@ import {
   HealthStatus,
   IMeasurementRecent,
   INetworkHealth,
-  INetworkPastHealth,
   IProbedHealth,
   MeasurementKind,
 } from 'src/models/IMeasurements';
@@ -27,32 +26,36 @@ import {
   GetNetworkName,
 } from 'src/models/network/Utils';
 import { PluralizeNoun, TimeText } from 'src/utils/Linguistics';
-import {
-  fetchNetworkHealth,
-  fetchNetworkPastHealth,
-  fetchRecentMeasurements,
-} from 'src/proxy/API';
-import { kPublicHostOperators } from 'src/utils/PublicHosts';
+import { fetchNetworkHealth, fetchRecentMeasurements } from 'src/proxy/API';
 import {
   HopKind,
   IBurst,
-  ILayer,
   IPastBlock,
   LayerKind,
-  accessPoints,
   burstsOf,
   groupByGaps,
   inTrouble,
-  layerFromPings,
-  layersOf,
-  ownLink,
-  pastBlocks,
   samplesOf,
   statusColor,
   statusesOf,
   stillLearning,
   verdict,
 } from 'src/utils/Health';
+import {
+  LayerName,
+  deviceItems,
+  healthText,
+  hostName,
+  kHopNames,
+  kLayerNames,
+  kStatusWords,
+  layerBlocks,
+  limitsTitle,
+  networkParts,
+  pastHealthOf,
+  textColor,
+  usualText,
+} from 'src/utils/NetworkParts';
 
 import HealthStrip from 'src/components/HealthStrip.vue';
 import HostText from 'src/components/HostText.vue';
@@ -106,29 +109,10 @@ async function load() {
   }
 }
 
-// The last 24 hours change as intervals are stored, every 5 minutes - but there are none yet while WTF, just started,
-// gathers them
-const kPastRefreshSeconds_ = 5 * 60;
-const past = ref<INetworkPastHealth[]>();
-let pastLoadedAt_ = 0; // ms since the epoch
-let pastLoading_ = false;
+const { past, refresh: refreshPast_ } = pastHealthOf(props.network.id);
 async function loadPast() {
-  const old = Date.now() - pastLoadedAt_ > kPastRefreshSeconds_ * 1000;
-  if (
-    pastLoading_ ||
-    !props.shown.includes('lastDay') ||
-    !(old || past.value?.length === 0)
-  ) {
-    return;
-  }
-  pastLoading_ = true;
-  try {
-    past.value = await fetchNetworkPastHealth(props.network.id);
-    pastLoadedAt_ = Date.now();
-  } catch {
-    // logged; what was loaded before is still true, and it is tried again
-  } finally {
-    pastLoading_ = false;
+  if (props.shown.includes('lastDay')) {
+    await refreshPast_();
   }
 }
 
@@ -176,8 +160,8 @@ function targetsText(hop: HopKind, h?: IProbedHealth): string {
     return publicHosts.value
       .map((p) =>
         p.status === h?.status || (isSlow_(p) && isSlow_(h))
-          ? hostName_(p)
-          : `${hostName_(p)} (${healthText(p)})`
+          ? hostName(p)
+          : `${hostName(p)} (${healthText(p)})`
       )
       .join(', ');
   }
@@ -188,59 +172,15 @@ function targetsText(hop: HopKind, h?: IProbedHealth): string {
 const publicHosts = computed(() =>
   (health.value?.publicHosts ?? []).filter((h) => h.status !== 'None')
 );
-function hostName_(h: IProbedHealth): string {
-  const target = h.targets?.[0] ?? '';
-  return kPublicHostOperators[target] ?? target;
-}
 function isSlow_(h?: IProbedHealth): boolean {
   return h?.status === 'Slow' || h?.status === 'Bad';
-}
-function healthText(h?: IProbedHealth): string {
-  if (h === undefined || h.status === 'None') {
-    return 'not measured';
-  }
-  if (h.roundTrip === undefined) {
-    return 'no answer';
-  }
-  const lost =
-    h.lossPercent !== undefined && h.lossPercent > 0
-      ? `, ${h.lossPercent.toFixed(0)}% lost`
-      : '';
-  return `${h.roundTrip.toFixed(1)} ms${lost}`;
-}
-function usualText(h?: IProbedHealth): string {
-  return h?.usual !== undefined
-    ? `usual ${h.usual.toFixed(1)}`
-    : h?.soFar !== undefined
-    ? `so far ${h.soFar.toFixed(1)}`
-    : '';
-}
-// what it was judged by
-function limitsTitle(h?: IProbedHealth): string | undefined {
-  if (h === undefined) {
-    return undefined;
-  }
-  if (h.usual === undefined && h.soFar === undefined) {
-    return `Bad above ${h.badAbove.toFixed(
-      1
-    )} ms - too early to call it slow: that takes an hour of measurements`;
-  }
-  const from =
-    h.usual !== undefined
-      ? `from its usual, ${h.usual.toFixed(1)} ms over the last week`
-      : `from what it has been so far, ${h.soFar?.toFixed(
-          1
-        )} ms: its usual takes a day of measurements`;
-  return `Slow above ${h.slowAbove.toFixed(
-    1
-  )} ms, bad above ${h.badAbove.toFixed(1)} ms - ${from}`;
 }
 // what the internet was judged by: a line for each public host
 function publicHostsTitle_(): string {
   return [
     'Each public host is judged by itself: the internet is slow only if more than half of those answering are',
     ...publicHosts.value.map((h) =>
-      [`${hostName_(h)}: ${healthText(h)}`, usualText(h)]
+      [`${hostName(h)}: ${healthText(h)}`, usualText(h)]
         .filter((x) => x)
         .join(' - ')
     ),
@@ -263,12 +203,6 @@ function lostText(b: IBurst): string | null {
   });
   return `${at} - lost ${b.lost} of ${b.probes} probes`;
 }
-function textColor(s?: HealthStatus): string {
-  return s === 'Normal' || s === 'None' || s === undefined
-    ? ''
-    : `text-${statusColor(s)}`;
-}
-
 // This machine's traffic, in Mbit/s: every interface on this network together, now and at its peak in the last hour
 function traffic_(kind: MeasurementKind) {
   // an interface's samples, and its siblings', are read together: a few seconds apart at most
@@ -292,51 +226,17 @@ const kGuessText_ =
   'longer: so a device that usually answers in under 2.5 ms is shown as wired, and a slower one as on Wi-Fi. That takes ' +
   'a day of measurements. Where it is wrong, say so on the page of the device (its Connection).';
 
-const own = computed(() => ownLink(recent.value ?? []));
-
-function deviceAt_(address: string): IDevice | undefined {
-  return props.devices.find((d) =>
-    Object.values(d.attachedNetworks ?? {}).some((a) =>
-      (a.localAddresses ?? []).includes(address)
-    )
-  );
-}
-
-// Not every watched device is known yet: each may be in any layer, so none is judged from the others alone
-const waiting = computed(
-  () =>
-    props.devicesLoading &&
-    (health.value?.watchedDevices ?? []).some(
-      (h) => deviceAt_(h.targets?.[0] ?? '') === undefined
-    )
+const parts = computed(() =>
+  networkParts(
+    health.value,
+    recent.value ?? [],
+    props.devices,
+    props.devicesLoading
+  )
 );
-const accessPointIDs = computed(() =>
-  accessPoints(props.devices, recent.value ?? [])
-);
-function knownLayer_(h: IProbedHealth): LayerKind | undefined {
-  const device = deviceAt_(h.targets?.[0] ?? '');
-  if (waiting.value) {
-    return 'NotKnown';
-  }
-  if (device && accessPointIDs.value.has(device.id)) {
-    return 'AccessPoints';
-  }
-  switch (device?.userOverrides?.connection) {
-    case 'Wired':
-      return 'Wired';
-    case 'Wi-Fi':
-      return 'WiFi';
-  }
-  return undefined; // 'Both' too: each of its addresses is guessed
-}
-function pingsSay_(h: IProbedHealth): LayerKind | undefined {
-  const address = h.targets?.[0] ?? '';
-  return layerFromPings(deviceAt_(address), address);
-}
-const layers = computed(
-  () =>
-    health.value && layersOf(health.value, own.value, knownLayer_, pingsSay_)
-);
+const own = computed(() => parts.value.own);
+const waiting = computed(() => parts.value.waiting);
+const layers = computed(() => parts.value.layers);
 const layerStatuses = computed(() =>
   health.value && layers.value
     ? statusesOf(health.value, layers.value, own.value)
@@ -350,33 +250,13 @@ const headline = computed(
     verdict(health.value, layers.value, own.value)
 );
 
-// A device's name, short enough for a list: without the local domain, or the ID a Sonos ends its name with
-function shortName_(name: string): string {
-  return name.replace(/ - RINCON_\w+$/, '').replace(/\.(lan|local|home)$/, '');
-}
-
-// Watched devices as shown: their names (with the address's end, where several have one name), and how each is doing
+// Watched devices as shown: their names, and how each is doing
 function deviceItems_(devices: IProbedHealth[]) {
-  const named = devices.map((h) => {
-    const target = h.targets?.[0] ?? '';
-    const device = deviceAt_(target);
-    return {
-      target,
-      fullName: device?.name ?? target,
-      name: device ? shortName_(device.name) : target,
-      link: device ? `/#/device/${device.id}` : undefined,
-      health: h,
-    };
+  const byTarget = new Map(devices.map((h) => [h.targets?.[0] ?? '', h]));
+  return deviceItems([...byTarget.keys()], parts.value).flatMap((d) => {
+    const h = byTarget.get(d.target);
+    return h === undefined ? [] : [{ ...d, health: h }];
   });
-  return named
-    .map((d) => ({
-      ...d,
-      name:
-        named.filter((x) => x.name === d.name).length > 1
-          ? `${d.name} ${d.target.replace(/^.*(?=[.:])/, '')}`
-          : d.name,
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 // One line: a part of a layer
@@ -406,10 +286,12 @@ function answeringHosts_(): string[] {
 function hopRow_(kind: HopKind): IRow {
   const h = health.value?.hops.find((h) => h.kind === kind);
   const router =
-    kind === 'Gateway' ? deviceAt_(h?.targets?.[0] ?? '') : undefined;
+    kind === 'Gateway'
+      ? parts.value.deviceAt(h?.targets?.[0] ?? '')
+      : undefined;
   return {
     key: kind,
-    name: kHopNames_[kind],
+    name: kHopNames[kind],
     status: h?.status ?? 'None',
     value: healthText(h),
     more: usualText(h),
@@ -488,102 +370,38 @@ function ownWiFiRow_(): IRow[] {
   ];
 }
 
-const kHopNames_: Record<HopKind, string> = {
-  Gateway: 'Your router',
-  ISP: 'Your ISP',
-  Internet: 'The internet',
-  DNS: 'DNS',
-};
-
-// What was wrong with the devices of a layer in trouble, a line each
-function devicesTrouble_(layer: ILayer): string[] {
-  return inTrouble(layer.status)
-    ? deviceItems_(layer.devices)
-        .filter((d) => inTrouble(d.health.status))
-        .map((d) => troubleText_(d.name, d.health))
-    : [];
-}
-function troubleText_(name: string, h: IProbedHealth): string {
-  return [`${name}: ${healthText(h)}`, usualText(h)]
-    .filter((x) => x)
-    .join(', ');
-}
-
-interface ILastDay_ {
-  wifi: IPastBlock[];
-  base: IPastBlock[];
-}
-// The last 24 hours of the two layers, each judged as it is now - with the devices where they are now, and this machine
-// linked as it is now: what is stored does not say
-const lastDay = computed((): ILastDay_ | undefined => {
+// The last 24 hours of the two layers
+const lastDay = computed((): Record<LayerName, IPastBlock[]> | undefined => {
   const now = health.value;
+  const then = past.value;
   if (
     !props.shown.includes('lastDay') ||
-    past.value === undefined ||
-    past.value.length === 0 ||
+    then === undefined ||
+    then.length === 0 ||
     now === undefined ||
     waiting.value
   ) {
     return undefined;
   }
-  const text = (status: HealthStatus, trouble: string[]) =>
-    [kStatusWords_[status].toLowerCase(), ...trouble].join('\n');
-  const judge = (key: 'wifi' | 'base') => (h: INetworkHealth) => {
-    const ofThen = layersOf(h, own.value, knownLayer_, pingsSay_);
-    const status = statusesOf(h, ofThen, own.value)[key];
-    // on Wi-Fi alone, the way to the router is the Wi-Fi's
-    const hops = h.hops.filter(
-      (x) =>
-        inTrouble(x.status) &&
-        (x.kind === 'Gateway' && !own.value.wired ? 'wifi' : 'base') === key
-    );
-    const trouble = [
-      ...hops.map((x) => troubleText_(kHopNames_[x.kind as HopKind], x)),
-      ...(key === 'base'
-        ? devicesTrouble_(ofThen.Wired)
-        : [
-            ...devicesTrouble_(ofThen.AccessPoints),
-            ...devicesTrouble_(ofThen.WiFi),
-          ]),
-    ];
-    return {
-      status,
-      text:
-        key === 'base' && status === 'None' && h.status !== 'None'
-          ? 'not known, as the Wi-Fi it is seen through was in trouble'
-          : text(status, inTrouble(status) ? trouble : []),
-    };
-  };
   return {
-    wifi: pastBlocks(past.value, now, judge('wifi')),
-    base: pastBlocks(past.value, now, judge('base')),
+    wifi: layerBlocks('wifi', then, now, parts.value),
+    base: layerBlocks('base', then, now, parts.value),
   };
 });
 
-// The measurements of then: the DNS lookups' where those alone were slow
+// A layer's measurements then
 const router = useRouter();
-function showThen_(b: IPastBlock) {
-  const slow = (b.health?.hops ?? []).filter((h) => inTrouble(h.status));
+function showThen_(layer: LayerName, b: IPastBlock) {
   void router.push({
     path: '/measurements',
     query: {
       network: props.network.id,
-      tab:
-        slow.length > 0 && slow.every((h) => h.kind === 'DNS')
-          ? 'dns'
-          : 'roundTrip',
+      tab: 'roundTrip',
+      layer,
       at: new Date(Math.min((b.start + b.end) / 2, Date.now())).toISOString(),
     },
   });
 }
-
-const kStatusWords_: Record<HealthStatus, string> = {
-  None: 'Not measured',
-  Normal: 'Normal',
-  Slow: 'Slow',
-  Bad: 'In trouble',
-  Down: 'Down',
-};
 
 // The two layers, each from what others depend on to the devices: so with the base first, from the internet to the Wi-Fi in
 // one path. Then any devices in neither
@@ -596,12 +414,12 @@ const sections = computed(() => {
   const hidden = status.base === 'None' && inTrouble(status.wifi);
   const result = [
     {
-      key: 'base',
-      name: 'Wired network and internet',
+      key: 'base' as const,
+      name: kLayerNames.base,
       measuredFrom: own.value.wired,
       status: status.base,
       lastDay: lastDay.value?.base,
-      word: hidden ? 'Not known' : kStatusWords_[status.base],
+      word: hidden ? 'Not known' : kStatusWords[status.base],
       note: hidden
         ? `seen only through the Wi-Fi ${
             wifiFirst ? 'above' : 'below'
@@ -619,15 +437,15 @@ const sections = computed(() => {
       empty: '',
     },
     {
-      key: 'wifi',
-      name: 'Wi-Fi',
+      key: 'wifi' as const,
+      name: kLayerNames.wifi,
       measuredFrom: own.value.wifi !== undefined,
       status: status.wifi,
       lastDay: lastDay.value?.wifi,
       word:
         status.wifi === 'None' && own.value.wifi
           ? 'Not judged yet'
-          : kStatusWords_[status.wifi],
+          : kStatusWords[status.wifi],
       note:
         inTrouble(status.base) && !inTrouble(status.wifi)
           ? `the trouble ${wifiFirst ? 'below' : 'above'} affects it too`
@@ -654,7 +472,7 @@ const sections = computed(() => {
     : [
         ...result,
         {
-          key: 'other',
+          key: 'other' as const,
           name: undefined, // no layer: just the line
           measuredFrom: false,
           status: 'None' as const,
@@ -736,7 +554,7 @@ const ispText = computed(() =>
           v-if="s.lastDay"
           class="q-my-xs"
           :blocks="s.lastDay"
-          @pick="showThen_"
+          @pick="(b) => s.key !== 'other' && showThen_(s.key, b)"
         />
         <div
           v-else-if="s.key === 'base' && past?.length === 0"

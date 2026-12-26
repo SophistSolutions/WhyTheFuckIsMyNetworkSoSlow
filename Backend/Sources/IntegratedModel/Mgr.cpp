@@ -882,7 +882,7 @@ optional<Measurements::Health> IntegratedModel::Mgr::GetNetworkHealth (const GUI
     return JudgeHealth_ (probes, &usuals);
 }
 
-optional<Sequence<Measurements::PastHealth>> IntegratedModel::Mgr::GetNetworkPastHealth (const GUID& id) const
+optional<Sequence<Measurements::PastHealth>> IntegratedModel::Mgr::GetNetworkPastHealth (const GUID& id, const optional<Time::Date>& day) const
 {
     optional<SeriesFilter_> measuredOn = NetworkSeriesFilter_ (id);
     if (not measuredOn) {
@@ -893,11 +893,13 @@ optional<Sequence<Measurements::PastHealth>> IntegratedModel::Mgr::GetNetworkPas
         return Sequence<Measurements::PastHealth>{}; // only what is bad on any network would show
     }
 
-    constexpr time_t kStep  = 15 * 60;
-    constexpr time_t kPast  = 24 * 60 * 60;
-    time_t           now    = DateTime::NowUTC ().As<time_t> ();
-    time_t           end    = now - now % kStep + kStep; // so the last one is still in progress
-    DateTime         oldest = DateTime{end - kPast};
+    constexpr time_t kStep     = 15 * 60;
+    constexpr time_t kDay      = 24 * 60 * 60;
+    auto             dayStarts = [] (const Time::Date& d) { return DateTime{d, Time::TimeOfDay{0}, Time::Timezone::kUTC}.As<time_t> (); };
+    time_t           now       = DateTime::NowUTC ().As<time_t> ();
+    time_t           nowEnds   = now - now % kStep + kStep; // so the last one can still be in progress
+    time_t           end       = day ? min (dayStarts (*day) + kDay, nowEnds) : nowEnds;
+    time_t           oldest    = day ? dayStarts (*day) : nowEnds - kDay;
 
     // the days' columns as vectors, as each is read a little at a time, many times
     struct Day_ {
@@ -909,10 +911,10 @@ optional<Sequence<Measurements::PastHealth>> IntegratedModel::Mgr::GetNetworkPas
         vector<optional<double>>       fAverage;
     };
     vector<Day_> days;
-    for (const Measurements::Day& d : sDBAccessMgr_->GetRoundTripDays (oldest.GetDate ())) {
+    for (const Measurements::Day& d : day ? sDBAccessMgr_->GetRoundTripDay (*day) : sDBAccessMgr_->GetRoundTripDays (DateTime{oldest}.GetDate ())) {
         if ((*measuredOn) (d.fSeries)) {
             days.push_back (Day_{.fSeries   = d.fSeries,
-                                 .fStart    = DateTime{d.fDay, Time::TimeOfDay{0}, Time::Timezone::kUTC}.As<time_t> (),
+                                 .fStart    = dayStarts (d.fDay),
                                  .fInterval = d.fIntervalSeconds,
                                  .fTried    = d.fTried.As<vector<optional<unsigned int>>> (),
                                  .fAnswered = d.fAnswered.As<vector<optional<unsigned int>>> (),
@@ -921,7 +923,7 @@ optional<Sequence<Measurements::PastHealth>> IntegratedModel::Mgr::GetNetworkPas
     }
 
     Sequence<Measurements::PastHealth> result;
-    for (time_t start = end - kPast; start < end; start += kStep) {
+    for (time_t start = oldest; start < end; start += kStep) {
         Sequence<Probes_> probes;
         for (const Day_& d : days) {
             // each interval any of which is in this quarter of an hour, as they can be longer (Settings)

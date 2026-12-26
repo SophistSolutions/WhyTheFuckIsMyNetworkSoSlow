@@ -219,11 +219,13 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel {
 
     public:
         /**
-         *  How that network was doing in each quarter of an hour of the last 24 hours it was measured in, oldest first: judged as
-         *  GetNetworkHealth does, by the usuals of now, but from the intervals stored (DBAccess::Mgr::GetRoundTripDays). None
-         *  until those usuals are gathered, a few minutes after WTF starts - nullopt if there is no such network
+         *  How that network was doing in each quarter of an hour it was measured in, oldest first, of day (UTC) - of the last 24
+         *  hours, if missing. Judged as GetNetworkHealth does, by the usuals of now, so that days compare, but from the intervals
+         *  stored (DBAccess::Mgr::GetRoundTripDays). None until those usuals are gathered, a few minutes after WTF starts -
+         *  nullopt if there is no such network
          */
-        nonvirtual optional<Sequence<Measurements::PastHealth>> GetNetworkPastHealth (const Common::GUID& id) const;
+        nonvirtual optional<Sequence<Measurements::PastHealth>> GetNetworkPastHealth (const Common::GUID& id,
+                                                                                      const optional<Stroika::Foundation::Time::Date>& day = {}) const;
 
     public:
         /**

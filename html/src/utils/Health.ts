@@ -552,15 +552,38 @@ export interface IPastBlock {
   health?: INetworkHealth; // what it was judged from - none if nothing was measured
 }
 
-// The last 24 hours in blocks, the last still in progress: judge says how one's health was, and what of it is worth
-// saying. now: the health now, which is that last one's - so it always agrees with what is said beside it.
+// ms since the epoch
+export interface ITimes {
+  from: number;
+  to: number;
+}
+
+// One of several days shown together
+export interface IDayBlocks extends ITimes {
+  name: string;
+  blocks?: IPastBlock[]; // none if not judged, or not known yet
+}
+// The part of a day that a chart is zoomed to, given in % of the day
+export function zoomedTo(
+  day: ITimes,
+  zoom: { start: number; end: number }
+): ITimes {
+  const length = day.to - day.from;
+  return {
+    from: day.from + (length * zoom.start) / 100,
+    to: day.from + (length * zoom.end) / 100,
+  };
+}
+
+// The last 24 hours in blocks, the last still in progress - or those of span, up to now: judge says how one's health was, and
+// what of it is worth saying. now: the health now, which is that last one's - so it always agrees with what is said beside it.
 export function pastBlocks(
   past: INetworkPastHealth[],
   now: INetworkHealth,
-  judge: (h: INetworkHealth) => { status: HealthStatus; text: string }
+  judge: (h: INetworkHealth) => { status: HealthStatus; text: string },
+  span?: ITimes
 ): IPastBlock[] {
   const kBlockMS = 15 * 60 * 1000;
-  const kBlocks = 24 * 4;
   const byStart = new Map<number, INetworkHealth>(
     past.map((h) => [Date.parse(h.when.lowerBound), h])
   );
@@ -568,8 +591,11 @@ export function pastBlocks(
   byStart.set(last, now);
   const timeText = (t: number) =>
     new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const upTo = last + kBlockMS;
+  const { from, to } = span ?? { from: upTo - 24 * 60 * 60 * 1000, to: upTo };
+  const kBlocks = Math.max(0, (Math.min(to, upTo) - from) / kBlockMS);
   return Array.from({ length: kBlocks }, (_, i) => {
-    const start = last - (kBlocks - 1 - i) * kBlockMS;
+    const start = from + i * kBlockMS;
     const end = start + kBlockMS;
     const when =
       start === last ? 'Now' : `${timeText(start)} to ${timeText(end)}`;

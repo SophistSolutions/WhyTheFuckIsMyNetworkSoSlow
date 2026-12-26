@@ -1,22 +1,30 @@
 <script setup lang="ts">
 /**
  *  The Measurements page: one local day's measurements (GET /api/v1/measurements?day= - its days are UTC, so the two the
- *  local day overlaps are read), as charts - the probed series' round-trip times (a statistic of each interval's burst)
- *  and loss, and how long DNS lookups took; then what is read from this host's OS, its Wi-Fi and traffic - and a summary of each series. Today's
- *  refreshes every minute. With ?device=ID or ?network=ID, only that device's or network's (from its measurements API);
- *  ?tab= opens a tab, and ?at= (ISO 8601) that time's day, with that time picked.
+ *  local day overlaps are read), as charts - the round-trip times (a statistic of each interval's burst) of what is probed,
+ *  a layer at a time, under how that layer was doing (ProbedRows), and how long DNS lookups took; then what is read from
+ *  this host's OS, its Wi-Fi and traffic - and a summary of each series. Today's refreshes every minute. With ?device=ID or
+ *  ?network=ID, only that device's or network's (from its measurements API); ?tab= opens a tab, ?layer= charts that layer
+ *  (base or wifi), and ?at= (ISO 8601) opens that time's day.
  */
 import { DateTime } from 'luxon';
+import { useQuasar } from 'quasar';
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import EChart from 'components/EChart.vue';
+import HealthDays from 'components/HealthDays.vue';
 import HostText from 'components/HostText.vue';
 import MeasurementsCard from 'components/MeasurementsCard.vue';
 import MeasurementsDetails from 'components/MeasurementsDetails.vue';
+import StripLine from 'components/StripLine.vue';
+import { IDevice } from 'src/models/device/IDevice';
 import { IMeasurementDay, MeasurementKind } from 'src/models/IMeasurements';
+import { INetwork } from 'src/models/network/INetwork';
 import { GetNetworkName } from 'src/models/network/Utils';
 import {
+  fetchAllDevices,
+  fetchAllNetworks,
   fetchDevice,
   fetchMeasurements,
   fetchNetwork,
@@ -26,12 +34,12 @@ import {
   chartValue,
   colored,
   color,
-  fetchDeviceNames,
+  deviceNamesOf,
   fetchHost,
   fetchInterfaceNames,
-  fetchNetworkNames,
   formatValue,
   INames,
+  inColor,
   IPoint,
   IReadoutParam,
   ISeries,
@@ -46,6 +54,7 @@ import {
   legendWithKeyFirst,
   lossMarks,
   lossPercent,
+  networkNamesOf,
   readoutHTML,
   readoutTooltip,
   roundTripText,
@@ -55,6 +64,10 @@ import {
   showSymbol,
   utcDaysOf,
 } from 'src/utils/Measurements';
+import { clockText } from 'src/utils/Linguistics';
+import { IDayBlocks, IPastBlock, zoomedTo } from 'src/utils/Health';
+import { LayerName, textColor } from 'src/utils/NetworkParts';
+import { useProbedRows } from 'src/utils/ProbedRows';
 import { useViewOptions } from 'src/utils/ViewOptions';
 
 type Statistic_ = 'average' | 'p95' | 'min' | 'max';
@@ -80,7 +93,7 @@ const kTabs_: { name: Tab_; label: string }[] = [
 
 const route = useRoute();
 const router = useRouter();
-// the time to open at, if the link names one (as the home page's does)
+// the time whose day to open, if the link names one (as the home page's does)
 const linkedTime =
   typeof route.query.at === 'string'
     ? DateTime.fromISO(route.query.at).toLocal()
@@ -92,6 +105,11 @@ const day = shallowRef(
 const pageUserOptions = useViewOptions('Measurements-Page-User-Options', {
   Tab: 'roundTrip' as Tab_,
   Statistic: 'average' as Statistic_,
+  Layer: 'base' as LayerName,
+  // the strips over the round-trip chart: of each thing charted too, not only of all of them together - and of the last 7
+  // days, not only of the one charted
+  EachOne: false,
+  Week: false,
 });
 // one stored that is no longer a choice ('averageMS', before WTF 1.0d22) is the default
 if (!kTabs_.some((t) => t.name === pageUserOptions.value.Tab)) {
@@ -135,6 +153,9 @@ const dayTitle = computed(() => day.value.toLocaleString(DateTime.DATE_HUGE));
 const linkedTab = route.query.tab;
 if (typeof linkedTab === 'string' && kTabs_.some((t) => t.name === linkedTab)) {
   pageUserOptions.value.Tab = linkedTab as Tab_;
+}
+if (route.query.layer === 'wifi' || route.query.layer === 'base') {
+  pageUserOptions.value.Layer = route.query.layer;
 }
 const measuredOf = computed((): MeasurementsOf | undefined => {
   const q = route.query;
@@ -209,26 +230,35 @@ async function load() {
 }
 
 // what the series are named by (INames), and the machine they are measured from
-const networkNames = ref(new Map<string, string>());
+const networks = shallowRef<INetwork[]>(); // once read
+const networkNames = computed(() => networkNamesOf(networks.value ?? []));
 const host = ref<{ id: string; name: string } | undefined>();
 function loadNames() {
   void fetchInterfaceNames().then((names) => (interfaceNames.value = names));
-  void fetchNetworkNames().then((names) => (networkNames.value = names));
+  void loadNetworks();
   void loadHost();
+}
+// if it fails, networks are shown by their addresses, and devices by theirs
+async function loadNetworks() {
+  networks.value = await fetchAllNetworks().catch(() => []);
 }
 async function loadHost() {
   host.value = await fetchHost();
 }
 
-// the watched devices' names - fetched once one's series is shown, as all the devices are fetched for them
-const deviceNames = ref(new Map<string, string>());
-let deviceNamesFetched_ = false;
-watch(documents, (docs) => {
-  if (!deviceNamesFetched_ && docs.some((d) => d.series.kind === 'Device')) {
-    deviceNamesFetched_ = true;
-    void fetchDeviceNames().then((names) => (deviceNames.value = names));
+// the devices, for the watched ones' names, and how they are connected - fetched once one's series is shown
+const devices = shallowRef<IDevice[]>();
+const needsDevices = computed(() =>
+  documents.value.some((d) => d.series.kind === 'Device')
+);
+let devicesFetched_ = false;
+watch(needsDevices, async (needed) => {
+  if (needed && !devicesFetched_) {
+    devicesFetched_ = true;
+    devices.value = await fetchAllDevices().catch(() => []);
   }
 });
+const deviceNames = computed(() => deviceNamesOf(devices.value ?? []));
 const names = computed(
   (): INames => ({
     interfaces: interfaceNames.value,
@@ -258,6 +288,7 @@ onMounted(() => {
     // not while a load runs: this one would discard it, so a load slower than the interval would never be shown
     if (isToday.value && !loading.value) {
       void load();
+      probedRows.refresh();
     }
     if (host.value === undefined) {
       void loadHost(); // till WTF's database has loaded, its device has no ID
@@ -278,8 +309,53 @@ watch(measuredOf, () => {
 const allSeries = computed(() =>
   seriesOfDays(documents.value, day.value, dayEnd.value, names.value)
 );
+
+// The last 7 days, the latest last: up to today, or to the day shown, if that is not one of them
+const week = computed(() => {
+  const today = DateTime.local().startOf('day');
+  const last = day.value < today.minus({ days: 6 }) ? day.value : today;
+  return Array.from({ length: 7 }, (_, i) => last.minus({ days: 6 - i }));
+});
+
+// What is probed, a layer of it at a time
+const probedRows = useProbedRows({
+  series: () => allSeries.value,
+  day: () => day.value,
+  networks: () => networks.value,
+  devices: () => (needsDevices.value ? devices.value : []),
+  onlyNetwork: () => {
+    const of = measuredOf.value;
+    return of !== undefined && 'network' in of ? of.network : undefined;
+  },
+  alone: () => measuredOf.value !== undefined && 'device' in measuredOf.value,
+  layer: pageUserOptions.value.Layer,
+  otherDays: () =>
+    shows_('roundTrip') && pageUserOptions.value.Week ? week.value : [],
+});
+const probedLines = probedRows.lines;
+// The one of them chosen, by clicking its name, if any: the chart, the days and the details are then of it alone
+const onlyKey = ref<string>();
+const only = computed(() =>
+  probedRows.rows.value.find((r) => r.key === onlyKey.value)
+);
+function toggleOnly_(key: string | undefined) {
+  onlyKey.value = only.value?.key === key ? undefined : key;
+}
+const shownLines = computed(() =>
+  probedLines.value.filter((l) => !only.value || l.rowKey === only.value.key)
+);
+function choose_(key: string) {
+  onlyKey.value = undefined;
+  probedRows.choose(key);
+  const layer = probedRows.group.value?.layer;
+  if (layer !== undefined) {
+    pageUserOptions.value.Layer = layer;
+  }
+}
+
 const seriesById = computed(
-  () => new Map(allSeries.value.map((s) => [s.id, s]))
+  () =>
+    new Map([...allSeries.value, ...probedLines.value].map((s) => [s.id, s]))
 );
 
 function seriesOf_(kinds: MeasurementKind[]): ISeries[] {
@@ -348,19 +424,11 @@ const emptyTabMessage = computed((): string | undefined => {
 });
 
 // The charts, each with its series' IDs suffixed by its name; those of one section share a time picked
-type Chart_ =
-  | 'rtt'
-  | 'loss'
-  | 'dns'
-  | 'signal'
-  | 'rate'
-  | 'traffic'
-  | 'trouble';
+type Chart_ = 'rtt' | 'dns' | 'signal' | 'rate' | 'traffic' | 'trouble';
 type Section_ = 'probed' | 'dns' | 'wifi' | 'traffic';
 function section_(chart: Chart_): Section_ {
   switch (chart) {
     case 'rtt':
-    case 'loss':
       return 'probed';
     case 'dns':
       return 'dns';
@@ -374,7 +442,7 @@ function section_(chart: Chart_): Section_ {
 function seriesOfSection_(section: Section_): ISeries[] {
   switch (section) {
     case 'probed':
-      return probed.value;
+      return probedRows.rows.value.flatMap((r) => r.series);
     case 'dns':
       return dns.value;
     case 'wifi':
@@ -390,11 +458,14 @@ function chartValueText_(chart: Chart_, s: ISeries, p: IPoint): string {
     case 'rtt':
     case 'dns':
       return roundTripText(s.kind, p, p[statistic.value]);
-    case 'loss':
-      return `${Math.round(lossPercent(p))}%`;
     default:
       return formatValue(s.kind, p.average);
   }
+}
+
+// a row's name, as plain text (HostText shows it with a link)
+function named_(name: string): string {
+  return name.replace('{host}', host.value?.name ?? 'the machine WTF runs on');
 }
 
 // The hover readout: compact - each series' value, then its name - with the details a click away
@@ -413,7 +484,7 @@ function tooltip_(params: unknown): string {
       lines.push({
         color: param.color,
         value: chartValueText_(chart, s, p),
-        name: shortName(s),
+        name: named_(shortName(s)),
       });
     }
   }
@@ -428,9 +499,44 @@ const commonOption = computed(() => ({
     type: 'time',
     min: day.value.toMillis(),
     max: dayEnd.value.toMillis(),
+    axisLabel: { formatter: clockText },
   },
   dataZoom: [{ type: 'inside', filterMode: 'none' }],
 }));
+
+// The round-trip chart's plot area. The strips over it are as wide as it, with their names and values at
+// its sides (StripLine): so it leaves them room there - but on a phone, where they go over each strip.
+const $q = useQuasar();
+const isNarrow = computed(() => $q.screen.width < 700);
+const hasSeveralLines = computed(() =>
+  probedRows.rows.value.some((r, i) => i > 0 || r.parts.length > 0)
+);
+const showsEach = computed(
+  () => pageUserOptions.value.EachOne && hasSeveralLines.value
+);
+const showsWeek = computed(() => pageUserOptions.value.Week && hasStrips.value);
+const probedGrid = computed(() => {
+  const margins = isNarrow.value
+    ? { left: 44, right: 24 } // less, and ECharts would narrow the plot area to fit the last time's label
+    : {
+        left:
+          showsEach.value || only.value
+            ? 244
+            : hasSeveralLines.value
+            ? 170
+            : 110,
+        right: 120,
+      };
+  return { ...margins, top: 30, bottom: 28 };
+});
+// the part of the day these charts are zoomed to, in % of it: the strips follow
+const probedZoom = ref({ start: 0, end: 100 });
+const probedRange = computed(() =>
+  zoomedTo(
+    { from: day.value.toMillis(), to: dayEnd.value.toMillis() },
+    probedZoom.value
+  )
+);
 
 // The time picked (clicked) on a chart: its details are shown under that chart, and it is marked on its section's
 const pinned = ref<{ chart: Chart_; t: number } | undefined>();
@@ -449,20 +555,37 @@ function pin_(chart: Chart_, x: number) {
   }
   pinned.value = nearest === undefined ? undefined : { chart, t: nearest };
 }
-// the time the link names, once there is something to pick
-if (linkedTime?.isValid) {
-  const chart = pageUserOptions.value.Tab === 'dns' ? 'dns' : 'rtt';
-  const stop = watch(allSeries, () => {
-    if (allSeries.value.length > 0) {
-      pin_(chart, linkedTime.toMillis());
-      stop();
+// A time to pick once its day is here
+const toPick = ref<number>();
+watch(
+  () => toPick.value !== undefined && probedRows.rows.value.length > 0,
+  (canPick) => {
+    if (canPick && toPick.value !== undefined) {
+      pin_('rtt', toPick.value);
+      toPick.value = undefined;
     }
-  });
+  }
+);
+// one of the week's
+function showDay_(dayStart: number) {
+  day.value = week.value.find((d) => d.toMillis() === dayStart) ?? day.value;
 }
-// given to the first series of each chart - with no line when nothing is picked on its section, so the line goes
-function pinMark_(chart: Chart_) {
+// a time on any day, from the week's strips
+function pickOn_(dayStart: number, t: number) {
+  if (dayStart === day.value.toMillis()) {
+    pin_('rtt', t);
+  } else {
+    documents.value = []; // the day before's, till this one's come
+    showDay_(dayStart);
+    toPick.value = t;
+  }
+}
+// given to every series of each chart, for one to have the line: the others, and that one when nothing is picked on its
+// section, are given none, so one drawn before goes
+function pinMark_(chart: Chart_, isOnThis: boolean) {
   const pin = pinned.value;
-  const marked = pin !== undefined && section_(pin.chart) === section_(chart);
+  const marked =
+    isOnThis && pin !== undefined && section_(pin.chart) === section_(chart);
   return {
     markLine: {
       silent: true,
@@ -480,7 +603,9 @@ const details = computed(() => {
     return undefined;
   }
   const section = section_(pin.chart);
-  const rows = seriesOfSection_(section).flatMap((s) => {
+  const list =
+    section === 'probed' ? shownLines.value : seriesOfSection_(section);
+  const rows = list.flatMap((s) => {
     const p = s.points.find((x) => x.t === pin.t);
     if (p === undefined) {
       return [];
@@ -508,10 +633,15 @@ const details = computed(() => {
       {
         id: s.id,
         name:
-          section === 'probed' || section === 'dns'
+          section === 'probed'
+            ? named_(s.name)
+            : section === 'dns'
             ? s.name
             : `${s.name}: ${kKindNames[s.kind]}`,
-        detail: s.detail,
+        detail:
+          section === 'probed' && s.stored.target
+            ? `${s.stored.target} - ${s.detail}`
+            : s.detail,
         cells,
         intervalSeconds: p.intervalSeconds,
       },
@@ -534,11 +664,16 @@ const details = computed(() => {
   };
 });
 
+function dashed_(c: string, dash = 'solid') {
+  const line = inColor(c);
+  return { ...line, lineStyle: { ...line.lineStyle, type: dash } };
+}
 // chart's line per series, of its average (or as given), in its charted unit
 function lines_(
   chart: Chart_,
-  list: ISeries[],
-  value?: (p: IPoint) => number | undefined
+  list: (ISeries & { color?: string; dash?: string })[],
+  value?: (p: IPoint) => number | undefined,
+  markedLine = 0 // which has the mark of the time picked
 ) {
   return list.map((s, i) => ({
     id: `${s.id}-${chart}`,
@@ -546,8 +681,8 @@ function lines_(
     type: 'line',
     showSymbol: showSymbol(s),
     connectNulls: false,
-    ...colored(i),
-    ...(i === 0 ? pinMark_(chart) : {}),
+    ...(s.color ? dashed_(s.color, s.dash) : colored(i)),
+    ...pinMark_(chart, i === markedLine),
     data: lineData(s, (p) => {
       const v = value ? value(p) : p.average;
       return v === undefined ? undefined : chartValue(s.kind, v);
@@ -585,43 +720,51 @@ function timesOption_(
     series,
   };
 }
-const roundTripLegend = ref<Record<string, boolean>>({});
-const roundTripOption = computed(() =>
-  timesOption_('rtt', probed.value, roundTripLegend.value)
-);
+// The lost probes have no marks here: of several lines in trouble, they would hide the lines. The strips count them, and the
+// readout and the details tell them.
+const shownNames = computed(() => {
+  const names = new Set(shownLines.value.map((l) => l.name));
+  return Object.fromEntries(
+    probedLines.value.map((l) => [l.name, names.has(l.name)])
+  );
+});
+// A click on a name in the legend chooses it, as one in its row does, where the legend alone would hide it
+function pickName_(shown: Record<string, boolean>) {
+  toggleOnly_(
+    probedLines.value.find((l) => shown[l.name] !== shownNames.value[l.name])
+      ?.rowKey
+  );
+}
+const roundTripOption = computed(() => {
+  const grid = {
+    ...probedGrid.value,
+    bottom: showsEach.value ? 28 : 54,
+  };
+  return {
+    ...commonOption.value,
+    tooltip: readoutTooltip(tooltip_, grid),
+    grid,
+    // each one's row names its line, where shown
+    legend: {
+      show: !showsEach.value,
+      bottom: 0,
+      type: 'scroll',
+      formatter: named_,
+      selected: shownNames.value,
+    },
+    yAxis: { type: 'value', name: 'ms', min: 0 },
+    series: lines_(
+      'rtt',
+      probedLines.value,
+      (p) => p[statistic.value],
+      Math.max(0, probedLines.value.indexOf(shownLines.value[0]))
+    ),
+  };
+});
 const dnsLegend = ref<Record<string, boolean>>({});
 const dnsOption = computed(() =>
   timesOption_('dns', dns.value, dnsLegend.value, kFailedLookupMarksName)
 );
-
-const lossOption = computed(() => ({
-  ...commonOption.value,
-  grid: { ...kGrid, bottom: 64 },
-  yAxis: {
-    type: 'value',
-    name: 'loss %',
-    min: 0,
-    // at least 0-10%, so a lost probe does not fill the chart
-    max: (extent: { max: number }) =>
-      Math.max(10, Math.ceil(extent.max / 10) * 10),
-  },
-  dataZoom: [
-    { type: 'inside', filterMode: 'none' },
-    { type: 'slider', filterMode: 'none', bottom: 8 },
-  ],
-  series: probed.value.map((s, i) => ({
-    id: `${s.id}-loss`,
-    name: s.name,
-    type: 'line',
-    step: 'start',
-    showSymbol: showSymbol(s),
-    connectNulls: false,
-    ...colored(i),
-    ...(i === 0 ? pinMark_('loss') : {}),
-    areaStyle: { color: color(i), opacity: 0.12 },
-    data: lineData(s, lossPercent),
-  })),
-}));
 
 const wifiSignalOption = computed(() => ({
   ...commonOption.value,
@@ -651,7 +794,7 @@ const wifiRatesOption = computed(() => {
           width: 2,
           type: s.kind === 'WiFi-Transmit-Rate' ? 'dashed' : 'solid',
         },
-        ...(i === 0 ? pinMark_('rate') : {}),
+        ...pinMark_('rate', i === 0),
         data: lineData(s, (p) =>
           p.average === undefined ? undefined : chartValue(s.kind, p.average)
         ),
@@ -683,7 +826,7 @@ const trafficOption = computed(() => {
         itemStyle: { color: c },
         lineStyle: { color: c, width: 2 },
         areaStyle: { color: c, opacity: 0.12 },
-        ...(i === 0 ? pinMark_('traffic') : {}),
+        ...pinMark_('traffic', i === 0),
         data: lineData(s, (p) =>
           p.average === undefined
             ? undefined
@@ -703,7 +846,7 @@ const troublePlotTop = computed(
 );
 const troubleOption = computed(() => ({
   ...commonOption.value,
-  tooltip: readoutTooltip(tooltip_, troublePlotTop.value),
+  tooltip: readoutTooltip(tooltip_, { ...kGrid, top: troublePlotTop.value }),
   legend: { top: 0, left: 0, orient: 'vertical', itemGap: 6 },
   grid: { ...kGrid, top: troublePlotTop.value },
   yAxis: { type: 'value', min: 0 },
@@ -712,6 +855,66 @@ const troubleOption = computed(() => ({
     name: `${kKindNames[trouble.value[i].kind]}: ${trouble.value[i].name}`,
   })),
 }));
+
+// How the layer charted was doing
+const groupBlocks = computed(() => probedRows.group.value?.blocksOf(day.value));
+// the time picked on these charts - while they, as zoomed, show it: else what is told of it would seem to be of what they show
+const probedAt = computed(() => {
+  const pin = pinned.value;
+  const { from, to } = probedRange.value;
+  return pin && section_(pin.chart) === 'probed' && pin.t >= from && pin.t <= to
+    ? pin.t
+    : undefined;
+});
+const groupValue = computed(() =>
+  probedRows.groupValueOf(groupBlocks.value, probedAt.value, isToday.value)
+);
+const shownDayValue = computed(() =>
+  only.value
+    ? probedRows.valueOf(only.value, probedAt.value, isToday.value)
+    : groupValue.value
+);
+// the rows shown under theirs
+const partRows = computed(() =>
+  showsEach.value ? probedRows.rows.value : only.value ? [only.value] : []
+);
+// How they were doing on each of the last 7 days: all together, and each of those rows, by its key
+const weekBlocks = computed(() => {
+  const daysOf = (
+    x: { blocksOf: (day: DateTime) => IPastBlock[] | undefined } | undefined
+  ): IDayBlocks[] =>
+    week.value.map((d) => ({
+      from: d.toMillis(),
+      to: d.plus({ days: 1 }).toMillis(),
+      name: d.toLocaleString({
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+      }),
+      blocks: x?.blocksOf(d),
+    }));
+  return {
+    all: daysOf(probedRows.group.value),
+    rows: new Map(partRows.value.map((r) => [r.key, daysOf(r)])),
+  };
+});
+// what they are together
+const groupName = computed(() => {
+  switch (probedRows.group.value?.layer) {
+    case 'base':
+      return 'All wired + internet';
+    case 'wifi':
+      return 'All Wi-Fi';
+    default:
+      return 'All together';
+  }
+});
+// none for things that are not judged together
+const hasStrips = computed(() =>
+  (pageUserOptions.value.Week ? week.value : [day.value]).some(
+    (d) => probedRows.group.value?.blocksOf(d) !== undefined
+  )
+);
 
 // Each series' day, summarized
 function median_(values: number[]): number | undefined {
@@ -894,10 +1097,89 @@ const readSummaries = computed(() =>
         }}</q-card-section>
       </q-card>
 
-      <template v-if="shows_('roundTrip') && probed.length > 0">
-        <q-card class="pageCard chartCard">
-          <q-card-section class="row items-center q-pb-none">
-            <div class="text-h6">Round-trip time</div>
+      <q-card
+        v-if="shows_('roundTrip') && probed.length > 0"
+        class="pageCard chartCard"
+      >
+        <q-card-section v-if="!probedRows.ready.value">
+          <q-spinner size="1.4em" />
+        </q-card-section>
+        <template v-else>
+          <q-card-section class="row items-center q-gutter-sm q-pb-sm">
+            <q-btn-toggle
+              v-if="probedRows.groups.value.length > 1"
+              :modelValue="probedRows.group.value?.key"
+              :options="
+                probedRows.groups.value.map((g) => ({
+                  label: g.name,
+                  value: g.key,
+                }))
+              "
+              no-caps
+              unelevated
+              color="grey-3"
+              text-color="black"
+              toggle-color="primary"
+              class="text-no-wrap"
+              :padding="isNarrow ? '4px 8px' : undefined"
+              @update:modelValue="choose_"
+            />
+            <div
+              v-else-if="probedRows.group.value?.layer"
+              class="text-subtitle1"
+            >
+              {{ probedRows.group.value.name }}
+            </div>
+            <span class="captionIcon"
+              ><q-icon name="mdi-information-outline" class="text-grey-7" />
+              <q-tooltip max-width="34em"
+                >The blocks say how it was doing in each quarter of an hour:
+                green is normal, yellow slow, red bad, judged by what is usual
+                there. The lines are how long each thing took to answer a ping
+                (DNS: to look up a made-up name, which no cache knows). Click
+                either for the details of that time, or a name to see only that
+                one; zoom with the wheel. The last 7 days show whether it goes
+                bad at the same time every day. The ISP's router answers pings
+                last, so it can read slower than the internet past it: watch how
+                it changes, not its level.</q-tooltip
+              ></span
+            >
+            <q-btn-toggle
+              v-if="hasSeveralLines"
+              v-model="pageUserOptions.EachOne"
+              :options="[
+                { label: 'All together', value: false },
+                {
+                  label:
+                    probedRows.group.value?.layer === 'base'
+                      ? 'Each part'
+                      : 'Each device',
+                  value: true,
+                },
+              ]"
+              no-caps
+              unelevated
+              color="grey-3"
+              text-color="black"
+              toggle-color="primary"
+              class="text-no-wrap q-mr-sm"
+              :padding="isNarrow ? '4px 8px' : undefined"
+            />
+            <q-btn-toggle
+              v-if="hasStrips"
+              v-model="pageUserOptions.Week"
+              :options="[
+                { label: isToday ? 'Today' : 'This day', value: false },
+                { label: 'Last 7 days', value: true },
+              ]"
+              no-caps
+              unelevated
+              color="grey-3"
+              text-color="black"
+              toggle-color="primary"
+              class="text-no-wrap"
+              :padding="isNarrow ? '4px 8px' : undefined"
+            />
             <q-space />
             <q-btn-toggle
               v-model="pageUserOptions.Statistic"
@@ -909,63 +1191,171 @@ const readSummaries = computed(() =>
               class="statisticToggle"
             />
           </q-card-section>
-          <q-card-section class="caption q-pt-xs">
-            Each interval's burst of probes, as its
-            {{ kStatistics_.find((s) => s.value === statistic)?.label }}.
-            Gateways show <HostText text="{host}'s network" :host="host" />; the
-            ISP's router, the line to the ISP too; the public hosts, everything
-            to them. A router answers such probes slowly, so the ISP's can read
-            slower than the hosts past it: watch how it changes, not its level.
-            A red mark: probes lost in that interval - the bigger, the more.
-            Point at a time for its values; click it for the details.
-          </q-card-section>
           <q-card-section class="q-pt-none">
+            <StripLine
+              v-if="showsEach || (!showsWeek && (hasSeveralLines || hasStrips))"
+              :blocks="groupBlocks"
+              :range="probedRange"
+              :plot="probedGrid"
+              :isNarrow="isNarrow"
+              :at="probedAt"
+              @pick="(t: number) => pin_('rtt', t)"
+            >
+              <template v-if="hasSeveralLines">{{ groupName }}</template>
+              <template v-if="showsWeek" #strip>
+                <HealthDays
+                  :days="weekBlocks.all"
+                  isNamed
+                  :zoom="probedZoom"
+                  @pick="(d, t) => pickOn_(d.from, t)"
+                />
+              </template>
+              <template #value>
+                <span :class="textColor(groupValue?.status)">{{
+                  groupValue?.text
+                }}</span>
+              </template>
+            </StripLine>
+            <StripLine
+              v-for="r in partRows"
+              :key="r.key"
+              :blocks="showsWeek ? undefined : r.blocks"
+              :range="probedRange"
+              :plot="probedGrid"
+              :isNarrow="isNarrow"
+              :at="showsWeek && !showsEach ? undefined : probedAt"
+              :class="{ notChosen: only && r.key !== only.key }"
+              @pick="(t: number) => pin_('rtt', t)"
+            >
+              <div
+                class="row no-wrap items-center"
+                :style="{
+                  paddingLeft:
+                    showsWeek && !showsEach ? '0' : `${(r.depth + 1) * 18}px`,
+                }"
+              >
+                <span
+                  class="lineKey"
+                  :style="{ borderTop: `3px ${r.dash} ${r.color}` }"
+                />
+                <span
+                  class="ellipsis choosable"
+                  :class="{ 'text-weight-bold': r.key === only?.key }"
+                  role="button"
+                  tabindex="0"
+                  @click="toggleOnly_(r.key)"
+                  @keydown.enter="toggleOnly_(r.key)"
+                  >{{ named_(r.name)
+                  }}<q-tooltip max-width="26em"
+                    >{{ r.title }}. Click to see
+                    {{
+                      r.key === only?.key ? 'all of them again' : 'only this'
+                    }}.</q-tooltip
+                  ></span
+                >
+                <q-btn
+                  v-if="r.key === only?.key"
+                  flat
+                  round
+                  dense
+                  size="xs"
+                  icon="mdi-close"
+                  aria-label="All of them again"
+                  @click="onlyKey = undefined"
+                  ><q-tooltip>All of them again</q-tooltip></q-btn
+                >
+                <q-btn
+                  v-if="r.parts.length > 0 && showsEach"
+                  flat
+                  round
+                  dense
+                  size="xs"
+                  :icon="
+                    probedRows.opened.has(r.key)
+                      ? 'mdi-chevron-up'
+                      : 'mdi-chevron-down'
+                  "
+                  :aria-label="`Each of the ${r.parts.length}`"
+                  @click="probedRows.open(r)"
+                  ><q-tooltip>{{
+                    `Each of the ${r.parts.length}, dashed in the chart`
+                  }}</q-tooltip></q-btn
+                >
+              </div>
+              <template v-if="showsWeek && showsEach && r.blocks" #strip>
+                <HealthDays
+                  :days="weekBlocks.rows.get(r.key) ?? []"
+                  :zoom="probedZoom"
+                  @pick="(d, t) => pickOn_(d.from, t)"
+                />
+              </template>
+              <template v-if="showsEach || !showsWeek" #value>
+                <span
+                  v-for="v in [probedRows.valueOf(r, probedAt, isToday)]"
+                  :key="v.text"
+                  :class="textColor(v.status)"
+                  >{{ v.text
+                  }}<q-tooltip v-if="v.title" max-width="30em">{{
+                    v.title
+                  }}</q-tooltip></span
+                >
+              </template>
+            </StripLine>
+            <div v-if="showsEach" class="chooseHint">
+              {{
+                only
+                  ? 'Click it again to see all of them'
+                  : 'Click a name to see only that one'
+              }}
+            </div>
+            <template v-if="showsWeek && !showsEach">
+              <StripLine
+                v-for="d in (only && weekBlocks.rows.get(only.key)) ??
+                weekBlocks.all"
+                :key="d.from"
+                :blocks="d.blocks"
+                :range="zoomedTo(d, probedZoom)"
+                :plot="probedGrid"
+                :isNarrow="isNarrow"
+                :at="d.from === day.toMillis() ? probedAt : undefined"
+                @pick="(t: number) => pickOn_(d.from, t)"
+              >
+                <span
+                  class="dayName"
+                  :class="{ 'text-weight-bold': d.from === day.toMillis() }"
+                  :style="{ paddingLeft: only ? '24px' : '0' }"
+                  @click="showDay_(d.from)"
+                  >{{ d.name }}</span
+                >
+                <template #value>
+                  <span
+                    v-if="d.from === day.toMillis()"
+                    :class="textColor(shownDayValue?.status)"
+                    >{{ shownDayValue?.text }}</span
+                  >
+                </template>
+              </StripLine>
+            </template>
             <div class="roundTripChart">
               <EChart
                 :option="roundTripOption"
                 group="measurements"
                 @pick="(x: number) => pin_('rtt', x)"
-                @legend="(shown) => (roundTripLegend = shown)"
+                @legend="pickName_"
+                @zoom="(start, end) => (probedZoom = { start, end })"
               />
             </div>
-            <MeasurementsDetails
-              v-if="details?.chart === 'rtt'"
-              :title="details.title"
-              :columns="details.columns"
-              :rows="details.rows"
-              @close="pinned = undefined"
-            />
-          </q-card-section>
-        </q-card>
 
-        <q-card class="pageCard chartCard">
-          <q-card-section class="q-pb-none">
-            <div class="text-h6">Loss</div>
-          </q-card-section>
-          <q-card-section class="caption q-pt-xs">
-            The share of each burst's probes not answered. The ISP's router
-            answers such probes last, so its loss alone, not seen at the public
-            hosts, is not real loss. Zoom with the wheel, or the slider below;
-            the other charts shown follow.
-          </q-card-section>
-          <q-card-section class="q-pt-none">
-            <div class="lossChart">
-              <EChart
-                :option="lossOption"
-                group="measurements"
-                @pick="(x: number) => pin_('loss', x)"
-              />
-            </div>
             <MeasurementsDetails
-              v-if="details?.chart === 'loss'"
-              :title="details.title"
+              v-if="details && probedAt !== undefined"
+              :title="`The time you clicked: ${details.title}`"
               :columns="details.columns"
               :rows="details.rows"
               @close="pinned = undefined"
             />
           </q-card-section>
-        </q-card>
-      </template>
+        </template>
+      </q-card>
 
       <q-card v-if="shows_('dns') && dns.length > 0" class="pageCard chartCard">
         <q-card-section class="row items-center q-pb-none">
@@ -1254,12 +1644,39 @@ const readSummaries = computed(() =>
   font-size: 0.85rem;
 }
 
-.roundTripChart {
-  height: 380px;
+/* beside a heading: smaller than it */
+.captionIcon {
+  font-size: 1rem;
 }
 
-.lossChart {
-  height: 260px;
+/* its line, as in the chart */
+.lineKey {
+  flex: none;
+  width: 18px;
+  margin-right: 6px;
+}
+.dayName {
+  cursor: pointer;
+}
+/* a name: click it to see only that one */
+.choosable {
+  cursor: pointer;
+}
+.choosable:hover {
+  color: $primary;
+  text-decoration: underline;
+}
+.notChosen {
+  opacity: 0.35;
+}
+.chooseHint {
+  padding-left: 42px;
+  color: $grey-7;
+  font-size: 12px;
+}
+
+.roundTripChart {
+  height: 380px;
 }
 
 .trafficChart {
