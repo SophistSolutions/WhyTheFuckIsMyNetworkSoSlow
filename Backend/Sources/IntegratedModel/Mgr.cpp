@@ -848,6 +848,12 @@ namespace {
     }
 }
 
+void IntegratedModel::Mgr::NoteDeviceRescanned () const
+{
+    (void)Discovery::DevicesMgr::sThe.GetActiveDevices (0s); // refreshes what it caches
+    RollupSummary_::RolledUpDevices::InvalidateCache ();
+}
+
 optional<Measurements::Health> IntegratedModel::Mgr::GetNetworkHealth (const GUID& id) const
 {
     optional<SeriesFilter_> measuredOn = NetworkSeriesFilter_ (id);

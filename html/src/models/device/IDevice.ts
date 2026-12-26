@@ -17,6 +17,14 @@ export interface IManufacturer {
 // How a device is on the network. Both: a wire and Wi-Fi, each with its own address. An access point gives out the Wi-Fi
 export type DeviceConnection = 'Wired' | 'Wi-Fi' | 'Both' | 'Access-Point';
 
+// How a device answered WTF's latest pings of one of its addresses - those sent over a wire
+export interface IPings {
+  sent: number;
+  answered: number;
+  min?: number; // ms: the quickest answer - none, if none came
+  p90?: number; // ms: only a tenth took longer
+}
+
 export interface IDevice_UserOverridesType {
   name?: string;
   tags?: string[];
@@ -37,6 +45,7 @@ export interface IDevice {
   names: { name: string; priority: number }[];
   seen?: { [key: string]: IDateTimeRange };
   openPorts?: string[];
+  pings?: { [address: string]: IPings };
   icon?: URL;
   manufacturer?: IManufacturer;
   type: Array<DeviceTypeEnum | string>;

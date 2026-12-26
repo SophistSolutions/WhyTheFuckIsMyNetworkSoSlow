@@ -9,6 +9,8 @@
 #include "Stroika/Foundation/Containers/Set.h"
 #include "Stroika/Foundation/Debug/TimingTrace.h"
 #include "Stroika/Foundation/Execution/Activity.h"
+#include "Stroika/Foundation/Execution/Sleep.h"
+#include "Stroika/Foundation/Execution/Thread.h"
 #include "Stroika/Foundation/IO/Network/ConnectionOrientedStreamSocket.h"
 #include "Stroika/Foundation/IO/Network/Port.h"
 
@@ -131,4 +133,48 @@ PortScanResults Discovery::ScanPorts (const InternetAddress& ia, const optional<
     }
 
     return results;
+}
+
+/*
+ ********************************************************************************
+ *************************** Discovery::PingRepeatedly **************************
+ ********************************************************************************
+ */
+PingTimes Discovery::PingRepeatedly (const InternetAddress& ia, unsigned int count)
+{
+#if SUPPRESS_NOISY_TRACE_IN_THIS_MODULE_
+    Debug::TraceContextSuppressor traceSuppress;
+#endif
+    using namespace Frameworks::NetworkMonitor;
+    constexpr auto kBetweenPings_ = 250ms;
+
+    PingTimes result;
+    try {
+        Ping::Pinger pinger{ia};
+        while (result.size () < count) {
+            if (not result.empty ()) {
+                Execution::Sleep (kBetweenPings_);
+            }
+            try {
+                result += pinger.RunOnce ().fPingTime.As<double> () * 1000;
+            }
+            catch (const Thread::AbortException&) {
+                Execution::ReThrow ();
+            }
+            catch (...) {
+                bool first = result.empty ();
+                result += nullopt;
+                if (first) {
+                    break;
+                }
+            }
+        }
+    }
+    catch (const Thread::AbortException&) {
+        Execution::ReThrow ();
+    }
+    catch (...) {
+        DbgTrace ("PingRepeatedly (addr {}): cannot ping: {}"_f, ia, current_exception ());
+    }
+    return result;
 }

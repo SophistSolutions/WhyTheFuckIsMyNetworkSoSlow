@@ -42,7 +42,6 @@ import {
 } from 'src/proxy/API';
 
 // Components
-import HostText from 'src/components/HostText.vue';
 import ReadOnlyTextWithHover from 'src/components/ReadOnlyTextWithHover.vue';
 import Link2DetailsPage from 'src/components/Link2DetailsPage.vue';
 import NetworkInterfacesDetails from 'src/components/NetworkInterfacesDetails.vue';
@@ -81,7 +80,7 @@ const showsHistory_ = computed(
 );
 
 let polling: undefined | NodeJS.Timeout;
-var isRescanning: Ref<boolean> = ref(false);
+const isInspecting: Ref<boolean> = ref(false);
 
 let defaultDisplayedNameForPopup_ = computed<string>(() => {
   if (
@@ -223,15 +222,27 @@ function validateDeviceName_(v: any) {
   }
 }
 
-async function rescanDevice(): Promise<void> {
-  isRescanning.value = true;
+// Learn what can be learned of it now: its pings, then its ports. That can take a minute or two, so what is found shows as
+// it comes
+async function inspectDevice(): Promise<void> {
+  const id = currentDevice.value?.id;
+  if (id === undefined || isInspecting.value) {
+    return;
+  }
+  isInspecting.value = true;
+  const showing = setInterval(() => void store.refetchDevice(id), 5000);
   try {
-    if (currentDevice?.value) {
-      await proxyAPI.rescanDevice(currentDevice.value.id);
-      store.fetchDevice(currentDevice.value.id);
+    if (!(await proxyAPI.rescanDevice(id))) {
+      Notify.create(
+        'Nothing to inspect: WTF has not seen this device since it started'
+      );
     }
+    await store.refetchDevice(id);
+  } catch (e) {
+    Notify.create(`Failed inspecting device: ${(e as any)?.message}!`);
   } finally {
-    isRescanning.value = false;
+    clearInterval(showing);
+    isInspecting.value = false;
   }
 }
 async function editName(): Promise<void> {
@@ -245,7 +256,7 @@ async function editTags(): Promise<void> {
 }
 
 defineExpose({
-  rescanDevice,
+  inspectDevice,
   editName,
   editNotes,
   editTags,
@@ -283,10 +294,10 @@ watch(
   }
 );
 
-// What WTF makes of its connection by itself, and why: told beside the buttons
+// What WTF makes of its connection by itself, and why: told beside the buttons, or in their place where it is not edited
 const measuredNetworks_ = ref<IMeasuredNetwork[]>();
 const host_ = ref<{ id: string; name: string }>(); // the machine WTF runs on
-const guessText = computed(() => {
+const guess = computed(() => {
   if (!currentDevice.value || !measuredNetworks_.value || !host_.value) {
     return undefined;
   }
@@ -298,9 +309,14 @@ const guessText = computed(() => {
     [device, ...store.getDevices.filter((d) => d.id !== device.id)]
   );
   const label = kConnections_.find((c) => c.value === g.connection)?.label;
-  return `${label ? `WTF guesses ${label}` : 'WTF cannot tell'}: ${g.why}`;
+  const why = label
+    ? `WTF guesses ${label}${g.certainty ? `, ${g.certainty}` : ''}: ${g.why}`
+    : `WTF cannot tell: ${g.why}`;
+  return { label, why: why.replaceAll('{host}', host_.value.name) };
 });
+const fetchingForGuess_ = ref(false);
 async function fetchForGuess_(device: IDevice) {
+  fetchingForGuess_.value = true;
   try {
     const [host, networks] = await Promise.all([
       fetchHost(),
@@ -321,13 +337,21 @@ async function fetchForGuess_(device: IDevice) {
     }
   } catch {
     // the API has logged it: no guess is shown
+  } finally {
+    if (currentDevice.value?.id === device.id) {
+      fetchingForGuess_.value = false;
+    }
   }
 }
+const showsGuess_ = computed(
+  () =>
+    props.part !== 'history' && (props.allowEdit || connection.value === null)
+);
 watch(
-  () => currentDevice.value?.id,
-  () => {
+  () => (showsGuess_.value ? currentDevice.value?.id : undefined),
+  (id) => {
     measuredNetworks_.value = undefined;
-    if (props.allowEdit && currentDevice.value) {
+    if (id && currentDevice.value) {
       void fetchForGuess_(currentDevice.value);
     }
   },
@@ -465,6 +489,27 @@ const aliases = computed<string[] | undefined>(() => {
           :validator="validateDeviceName_" validateFailedMsg="More than 1 chars required"
           thingBeingEdited="Device Name" />
       </div>
+      <div class="col-auto">
+        <q-btn
+          outline
+          no-caps
+          dense
+          size="sm"
+          padding="2px 8px"
+          color="primary"
+          :loading="isInspecting"
+          @click="inspectDevice"
+        >
+          Inspect
+          <template v-slot:loading>
+            <q-spinner size="1em" class="q-mr-xs" /> Inspecting...
+          </template>
+          <q-tooltip
+            >Ping it and scan its ports now, to know better what it is and how
+            it is connected</q-tooltip
+          >
+        </q-btn>
+      </div>
     </div>
     <div class="row" v-if="aliases && aliases.length >= 1">
       <div class="col-3">{{ PluralizeNoun('Alias', aliases.length) }}</div>
@@ -506,16 +551,18 @@ const aliases = computed<string[] | undefined>(() => {
       <div class="col-3">Watch</div>
       <div class="col">
         <q-toggle v-if="props.allowEdit" dense :model-value="watched" @update:model-value="notifyOfDeviceWatchEdit_" />
-        <span class="text-grey-8 q-ml-sm">{{
+        <span class="text-grey-8" :class="{ 'q-ml-sm': props.allowEdit }">{{
           watched
             ? 'Probed with every measurement burst: its round-trip time and loss are among its measurements'
             : 'Probe it with every measurement burst, as a gateway is, to chart its round-trip time and loss'
         }}</span>
       </div>
     </div>
+    <!-- one inside a computer (a docker container) is on neither a wire nor Wi-Fi -->
     <div
-      class="row items-center"
-      v-if="props.allowEdit || currentDevice.userOverrides?.connection"
+      class="row"
+      :class="{ 'items-center': props.allowEdit }"
+      v-if="props.allowEdit || connection || !hostInternalOn_"
     >
       <div class="col-3">Connection</div>
       <div class="col">
@@ -533,10 +580,26 @@ const aliases = computed<string[] | undefined>(() => {
           :model-value="connection"
           @update:model-value="notifyOfDeviceConnectionEdit_"
         />
-        <span v-else>{{
-          kConnections_.find((c) => c.value === connection)?.label
-        }}</span>
-        <HostText v-if="props.allowEdit && guessText" class="text-grey-8 q-ml-sm" :text="guessText" :host="host_" />
+        <span v-else-if="connection"
+          >{{ kConnections_.find((c) => c.value === connection)?.label }}
+          <q-icon name="mdi-information-outline" class="text-grey-7 q-ml-xs" />
+          <q-tooltip>You set this, on the device's own page</q-tooltip></span
+        >
+        <span v-if="showsGuess_ && guess" :class="{ 'q-ml-sm': props.allowEdit }"
+          ><!-- beside the choices, it could be taken for the one made
+          --><template v-if="props.allowEdit">{{
+            guess.label ? `WTF guesses ${guess.label}` : 'WTF cannot tell'
+          }}</template
+          ><template v-else>{{ guess.label ?? 'Not known' }}</template>
+          <q-icon name="mdi-information-outline" class="text-grey-7 q-ml-xs" />
+          <q-tooltip max-width="30em">{{ guess.why }}</q-tooltip></span
+        >
+        <span
+          v-else-if="showsGuess_ && fetchingForGuess_"
+          class="text-grey-8"
+          :class="{ 'q-ml-sm': props.allowEdit }"
+          >loading...</span
+        >
       </div>
     </div>
     <div class="row" v-if="currentDevice.type">
@@ -705,9 +768,6 @@ const aliases = computed<string[] | undefined>(() => {
     <div class="row">
       <div class="col-3">Open Ports</div>
       <div class="col">
-        <q-btn class="smallBtnMargin" elevation="2" dense size="sm" @click="rescanDevice" :disabled="isRescanning">
-          {{ isRescanning ? '**SCANNING**' : 'Rescan' }}
-        </q-btn>
         <span v-if="currentDevice.openPorts">{{
           currentDevice.openPorts.join(', ')
         }}</span>
@@ -763,10 +823,5 @@ const aliases = computed<string[] | undefined>(() => {
 <style scoped lang="scss">
 .list-items {
   padding-right: 1em;
-}
-
-.smallBtnMargin {
-  margin-left: 1em;
-  margin-right: 1em;
 }
 </style>

@@ -197,7 +197,9 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices {
 
     public:
         /**
-         *  curl  http://localhost/api/v1/operations/scan/FullRescan?device=ID
+         *  curl  http://localhost/api/v1/operations/scan/FullRescan?deviceID=ID
+         *
+         *  Returns false if it could not: WTF has not seen the device since it started.
          */
         virtual DataExchange::VariantValue Operation_Scan_FullRescan (const String& deviceID) const = 0;
 

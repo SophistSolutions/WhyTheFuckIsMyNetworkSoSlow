@@ -897,7 +897,7 @@ const WebServiceMethodDescription WebServer::Rep_::kOperations_{
         "/operations/dns/calculate-negative-lookup-time[&samples=uint]?"sv,
         "/operations/dns/lookup[&name=string]"sv,
         "/operations/dns/calculate-score; returns number 0 (worst) to 1.0 (best)"sv,
-        "/operations/scan/FullRescan?deviceID=ID; clears found ports for deviceID, and immediately rescans before returning; returns summary"sv,
+        "/operations/scan/FullRescan?deviceID=ID; pings deviceID 20 times (its details' pings, where WTF is on a wire), clears its found ports, and scans its ports again, all before returning: up to a minute or two. Returns false if it could not: WTF has not seen the device since it started"sv,
         "/operations/scan/Scan?addr=hostOrIPAddr; doesn't affect internal structures, and just runs scan process on given IP and returns result"sv,
     },
 };

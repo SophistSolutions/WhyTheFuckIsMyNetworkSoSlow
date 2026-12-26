@@ -303,13 +303,15 @@ export async function fetchNetworkInterfaceHistory(
   );
 }
 
-export async function rescanDevice(deviceID: string): Promise<void> {
+// false: it could not, as WTF has not seen the device since it started
+export async function rescanDevice(deviceID: string): Promise<boolean> {
   try {
     const response: Response = await fetch_(
       `${gRuntimeConfiguration.API_ROOT}/api/v1/operations/scan/FullRescan?deviceID=${deviceID}`,
       kFetchOptions_
     );
     throwIfError_(response);
+    return (await response.json()) !== false;
   } catch (e) {
     Logger.error(e);
     throw e;

@@ -204,6 +204,13 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel {
 
     public:
         /**
+         *  Call after a rescan of a device (Discovery::DevicesMgr::ReScan) asked for by a client: so its next GetDevice shows
+         *  what the rescan found.
+         */
+        nonvirtual void NoteDeviceRescanned () const;
+
+    public:
+        /**
          *  How the network GetNetwork (id) returns is doing now, from its GetNetworkRecentMeasurements: each hop on the way
          *  out and each device watched on it, judged against its usual round trip (DBAccess::Mgr::GetRoundTripAverages) - nullopt
          *  if there is no such network

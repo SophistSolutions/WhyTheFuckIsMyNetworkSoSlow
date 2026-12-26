@@ -43,6 +43,7 @@ import {
   burstsOf,
   groupByGaps,
   inTrouble,
+  layerFromPings,
   layersOf,
   ownLink,
   pastBlocks,
@@ -328,8 +329,13 @@ function knownLayer_(h: IProbedHealth): LayerKind | undefined {
   }
   return undefined; // 'Both' too: each of its addresses is guessed
 }
+function pingsSay_(h: IProbedHealth): LayerKind | undefined {
+  const address = h.targets?.[0] ?? '';
+  return layerFromPings(deviceAt_(address), address);
+}
 const layers = computed(
-  () => health.value && layersOf(health.value, own.value, knownLayer_)
+  () =>
+    health.value && layersOf(health.value, own.value, knownLayer_, pingsSay_)
 );
 const layerStatuses = computed(() =>
   health.value && layers.value
@@ -523,7 +529,7 @@ const lastDay = computed((): ILastDay_ | undefined => {
   const text = (status: HealthStatus, trouble: string[]) =>
     [kStatusWords_[status].toLowerCase(), ...trouble].join('\n');
   const judge = (key: 'wifi' | 'base') => (h: INetworkHealth) => {
-    const ofThen = layersOf(h, own.value, knownLayer_);
+    const ofThen = layersOf(h, own.value, knownLayer_, pingsSay_);
     const status = statusesOf(h, ofThen, own.value)[key];
     // on Wi-Fi alone, the way to the router is the Wi-Fi's
     const hops = h.hops.filter(

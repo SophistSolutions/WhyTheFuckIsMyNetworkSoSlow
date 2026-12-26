@@ -610,6 +610,25 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
         optional<Set<String>> fOpenPorts;
 
         /**
+         *  How the device answered WTF's latest pings of one of its addresses. Only pings sent over a wire count, so that the
+         *  times tell how the device itself is connected: one on a wire answers in well under a millisecond, at least at times,
+         *  and hardly ever takes long.
+         */
+        struct PingsType {
+            unsigned int     fSent{};
+            unsigned int     fAnswered{};
+            optional<double> fMin; ///< the quickest answer, in milliseconds - none, if none came
+            optional<double> fP90; ///< the 90th percentile: only a tenth took longer
+
+            static const DataExchange::ObjectVariantMapper kMapper;
+        };
+
+        /**
+         *  By address - none pinged so, missing
+         */
+        optional<Mapping<InternetAddress, PingsType>> fPings;
+
+        /**
          *  This comes from the SSDP presentation url. Its a URL which can be used by a UI and web-browser to
          * 'open' the device and view/control it.
          */

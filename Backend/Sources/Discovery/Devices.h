@@ -22,6 +22,7 @@
 #include "../Common/PrioritizedName.h"
 
 #include "Networks.h"
+#include "PortScanner.h"
 
 /**
  *  \note Design Note
@@ -139,8 +140,14 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
             bool operator== (const SeenType&) const = default;
 #endif
         };
-        SeenType                  fSeen;
-        optional<Set<String>>     fOpenPorts;
+        SeenType              fSeen;
+        optional<Set<String>> fOpenPorts;
+
+        /**
+         *  The latest pings of each address this machine reaches over a wire (@see WebServices::Model::Device::fPings).
+         */
+        Mapping<InternetAddress, PingTimes> fPings;
+
         optional<URI>             fIcon;
         optional<Manufacturer>    fManufacturer;
         optional<URI>             fPresentationURL;
@@ -192,6 +199,9 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
                 return false;
             }
             if (fOpenPorts != rhs.fOpenPorts) {
+                return false;
+            }
+            if (fPings != rhs.fPings) {
                 return false;
             }
             if (fIcon != rhs.fIcon) {

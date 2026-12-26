@@ -6,6 +6,7 @@
 
 #include "Stroika/Frameworks/StroikaPreComp.h"
 
+#include "Stroika/Foundation/Containers/Sequence.h"
 #include "Stroika/Foundation/Containers/Set.h"
 #include "Stroika/Foundation/IO/Network/InternetAddress.h"
 
@@ -17,6 +18,7 @@
 namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
 
     using Characters::String;
+    using Containers::Sequence;
     using Containers::Set;
 
     // @todo add list of SCANNED ports, ToString () method
@@ -54,6 +56,17 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Discovery {
      *  Don't throw on network errors, just report back a set of successfully scanned (known now open) ports.
      */
     PortScanResults ScanPorts (const IO::Network::InternetAddress& ia, const optional<ScanOptions>& options = nullopt);
+
+    /**
+     *  Pings' round-trip times in milliseconds, oldest first: nullopt for one not answered.
+     */
+    using PingTimes = Sequence<optional<double>>;
+
+    /**
+     *  Ping ia count times, a quarter of a second apart - but just once if that one is not answered, as most often nothing is
+     *  there. Empty if this process cannot ping at all (@see Frameworks::NetworkMonitor::Ping::Pinger).
+     */
+    PingTimes PingRepeatedly (const IO::Network::InternetAddress& ia, unsigned int count);
 
 }
 

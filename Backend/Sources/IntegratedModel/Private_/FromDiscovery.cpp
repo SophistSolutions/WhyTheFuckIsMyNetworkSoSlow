@@ -103,6 +103,20 @@ namespace {
         newDev.fSeen.fUDP       = d.fSeen.fUDP;
         Assert (newDev.fSeen.EverSeen ()); // for now don't allow 'discovering' a device without having some initial data for some activity
         newDev.fOpenPorts = d.fOpenPorts;
+        if (not d.fPings.empty ()) {
+            Mapping<InternetAddress, Device::PingsType> pings;
+            for (const auto& [address, times] : d.fPings) {
+                vector<double> answered = times.Map<vector<double>> ([] (const optional<double>& t) { return t; }); // those that are
+                ranges::sort (answered);
+                Device::PingsType p{.fSent = static_cast<unsigned int> (times.size ()), .fAnswered = static_cast<unsigned int> (answered.size ())};
+                if (not answered.empty ()) {
+                    p.fMin = answered.front ();
+                    p.fP90 = answered[(answered.size () * 9 + 9) / 10 - 1]; // the nearest rank
+                }
+                pings.Add (address, p);
+            }
+            newDev.fPings = pings;
+        }
         for (const auto& i : d.fAttachedNetworks) {
             constexpr bool            kIncludeLinkLocalAddresses_{Discovery::kIncludeLinkLocalAddressesInDiscovery};
             constexpr bool            kIncludeMulticastAddreses_{Discovery::kIncludeMulticastAddressesInDiscovery};

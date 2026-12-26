@@ -798,6 +798,32 @@ namespace {
 
 namespace {
     /*
+     *  Whether this machine reaches ia over a wire, with no router between them: only then does how fast ia answers a ping
+     *  tell how ia itself is connected. With both a wire and Wi-Fi to that network, the OS uses the wire.
+     */
+    bool ReachedOverAWire_ (const InternetAddress& ia)
+    {
+        constexpr Time::DurationSeconds kAllowedStaleness_ = 1min;
+        return NetworkInterfacesMgr::sThe.CollectActiveNetworkInterfaces (kAllowedStaleness_).Any ([&] (const NetworkInterface& i) {
+            return i.fType == NetworkInterface::Type::eEthernet and i.fHostInternal != true and not i.fBindings.fAddresses.Contains (ia) and
+                   i.fBindings.fAddressRanges.Any ([&] (const CIDR& c) { return c.GetRange ().Contains (ia); });
+        });
+    }
+
+    // Keep the latest of what is known of ia and times - enough to tell a wire from Wi-Fi, few enough that a change shows in minutes
+    void PatchPings_ (DiscoveryInfo_* d, const InternetAddress& ia, const PingTimes& times)
+    {
+        constexpr size_t kKeep_ = 30;
+        if (times.empty ()) {
+            return;
+        }
+        PingTimes all = d->fPings.LookupValue (ia) + times;
+        d->fPings.Add (ia, PingTimes{all.Skip (all.size () > kKeep_ ? all.size () - kKeep_ : 0)});
+    }
+}
+
+namespace {
+    /*
      ********************************************************************************
      *************************** MyDeviceDiscoverer_ ********************************
      ********************************************************************************
@@ -1549,21 +1575,16 @@ namespace {
                         DbgTrace ("Port scanning on existing device {} (addr {}) returned these ports: {}"_f, deviceID, ia, scanResults.fDiscoveredOpenPorts);
 #endif
 
-                        {
-                            // also add check for ICMP PING
-                            try {
-                                // in the try, as making it throws where this process may not ping: the port scan's results still count
-                                Frameworks::NetworkMonitor::Ping::Pinger p{ia};
-                                auto                                     r = p.RunOnce (); //incomplete
-                                // @todo document TTL arg to Pinger...
-                                scanResults.fDiscoveredOpenPorts.Add (L"icmp:ping"sv);
-                            }
-                            catch (...) {
-                            }
+                        // several where the times tell something, and one elsewhere, just to see whether it answers
+                        bool      timed = ReachedOverAWire_ (ia);
+                        PingTimes pings = PingRepeatedly (ia, timed ? 5 : 1);
+                        if (pings.Any ([] (const optional<double>& p) { return p.has_value (); })) {
+                            scanResults.fDiscoveredOpenPorts.Add ("icmp:ping"sv);
+                            scanResults.fIncludedICMP = true;
                         }
 
                         // then flag found device and when via random pings/portscan, and record portscan result.
-                        if (not scanResults.fDiscoveredOpenPorts.empty ()) {
+                        if (not scanResults.fDiscoveredOpenPorts.empty () or (timed and not pings.empty ())) {
                             optional<DiscoveryInfo_> stored =
                                 StoreMerged_ (deviceID, [&] (const optional<DiscoveryInfo_>& match) -> optional<DiscoveryInfo_> {
                                     if (not match) {
@@ -1573,6 +1594,9 @@ namespace {
                                     DiscoveryInfo_ di = *match;
                                     Memory::AccumulateIf (&di.fOpenPorts, scanResults.fDiscoveredOpenPorts);
                                     PatchSeen_ (&di, scanResults);
+                                    if (timed) {
+                                        PatchPings_ (&di, ia, pings);
+                                    }
                                     di.PatchDerivedFields ();
 #if qStroika_Foundation_Debug_AssertionsChecked
                                     di.fDebugProps.Add (L"Updated-By-KnownDevicePortScanner_-At", DateTime::Now ());
@@ -1773,11 +1797,28 @@ void Discovery::DevicesMgr::ReScan (const GUID& deviceID)
             AssertNotReached ();
         }
     };
+    auto replacePings = [] (const GUID& deviceID, const InternetAddress& ia, const PingTimes& pings) {
+        (void)StoreMerged_ (deviceID, [&] (const optional<DiscoveryInfo_>& match) -> optional<DiscoveryInfo_> {
+            if (not match) {
+                return nullopt;
+            }
+            DiscoveryInfo_ di = *match;
+            // the user may ask because the device was just plugged in, so none from before - but an answer missed tells nothing new
+            if (pings.Any ([] (const optional<double>& p) { return p.has_value (); })) {
+                di.fPings.RemoveIf (ia);
+            }
+            PatchPings_ (&di, ia, pings);
+            return di;
+        });
+    };
 
     DiscoveryInfo_ initialDeviceInfo = findDeviceInfoAndClearFoundPorts (deviceID);
     // now now just run scan using limited portscan API
     // but redo scanning one at a time so I can SHOW results immediately, as they appear
     for (const auto& ia : initialDeviceInfo.GetInternetAddresses ()) {
+        if (ReachedOverAWire_ (ia)) {
+            replacePings (deviceID, ia, PingRepeatedly (ia, 20)); // 5 seconds, and first: the ports can take a minute
+        }
         PortScanResults results = ScanPorts (ia, ScanOptions{ScanOptions::eFull});
         addOpenPorts (deviceID, results);
     }

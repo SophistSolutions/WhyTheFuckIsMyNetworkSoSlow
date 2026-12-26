@@ -1013,15 +1013,16 @@ double WSImpl::Operation_DNS_CalculateScore () const
 DataExchange::VariantValue WSImpl::Operation_Scan_FullRescan (const String& deviceID) const
 {
     Debug::TraceContextBumper                       ctx{"WSImpl::Operation_Scan_FullRescan"};
-    DataExchange::VariantValue                      x;
     Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
     GUID useDeviceID = ClientErrorException::TreatExceptionsAsClientError ([&] () { return GUID{deviceID}; });
     // @todo if the device has no dynamic device (cuz it hasn't been discovered - yet) - we don't force an attempt to rediscover
     // because Discovery::DevicesMgr doesn't have API for this. Maybe add one --LGP 2022-06-22
     if (auto useDevID = IntegratedModel::Mgr::sThe.GetCorrespondingDynamicDeviceID (useDeviceID)) {
         Discovery::DevicesMgr::sThe.ReScan (*useDevID);
+        IntegratedModel::Mgr::sThe.NoteDeviceRescanned ();
+        return true;
     }
-    return x;
+    return false;
 }
 
 DataExchange::VariantValue WSImpl::Operation_Scan_Scan (const String& addr) const

@@ -748,9 +748,45 @@ const DataExchange::ObjectVariantMapper Model::Device::UserOverridesType::kMappe
 
 /*
  ********************************************************************************
+ ************************** Model::Device::PingsType ****************************
+ ********************************************************************************
+ */
+const DataExchange::ObjectVariantMapper Model::Device::PingsType::kMapper = [] () {
+    ObjectVariantMapper mapper;
+    mapper.AddCommonType<optional<double>> ();
+    mapper.AddClass<PingsType> ({
+        {"sent"sv, &PingsType::fSent},
+        {"answered"sv, &PingsType::fAnswered},
+        {"min"sv, &PingsType::fMin},
+        {"p90"sv, &PingsType::fP90},
+    });
+    return mapper;
+}();
+
+/*
+ ********************************************************************************
  ********************************* Model::Device ********************************
  ********************************************************************************
  */
+namespace {
+    // The later pings, once there are enough of them to tell something; till then, those with more answers
+    void MergePings_ (optional<Mapping<InternetAddress, Device::PingsType>>* merged, const optional<Mapping<InternetAddress, Device::PingsType>>& later)
+    {
+        constexpr unsigned int kEnough_ = 5;
+        if (not later) {
+            return;
+        }
+        Mapping<InternetAddress, Device::PingsType> result = NullCoalesce (*merged);
+        for (const auto& [address, pings] : *later) {
+            if (optional<Device::PingsType> before = result.Lookup (address);
+                not before or pings.fAnswered >= kEnough_ or pings.fAnswered >= before->fAnswered) {
+                result.Add (address, pings);
+            }
+        }
+        *merged = result;
+    }
+}
+
 const ObjectVariantMapper Device::kMapper = [] () {
     ObjectVariantMapper mapper;
 
@@ -790,6 +826,9 @@ const ObjectVariantMapper Device::kMapper = [] () {
         {"localAddresses"sv, &NetworkAttachmentInfo::localAddresses},
     });
     mapper.AddCommonType<Mapping<GUID, NetworkAttachmentInfo>> ();
+    mapper += PingsType::kMapper;
+    mapper.AddCommonType<Mapping<InternetAddress, PingsType>> ();
+    mapper.AddCommonType<optional<Mapping<InternetAddress, PingsType>>> ();
 
     mapper.AddClass<Device> ({
         {"id"sv, &Device::fID},
@@ -797,6 +836,7 @@ const ObjectVariantMapper Device::kMapper = [] () {
         {"type"sv, &Device::fTypes},
         {"seen"sv, &Device::fSeen},
         {"openPorts"sv, &Device::fOpenPorts},
+        {"pings"sv, &Device::fPings},
         {"icon"sv, &Device::fIcon},
         {"manufacturer"sv, &Device::fManufacturer},
         {"attachedNetworks"sv, &Device::fAttachedNetworks},
@@ -850,6 +890,7 @@ Device Device::Merge (const Device& baseDevice, const Device& priorityDevice)
     Memory::CopyToIf (&merged.fManufacturer, priorityDevice.fManufacturer);
     merged.fAttachedNetworks.AddAll (priorityDevice.fAttachedNetworks); // @todo perhaps should MERGE these details...
     Memory::AccumulateIf (&merged.fOpenPorts, priorityDevice.fOpenPorts);
+    MergePings_ (&merged.fPings, priorityDevice.fPings);
     Memory::CopyToIf (&merged.fPresentationURL, priorityDevice.fPresentationURL);
     Memory::AccumulateIf (&merged.fAttachedNetworkInterfaces, priorityDevice.fAttachedNetworkInterfaces);
     Memory::CopyToIf (&merged.fOperatingSystem, priorityDevice.fOperatingSystem);

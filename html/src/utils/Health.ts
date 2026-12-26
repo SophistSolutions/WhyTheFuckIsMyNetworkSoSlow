@@ -4,7 +4,7 @@
  *  Wi-Fi), the verdict's words, the colors, and the bursts of the last hour for a sparkline, from the samples
  *  (GET .../measurements/recent).
  */
-import { DeviceConnection, IDevice } from 'src/models/device/IDevice';
+import { DeviceConnection, IDevice, IPings } from 'src/models/device/IDevice';
 import {
   HealthStatus,
   IMeasurementRecent,
@@ -102,6 +102,77 @@ function answersAsWired_(h: IProbedHealth | undefined): boolean | undefined {
   return h?.usual === undefined ? undefined : h.usual < kWiredBelowMS_;
 }
 
+// ms, of a device's latest pings: only one on a wire ever answers in under the first; and only one on Wi-Fi now and then
+// takes over the last, while one on a wire hardly ever takes over the middle one
+const kOnlyWiredBelowMS_ = 0.5;
+const kMostlyWiredBelowMS_ = 5;
+const kOnlyWiFiAboveMS_ = 10;
+
+const kCertainties_ = ['almost certainly', 'probably', 'perhaps'] as const; // the surest first
+type Certainty_ = (typeof kCertainties_)[number];
+
+function pingTimeText_(ms: number): string {
+  return ms < 0.1 ? 'under 0.1' : ms.toFixed(ms < 10 ? 1 : 0);
+}
+
+interface IPingsGuess_ {
+  wired: boolean;
+  certainty: Certainty_;
+  why: string;
+}
+
+// Wired or Wi-Fi, from the latest pings of one address: none if it answered none
+function guessFromPings_(p: IPings): IPingsGuess_ | undefined {
+  if (p.min === undefined || p.p90 === undefined) {
+    return undefined;
+  }
+  const wired = p.min < kOnlyWiredBelowMS_ || p.p90 < kMostlyWiredBelowMS_;
+  const clear = wired ? p.min < kOnlyWiredBelowMS_ : p.p90 >= kOnlyWiFiAboveMS_;
+  const [from, to] = [pingTimeText_(p.min), pingTimeText_(p.p90)];
+  // Wi-Fi takes more answers, as only a wire gives a very quick one, but anything can give a slow one
+  return {
+    wired,
+    certainty:
+      clear && p.answered >= (wired ? 5 : 10)
+        ? 'almost certainly'
+        : clear || p.answered >= 10
+        ? 'probably'
+        : 'perhaps',
+    why: `it answered ${p.answered} of ${p.sent} pings, ${
+      from === to ? `in ${from}` : `most in ${from} to ${to}`
+    } ms`,
+  };
+}
+
+// The layer a device's pings put one of its addresses in - none if they do not make it clear
+export function layerFromPings(
+  device: IDevice | undefined,
+  address: string
+): LayerKind | undefined {
+  const pings = device?.pings?.[address];
+  const g = pings && guessFromPings_(pings);
+  return g?.certainty === 'almost certainly'
+    ? g.wired
+      ? 'Wired'
+      : 'WiFi'
+    : undefined;
+}
+
+// Whether this machine reaches its router as over a wire all the way. If not - e.g. a wire to a mesh's satellite - every round
+// trip has something slower in it, and tells little of the device pinged. The router's own pings can show it even where its
+// usual round trip is long, as when this machine is busy.
+function routerAnswersAsWired_(
+  health: INetworkHealth,
+  pingsSay: (h: IProbedHealth) => LayerKind | undefined
+): boolean {
+  const g = health.hops.find((h) => h.kind === 'Gateway');
+  return (
+    g !== undefined &&
+    (pingsSay(g) === 'Wired' ||
+      (g.usual ?? g.soFar ?? g.roundTrip ?? Infinity) < kWiredBelowMS_)
+  );
+}
+
 // How this machine itself is on the network: by a wire, by Wi-Fi, or both
 export interface IOwnLink {
   wired: boolean;
@@ -161,7 +232,7 @@ const kAccessPointNames_ =
 
 // The devices taken to be access points, by ID, each with why: those that say so over SSDP; those whose maker and name both
 // suggest it; and the one this machine's Wi-Fi is connected to - its address there (its BSSID) is within a few numbers of its
-// wired port's, as a maker numbers one box's ports in a row. {host} in a why is the machine WTF runs on: shown by HostText.
+// wired port's, as a maker numbers one box's ports in a row. {host} in a why is the machine WTF runs on.
 function guessAccessPoints_(
   devices: IDevice[],
   recent: IMeasurementRecent[]
@@ -225,9 +296,11 @@ export function accessPoints(
   return result;
 }
 
-// What WTF makes of a device's connection by itself, and why. The words follow "WTF guesses X: " or "WTF cannot tell: "
+// What WTF makes of a device's connection by itself, and why. The words follow "WTF guesses X, certainty: " or "WTF cannot
+// tell: "
 export interface IConnectionGuess {
   connection?: DeviceConnection; // none: it cannot tell
+  certainty?: Certainty_;
   why: string;
 }
 
@@ -238,12 +311,48 @@ export interface IMeasuredNetwork {
   recent: IMeasurementRecent[];
 }
 
-// From its usual round trip on a network, as layersOf does
+// From how soon it answers pings on a network
 function guessFromTimes_(
   device: IDevice,
-  network: IMeasuredNetwork
+  network: IMeasuredNetwork,
+  devices: IDevice[]
 ): IConnectionGuess {
   const own = ownLink(network.recent);
+  const gateway = network.health.hops.find((h) => h.kind === 'Gateway');
+  const pingsSay = (h: IProbedHealth) => {
+    const address = h.targets?.[0] ?? '';
+    const at = devices.find((d) =>
+      d.attachedNetworks?.[network.id]?.localAddresses?.includes(address)
+    );
+    return layerFromPings(at, address);
+  };
+  const slowToAll =
+    own.wired && !routerAnswersAsWired_(network.health, pingsSay);
+  const addresses = device.attachedNetworks?.[network.id]?.localAddresses ?? [];
+  const pings = addresses.flatMap((a) => device.pings?.[a] ?? []);
+  const guesses = pings
+    .flatMap((p) => {
+      const g = guessFromPings_(p);
+      return g && (g.wired || !slowToAll) ? [g] : [];
+    })
+    .sort(
+      (a, b) =>
+        kCertainties_.indexOf(a.certainty) - kCertainties_.indexOf(b.certainty)
+    );
+  if (guesses.length > 0) {
+    const surest = guesses[0];
+    // both only if each is clear, as a guess less sure may just be wrong
+    const other = guesses.find(
+      (g) => g.wired !== surest.wired && g.certainty === 'almost certainly'
+    );
+    return {
+      connection: other ? 'Both' : surest.wired ? 'Wired' : 'Wi-Fi',
+      certainty: surest.certainty,
+      why: other
+        ? `${surest.why}; at its other address, ${other.why}`
+        : surest.why,
+    };
+  }
   if (!own.wired) {
     return {
       why: own.wifi
@@ -251,27 +360,28 @@ function guessFromTimes_(
         : 'it measures from {host}, and does not know how that is connected',
     };
   }
-  const gateway = network.health.hops.find((h) => h.kind === 'Gateway');
-  if (answersAsWired_(gateway) === false) {
+  if (slowToAll) {
     return { why: 'your router answers too slowly for ping times to say' };
   }
-  const addresses = device.attachedNetworks?.[network.id]?.localAddresses ?? [];
   const probed = [gateway, ...(network.health.watchedDevices ?? [])].filter(
     (h) => h?.targets?.some((t) => addresses.includes(t))
   );
-  if (probed.length === 0 && !device.userOverrides?.watch) {
-    return { why: 'it times only the devices you watch' };
-  }
   const usuals = probed.flatMap((h) =>
     h?.usual === undefined ? [] : [h.usual]
   );
-  if (usuals.length === 0 || gateway?.usual === undefined) {
-    return { why: 'it needs a day of measurements first' };
+  if (usuals.length === 0) {
+    return {
+      why:
+        pings.length > 0
+          ? 'the device has not answered a ping lately'
+          : 'it has not pinged the device yet - Inspect does so now',
+    };
   }
   const wired = usuals.filter((u) => u < kWiredBelowMS_).length;
   return {
     connection:
       wired === usuals.length ? 'Wired' : wired === 0 ? 'Wi-Fi' : 'Both',
+    certainty: 'probably',
     why: `the device usually answers a ping in ${usuals
       .map((u) => u.toFixed(1))
       .join(' and ')} ms`,
@@ -288,7 +398,7 @@ export function guessConnection(
 ): IConnectionGuess {
   const measured = networks.filter((n) => n.health.status !== 'None');
   if (measured.length === 0) {
-    return { why: 'it is not measuring a network the device is on' };
+    return { why: "it has not measured the device's network lately" };
   }
   if (device.id === hostID) {
     const links = measured.map((n) => ownLink(n.recent));
@@ -305,7 +415,7 @@ export function guessConnection(
       return { connection: 'Access-Point', why };
     }
   }
-  const guesses = measured.map((n) => guessFromTimes_(device, n));
+  const guesses = measured.map((n) => guessFromTimes_(device, n, devices));
   return guesses.find((g) => g.connection) ?? guesses[0];
 }
 
@@ -362,21 +472,25 @@ function judgeLayer_(kind: LayerKind, devices: IProbedHealth[]): ILayer {
 }
 
 /*
- *  The watched devices by layer: the one known has, or else a guess, from ping times, of wired or Wi-Fi. That needs this
- *  machine on a wire, and its router answering as over one: else every round trip has something slower in it, and tells
- *  nothing of the device.
+ *  The watched devices by layer: the one known has, or else a guess, from ping times, of wired or Wi-Fi - the device's own
+ *  pings (pingsSay), or its usual round trip. That needs this machine on a wire, and its router answering as over one.
  */
 export function layersOf(
   health: INetworkHealth,
   own: IOwnLink,
-  known: (h: IProbedHealth) => LayerKind | undefined
+  known: (h: IProbedHealth) => LayerKind | undefined,
+  pingsSay: (h: IProbedHealth) => LayerKind | undefined
 ): Record<LayerKind, ILayer> {
-  const canGuess =
-    own.wired &&
-    answersAsWired_(health.hops.find((h) => h.kind === 'Gateway')) === true;
+  const canGuess = own.wired && routerAnswersAsWired_(health, pingsSay);
   const guess = (h: IProbedHealth): LayerKind => {
-    const wired = canGuess ? answersAsWired_(h) : undefined;
-    return wired === undefined ? 'NotKnown' : wired ? 'Wired' : 'WiFi';
+    if (!canGuess) {
+      return 'NotKnown';
+    }
+    const wired = answersAsWired_(h);
+    return (
+      pingsSay(h) ??
+      (wired === undefined ? 'NotKnown' : wired ? 'Wired' : 'WiFi')
+    );
   };
   const kindOf = (h: IProbedHealth) => known(h) ?? guess(h);
   const judge = (kind: LayerKind) =>

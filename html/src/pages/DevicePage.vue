@@ -69,8 +69,8 @@ async function onDetails_(action: (details: any) => void) {
   }
   action(deviceDetails.value);
 }
-function doReScan() {
-  void onDetails_((d) => d?.rescanDevice());
+function doInspect() {
+  void onDetails_((d) => d?.inspectDevice());
 }
 function doEditName() {
   void onDetails_((d) => d?.editName());
@@ -97,7 +97,7 @@ watch(
           onClick: doEditNotes,
           dividerAfter: true,
         },
-        { name: "Re-Scan this device", enabled: true, onClick: doReScan },
+        { name: "Inspect this device", enabled: true, onClick: doInspect },
       ]);
     }
   },
