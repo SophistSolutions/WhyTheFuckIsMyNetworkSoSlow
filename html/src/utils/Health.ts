@@ -13,6 +13,7 @@ import {
   IProbedHealth,
   MeasurementKind,
 } from 'src/models/IMeasurements';
+import { INetwork } from 'src/models/network/INetwork';
 
 // The hops on the way out, then DNS - which is not one, but is judged as they are
 export type HopKind = 'Gateway' | 'ISP' | 'Internet' | 'DNS';
@@ -309,6 +310,7 @@ export interface IMeasuredNetwork {
   id: string;
   health: INetworkHealth;
   recent: IMeasurementRecent[];
+  justStarted?: boolean; // WTF began measuring it only minutes ago
 }
 
 // From how soon it answers pings on a network
@@ -398,7 +400,11 @@ export function guessConnection(
 ): IConnectionGuess {
   const measured = networks.filter((n) => n.health.status !== 'None');
   if (measured.length === 0) {
-    return { why: "it has not measured the device's network lately" };
+    return {
+      why: networks.some((n) => n.justStarted)
+        ? "it has just started measuring the device's network (first results within about 5 minutes)"
+        : "it has not measured the device's network lately",
+    };
   }
   if (device.id === hostID) {
     const links = measured.map((n) => ownLink(n.recent));
@@ -575,13 +581,32 @@ export function zoomedTo(
   };
 }
 
+// When WTF first saw a network (ms since the epoch): it measured nothing there before then
+export function measuringSince(network?: INetwork): number | undefined {
+  return network?.seen?.lowerBound?.getTime();
+}
+
+// Whether that was less than ms ago
+export function measuringFor(
+  network: INetwork | undefined,
+  ms: number
+): boolean {
+  const since = measuringSince(network);
+  return since !== undefined && Date.now() - since < ms;
+}
+
+// This soon after, the first results and the first of the past may still be on their way: WTF measures every 5 minutes
+export const kJustStartedMS = 10 * 60 * 1000;
+
 // The last 24 hours in blocks, the last still in progress - or those of span, up to now: judge says how one's health was, and
 // what of it is worth saying. now: the health now, which is that last one's - so it always agrees with what is said beside it.
+// since: when WTF began measuring the network (measuringSince).
 export function pastBlocks(
   past: INetworkPastHealth[],
   now: INetworkHealth,
   judge: (h: INetworkHealth) => { status: HealthStatus; text: string },
-  span?: ITimes
+  span?: ITimes,
+  since?: number
 ): IPastBlock[] {
   const kBlockMS = 15 * 60 * 1000;
   const byStart = new Map<number, INetworkHealth>(
@@ -601,7 +626,11 @@ export function pastBlocks(
       start === last ? 'Now' : `${timeText(start)} to ${timeText(end)}`;
     const health = byStart.get(start);
     if (health === undefined) {
-      return { start, end, status: 'None', text: `${when}: not measured` };
+      const why =
+        since !== undefined && end <= since
+          ? 'before WTF was measuring this network'
+          : 'not measured';
+      return { start, end, status: 'None', text: `${when}: ${why}` };
     }
     const { status, text } = judge(health);
     return { start, end, status, text: `${when}: ${text}`, health };

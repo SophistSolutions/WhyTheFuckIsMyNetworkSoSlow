@@ -221,14 +221,15 @@ function devicesTrouble_(layer: ILayer, parts: INetworkParts): string[] {
 
 /*
  *  The last 24 hours of a layer (or the times of span), judged as it is now - with the devices where they are now, and this
- *  machine linked as it is now: what is stored does not say. now: the health now (parts' own).
+ *  machine linked as it is now: what is stored does not say. now: the health now (parts' own). since: as pastBlocks.
  */
 export function layerBlocks(
   layer: LayerName,
   past: INetworkPastHealth[],
   now: INetworkHealth,
   parts: INetworkParts,
-  span?: ITimes
+  span?: ITimes,
+  since?: number
 ): IPastBlock[] {
   const judge = (h: INetworkHealth) => {
     const ofThen = layersOf(
@@ -269,7 +270,7 @@ export function layerBlocks(
       text: [kStatusWords[status].toLowerCase() + but, ...trouble].join('\n'),
     };
   };
-  return pastBlocks(past, now, judge, span);
+  return pastBlocks(past, now, judge, span, since);
 }
 
 // The same of one thing probed: find finds it in a health
@@ -277,7 +278,8 @@ export function probedBlocks(
   past: INetworkPastHealth[],
   now: INetworkHealth,
   find: (h: INetworkHealth) => IProbedHealth | undefined,
-  span?: ITimes
+  span?: ITimes,
+  since?: number
 ): IPastBlock[] {
   const judge = (h: INetworkHealth) => {
     const p = find(h);
@@ -290,7 +292,7 @@ export function probedBlocks(
           : troubleText(kStatusWords[status].toLowerCase(), p),
     };
   };
-  return pastBlocks(past, now, judge, span);
+  return pastBlocks(past, now, judge, span, since);
 }
 
 /*

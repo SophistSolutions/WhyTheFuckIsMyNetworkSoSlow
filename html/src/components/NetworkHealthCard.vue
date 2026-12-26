@@ -35,6 +35,9 @@ import {
   burstsOf,
   groupByGaps,
   inTrouble,
+  kJustStartedMS,
+  measuringFor,
+  measuringSince,
   samplesOf,
   statusColor,
   statusesOf,
@@ -151,6 +154,29 @@ const errorText = computed((): string | undefined => {
   } - showing what it said then`;
 });
 
+// WTF began measuring this network only minutes ago, and nothing is judged yet. Asked again with each load.
+const justStarted = computed(
+  () =>
+    answeredAt.value !== undefined &&
+    measuringFor(props.network, kJustStartedMS)
+);
+const starting = computed(
+  () => justStarted.value && health.value?.status === 'None'
+);
+// The strips are still nearly all gray, from before WTF was measuring
+const kMostlyGrayMS_ = 2 * 60 * 60 * 1000;
+const mostlyGray = computed(
+  () =>
+    answeredAt.value !== undefined &&
+    measuringFor(props.network, kMostlyGrayMS_)
+);
+// as healthText, but just after starting, what is not judged is only not judged yet
+function timeText_(h?: IProbedHealth): string {
+  return justStarted.value && (h === undefined || h.status === 'None')
+    ? 'no result yet'
+    : healthText(h);
+}
+
 function targetsText(hop: HopKind, h?: IProbedHealth): string {
   if (hop === 'DNS') {
     return 'uncached name lookup';
@@ -247,7 +273,9 @@ const headline = computed(
     health.value &&
     layers.value &&
     !waiting.value &&
-    verdict(health.value, layers.value, own.value)
+    (starting.value
+      ? { text: 'Just started', status: 'None' as const }
+      : verdict(health.value, layers.value, own.value))
 );
 
 // Watched devices as shown: their names, and how each is doing
@@ -293,7 +321,7 @@ function hopRow_(kind: HopKind): IRow {
     key: kind,
     name: kHopNames[kind],
     status: h?.status ?? 'None',
-    value: healthText(h),
+    value: timeText_(h),
     more: usualText(h),
     title: kind === 'Internet' ? publicHostsTitle_() : limitsTitle(h),
     bursts: burstsOf(
@@ -346,9 +374,11 @@ function ownWiFiRow_(): IRow[] {
       name: "{host}'s Wi-Fi",
       status: toRouter?.status ?? 'None',
       value: toRouter
-        ? healthText(toRouter)
+        ? timeText_(toRouter)
         : typeof ms === 'number'
         ? `${ms.toFixed(1)} ms`
+        : starting.value
+        ? 'no result yet'
         : 'no answer',
       more: toRouter ? usualText(toRouter) : 'to your router',
       title: `Its last round trip to your router, over the Wi-Fi${
@@ -383,9 +413,10 @@ const lastDay = computed((): Record<LayerName, IPastBlock[]> | undefined => {
   ) {
     return undefined;
   }
+  const since = measuringSince(props.network);
   return {
-    wifi: layerBlocks('wifi', then, now, parts.value),
-    base: layerBlocks('base', then, now, parts.value),
+    wifi: layerBlocks('wifi', then, now, parts.value, undefined, since),
+    base: layerBlocks('base', then, now, parts.value, undefined, since),
   };
 });
 
@@ -419,7 +450,11 @@ const sections = computed(() => {
       measuredFrom: own.value.wired,
       status: status.base,
       lastDay: lastDay.value?.base,
-      word: hidden ? 'Not known' : kStatusWords[status.base],
+      word: hidden
+        ? 'Not known'
+        : starting.value
+        ? 'No results yet'
+        : kStatusWords[status.base],
       note: hidden
         ? `seen only through the Wi-Fi ${
             wifiFirst ? 'above' : 'below'
@@ -550,17 +585,32 @@ const ispText = computed(() =>
             <HostText text="measured from {host}" :host="host"
           /></span>
         </div>
+        <div v-if="s.key === 'base' && starting" class="small">
+          WTF has just started measuring this network: first results within
+          about 5 minutes
+        </div>
         <HealthStrip
           v-if="s.lastDay"
           class="q-my-xs"
           :blocks="s.lastDay"
           @pick="(b) => s.key !== 'other' && showThen_(s.key, b)"
         />
+        <!-- with nothing measured now or then, on a network long known, none may be coming (e.g. measuring is off) -->
         <div
-          v-else-if="s.key === 'base' && past?.length === 0"
+          v-else-if="s.key === 'base' && past?.length === 0 && !starting"
           class="small text-grey-7"
         >
-          The last 24 hours will be here in a few minutes: WTF has just started
+          {{
+            health?.status === 'None'
+              ? 'No results yet: if WTF has just started, they take about 5 minutes'
+              : 'The last 24 hours will be here in a few minutes: WTF has just started'
+          }}
+        </div>
+        <div
+          v-if="s.key === 'base' && s.lastDay && mostlyGray"
+          class="small text-grey-7"
+        >
+          The strips are gray for the time before WTF was measuring this network
         </div>
         <div v-if="s.rows.length === 0" class="small text-grey-7">
           {{ s.empty }}

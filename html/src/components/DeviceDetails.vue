@@ -27,7 +27,12 @@ import {
   IsHostInternalDevice,
 } from 'src/models/network/Utils';
 import * as proxyAPI from 'src/proxy/API';
-import { IMeasuredNetwork, guessConnection } from 'src/utils/Health';
+import {
+  IMeasuredNetwork,
+  guessConnection,
+  kJustStartedMS,
+  measuringFor,
+} from 'src/utils/Health';
 import { fetchHost } from 'src/utils/Measurements';
 
 import { useNetStateStore } from 'src/stores/Net-State-store';
@@ -305,7 +310,10 @@ const guess = computed(() => {
   const g = guessConnection(
     device,
     host_.value.id,
-    measuredNetworks_.value,
+    measuredNetworks_.value.map((n) => ({
+      ...n,
+      justStarted: measuringFor(store.getNetwork(n.id), kJustStartedMS),
+    })),
     [device, ...store.getDevices.filter((d) => d.id !== device.id)]
   );
   const label = kConnections_.find((c) => c.value === g.connection)?.label;

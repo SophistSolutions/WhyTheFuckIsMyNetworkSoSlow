@@ -17,7 +17,13 @@ import {
 import { INetwork } from 'src/models/network/INetwork';
 import { GetNetworkName, SortNetworks } from 'src/models/network/Utils';
 import { fetchNetworkHealth, fetchRecentMeasurements } from 'src/proxy/API';
-import { HopKind, IPastBlock, ITimes, LayerKind } from 'src/utils/Health';
+import {
+  HopKind,
+  IPastBlock,
+  ITimes,
+  LayerKind,
+  measuringSince,
+} from 'src/utils/Health';
 import {
   IPoint,
   ISeries,
@@ -324,7 +330,7 @@ export function useProbedRows(of: {
         blocksOf: (day) =>
           x.healthOf &&
           blocksOf(day, (past, now, span) =>
-            probedBlocks(past, now, healthOf, span)
+            probedBlocks(past, now, healthOf, span, measuringSince(network))
           ),
       };
     };
@@ -431,7 +437,7 @@ export function useProbedRows(of: {
 
     const blocksOfLayer = (layer: LayerName) => (day: DateTime) =>
       blocksOf(day, (past, now, span) =>
-        layerBlocks(layer, past, now, parts, span)
+        layerBlocks(layer, past, now, parts, span, measuringSince(network))
       );
     const groups: IProbedGroup[] = [
       {
