@@ -168,7 +168,9 @@ int main (int argc, const char* argv[])
     SignalHandlerRegistry::sThe.SetStandardCrashHandlerSignals (SignalHandler{DefaultLoggingCrashSignalHandler, SignalHandler::Type::eInSignalHandler});
 
     /*
-     *  Ignore SIGPIPE is common practice/helpful in POSIX, but not required by the service manager.
+     *  Ignore SIGPIPE, whose default action would end WTF. Stroika's own sockets do not raise it, but two things here still can:
+     *  libcurl, which does WTF's HTTP requests on Linux and macOS (@see CURLOPT_NOSIGNAL, on its corner cases), and writing to
+     *  stdout or stderr, when that is a pipe whose reader has gone.
      */
 #if qStroika_Platform_POSIX
     SignalHandlerRegistry::sThe.SetSignalHandlers (SIGPIPE, SignalHandlerRegistry::kIGNORED);
