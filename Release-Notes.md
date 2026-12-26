@@ -6,6 +6,107 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
 
 ## History
 
+### 1.0d22 {2026-12-??}
+
+#### TLDR
+- **Upgrading from 1.0d21 (or 1.0d20) starts a new, empty database** (`db-sqlite-v6.db`): what WTF stores about devices
+  and networks has changed. The names, tags and notes you gave them stay in the old one (left on disk, unused).
+- **WTF now measures your network, not just maps it**: every 5 minutes it pings your router, your ISP's first router and
+  a few well-known internet hosts, and times DNS lookups; and it reads this computer's Wi-Fi signal and traffic
+- **The home page says how your network is doing, and where any trouble starts**: the wired network and the way out to
+  the internet, then the Wi-Fi on top of it - each judged against its own usual, with a green, yellow and red strip of
+  its last 24 hours
+- New: a Measurements page - charts of all of that, for today or the last 7 days, for everything together or each device
+- New: watch a device (e.g. a Wi-Fi access point), to have it pinged and judged too
+- New: a Settings page - what to measure, and how often
+- Devices: phones and tablets are shown as such, with Apple and Android logos; WTF guesses whether each device is wired
+  or on Wi-Fi, and says how sure it is; docker containers and the like are hidden unless you ask for them
+- Device and network pages have tabs, with each one's measurements and history
+- WTF answers https too, with a certificate it makes itself unless you give it one
+- Windows: WTF's page opens by itself after the install, and is in the Start menu; other computers on a Private network
+  can open it with no firewall rule to add by hand; Event Viewer shows WTF's messages plainly
+- Stability: WTF could crash soon after a device's address changed, and its pages could wait for minutes when the
+  internet was down - both fixed
+- Use Stroika 3.0d26
+- Known: a phone or laptop with a private (randomized) Wi-Fi address still shows up as a new device whenever that
+  address changes
+- Known: where your router gives one address two names, WTF shows whichever it hears first
+  (https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/115)
+
+#### Change-Details
+
+- Backend
+  - Measurements (new): stored as one document per day
+    - Every 5 minutes (a setting), a burst of 20 pings to each network's routers - over each link, wired and Wi-Fi,
+      where the computer has several - the ISP's first router, three public hosts, and the devices you watch; and DNS
+      lookups of known and made-up names
+    - Every 10 seconds, the Wi-Fi's signal and speed, each interface's traffic, errors and drops, and TCP retransmits
+    - Public hosts: WTF chooses three that answer well from a list of ten - when it starts, when the network changes,
+      and once a day; or name your own, instead or as well
+    - A network's health is judged by the backend: each hop against its own median of the last 7 days, and a network's
+      first day is not called slow for being far from everything
+    - New in the API: `/api/v1/measurements`, `/api/v1/settings` (GET and PUT), and measurements, history and health for
+      each device and network
+  - Database
+    - A new default database, the SQLite file `db-sqlite-v6.db`; an AppSettings.json naming an earlier version's default
+      (`db-localDBDir-v1` to `-v5`) moves to it, with a warning. While WTF runs, recent changes are in the `-wal` file
+      beside it: copy the database with WTF stopped
+    - `--data-dir DIR` keeps the settings and the database in DIR, so two copies of WTF can run on one computer
+      (https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/108)
+  - Rollups (IntegratedModel): see Documentation/Design.md
+    - What Discovery sees is stored as snapshots, and the IDs of devices and networks as anchors, apart from what the
+      user set - empty devices and networks are no longer listed
+      (https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/90)
+    - Networks and interfaces are matched by what they are, not by a hash: a failed lookup of the internet address,
+      docker or Tailscale restarting, or Windows making a Hyper-V adapter again no longer makes a new network
+    - Two devices with different MACs are no longer taken for one because they share an IP
+    - An edit shows in the next GET (https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/89), and
+      other requests no longer wait while it is worked in
+    - Requests that wait for the same list share the work of making it, where each did it all again - which could take
+      minutes in a Debug build (https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/99)
+    - WTF could crash soon after a device's key changed (e.g. a new IP)
+    - A Linux host's list of interfaces no longer grows by one for each docker container started
+      (https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/94)
+  - Discovery
+    - A device goes by its current DNS name, not the first one it ever had; the others are its aliases
+    - WTF's pages no longer wait, for minutes, for a website that does not answer when asked for this network's internet
+      address
+    - A device that left without saying goodbye is last seen when it was last heard, not when its announcement expires
+    - Probes no longer need root on Linux and macOS
+  - Web server
+    - https, on port 443, or 363 above WebServerPort where that is changed; `HTTPS` in AppSettings.json sets the port
+      and the certificate, or turns it off. WTF runs as long as either http or https works, and the Settings page says
+      what is wrong with the other
+  - An unknown command-line option is an error, where it was ignored
+- HTMLUI
+  - New home, Measurements and Settings pages; tabs on the device, network and interface pages
+  - The home page's Page options say what it shows first; each page opens as you last left it, in that browser
+  - The Devices and Networks pages' filters open from a button in the header
+    (https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/41), and host-internal devices and networks
+    (e.g. docker's) are hidden by default (https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/110)
+  - A device's Connection can be set by hand, where WTF guesses it wrong; Inspect, once Rescan, also pings it for a
+    surer guess
+  - Each running copy is called a WTF agent, and texts name the computer that measured
+  - Tooltips are wrapped, and easier to read (https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/37)
+  - A page left open says when WTF stopped answering, and reloads itself once WTF is upgraded
+- Installers
+  - Windows: WTF's page opens once it is installed, and is in the Start menu
+    (https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/106); WTF allows its page through Windows
+    Firewall, on Private and Domain networks
+    (https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/104); its events in Event Viewer show just
+    their text (https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/105); WTF starts, and its .msi
+    installs, where the firewall service is turned off
+  - .deb and .rpm: need `ca-certificates`
+- Build, CI
+  - Stroika 3.0d25 -> 3.0d26: WTF builds with CMake, as Stroika does (make still starts it), in a build root,
+    `IntermediateFiles/`; Conan 2 builds the third-party components; Visual Studio opens the folder
+  - Two patches are carried until Stroika 3.0d27: Console and OpenInDefaultApplication
+  - The web UI is type-checked as it is built
+- Documentation
+  - Getting-Started.md: https, and what the Windows installer now does by itself
+
+----
+
 ### 1.0d21 {2026-11-28}
 
 #### TLDR
