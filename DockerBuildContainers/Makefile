@@ -12,8 +12,6 @@ DETECTED_HOST_OS=$(shell $(StroikaSourceRoot)Build/Scripts/DetectedHostOS)
 # number, so not across stages - 3.0a1x). A release's images stay put, while v3 moves with every rebuild of Stroika's.
 # When the submodule needs newer images than that release's (an upgrade note says they changed), set this to v3 until
 # that release ships.
-# v3 until Stroika v3.0d26 ships: 3.0d26 builds its third-party components with Conan, which 3.0d25's images lack
-STROIKA_BUILD_IMAGE_TAG?=v3
 STROIKA_BUILD_IMAGE_TAG?=$(shell v=$$(tr -d '\r\n' < $(StroikaSourceRoot)STROIKA_VERSION); if [ "$${v%x}" != "$$v" ]; then v=$${v%x}; n=$${v##*[!0-9]}; v=$${v%$$n}$$((n-1)); fi; echo $$v)
 
 

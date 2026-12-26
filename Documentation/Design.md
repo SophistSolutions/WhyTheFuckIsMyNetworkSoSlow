@@ -406,12 +406,9 @@ JSON, readable with `sqlite3` (`json_extract`).
 column - `"tried": [...]`, `"min": [...]` - so field names appear once a day, not once a row. Its ID is the series (a
 hash of its label), the day (`YYYYMMDD`), then the interval's length in seconds, and it holds the label itself: so the
 same series makes the same ID on every peer (to revisit with Peers), and IDs sort by time. Every 5 minutes the current
-day's documents are replaced, all in one transaction. A chart computes its range's IDs and reads them (one query, once
-Stroika #1330 gives filters on an ID range). Aging later coarsens a day document's rows in place - hourly, say - never
-combining two series.
-
-Stroika #1330 matters here: `Replace` of a new ID silently does nothing in SQLite, so until it is fixed the first write
-of each day goes through `AddOrUpdate`.
+day's documents are replaced, all in one transaction. A chart computes its range's IDs and reads them (one query:
+Stroika's filters take a range of IDs, since 3.0d26). Aging later coarsens a day document's rows in place - hourly, say -
+never combining two series.
 
 **Volume:** about 17 series on a typical host (3 public hosts, a gateway, the ISP hop, 3 Wi-Fi, 8 traffic,
 retransmits), each a day document of about 12 KB: roughly 200 KB a day - 6 MB a month, 75 MB a year. Aging can wait.

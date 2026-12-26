@@ -179,7 +179,8 @@ latest-submodules:
 	@$(StroikaSourceRoot)/Build/Scripts/PrintProgressLine $(MAKE_INDENT_LEVEL) "WTF $(call FUNCTION_CAPITALIZE_WORD,$@):"
 	@$(MAKE) --directory=ThirdPartyComponents/Stroika --no-print-directory unapply-patches MAKE_INDENT_LEVEL=$$(($(MAKE_INDENT_LEVEL)+1))
 	@$(StroikaSourceRoot)/Build/Scripts/PrintProgressLine $$(($(MAKE_INDENT_LEVEL)+1)) "Checkout Latest Stroika (STROIKA_COMMIT=${STROIKA_COMMIT})"
-	@(cd $(StroikaSourceRoot) && git checkout $(STROIKA_COMMIT) --quiet && git pull --quiet)
+	@# a release's tag, or a commit, is on no branch: nothing to pull
+	@(cd $(StroikaSourceRoot) && git fetch --quiet && git checkout $(STROIKA_COMMIT) --quiet && if git symbolic-ref --quiet HEAD > /dev/null; then git pull --quiet; fi)
 
 
 format-code:
