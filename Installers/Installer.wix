@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi" xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
 
   <!-- BASED on https://helgeklein.com/blog/2014/09/real-world-example-wix-msi-application-installer/ -->
 
@@ -27,12 +27,16 @@
   <?if $(var.ARCH) = x86_64 ?>
   <?define Win64 = "yes" ?>
   <?define PlatformProgramFilesFolder = "ProgramFiles64Folder" ?>
+  <?define DotNetFolder = "Framework64" ?>
   <?else ?>
   <?define Win64 = "no" ?>
   <?define PlatformProgramFilesFolder = "ProgramFilesFolder" ?>
+  <?define DotNetFolder = "Framework" ?>
   <?endif ?>
   <?define serviceEXESourcePath = "..\IntermediateFiles\$(var.CONFIGURATION)\WhyTheFuckIsMyNetworkSoSlow\WIX_TMP\WhyTheFuckIsMyNetworkSoSlow-Backend.exe" ?>
   <?define serviceName = "WhyTheFuckIsMyNetworkSoSlow" ?>
+  <!-- The source WTF logs its events as: kAppName_ in Backend/Sources/Main.cpp -->
+  <?define eventSourceName = "WhyTheFuckIsMyNetworkSoSlow" ?>
   <!-- The names of the firewall rules the service registers at startup (Backend/Sources/Main.cpp) -->
   <?define ssdpFirewallRuleName = "WhyTheFuckIsMyNetworkSoSlow Receive SSDP Notify UDP Access Allowed" ?>
   <?define webFirewallRuleName = "WhyTheFuckIsMyNetworkSoSlow Web Page" ?>
@@ -189,6 +193,13 @@
                               LoadOrderGroup="NetworkProvider" Name="$(var.serviceName)" Start="auto" Type="ownProcess" Vital="yes" Arguments="--run-as-service" />
 
               <ServiceControl Id="ServiceControl" Name="$(var.serviceName)" Start="install" Stop="both" Remove="uninstall" />
+
+              <!--
+                   Event Viewer shows an event as its source's message file words it. This one, part of every Windows 10 and 11, words
+                   each as just the text logged; with none, Event Viewer says that the event's description cannot be found.
+                -->
+              <util:EventSource Log="Application" Name="$(var.eventSourceName)" EventMessageFile="[WindowsFolder]Microsoft.NET\$(var.DotNetFolder)\v4.0.30319\EventLogMessages.dll"
+                                SupportsErrors="yes" SupportsInformationals="yes" SupportsWarnings="yes" />
 
             </Component>
 
