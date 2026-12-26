@@ -220,26 +220,15 @@ int main (int argc, const char* argv[])
             NET_FW_RULE_DIR_IN, NET_FW_IP_PROTOCOL_TCP, "*"sv, "*"sv, NET_FW_ACTION_ALLOW, true});
     }
     catch (...) {
-        String exceptMsg   = Characters::ToString (current_exception ());
-        bool   warningOnly = false;
-        if (auto errCode = GetAssociatedErrorCode (current_exception ())) {
-            if (errCode == errc::permission_denied) {
-                warningOnly = true;
-                exceptMsg   = exceptMsg +
-                              " Without its firewall rules, some device discovery (e.g. SSDP Listen) may not work, nor other computers "
-                              "open this one's web page. Run it as administrator once to make them (the installed service always "
-                              "can)."sv;
-            }
+        // No reason not to run: e.g. where Windows' firewall service is turned off there is nowhere to make rules, and perhaps no need
+        String exceptMsg = Characters::ToString (current_exception ()) +
+                           " Without its firewall rules, some device discovery (e.g. SSDP Listen) may not work, nor other computers "
+                           "open this one's web page."sv;
+        if (auto errCode = GetAssociatedErrorCode (current_exception ()); errCode and *errCode == errc::permission_denied) {
+            exceptMsg = exceptMsg + " Run it as administrator once to make them (the installed service always can)."sv;
         }
-        if (warningOnly) {
-            Logger::sThe.Log (Logger::eWarning, "{}"_f, exceptMsg);
-            cerr << "WARNING: " << exceptMsg << endl;
-        }
-        else {
-            Logger::sThe.Log (Logger::eError, "{}"_f, exceptMsg);
-            cerr << "FAILED: " << exceptMsg << endl;
-            return EXIT_FAILURE;
-        }
+        Logger::sThe.Log (Logger::eWarning, "{}"_f, exceptMsg);
+        cerr << "WARNING: " << exceptMsg << endl;
     }
 #endif
 
