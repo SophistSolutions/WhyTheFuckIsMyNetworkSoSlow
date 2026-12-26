@@ -192,11 +192,18 @@ optional<IO::Network::PortType> AppConfigurationType::GetHTTPSPort () const
  ******************** Private_::AppConfiguration_Storage_IMPL_ ******************
  ********************************************************************************
  */
+namespace {
+    OptionsFile mkOptionsFile_ ()
+    {
+        return OptionsFile{"AppSettings"sv, AppConfigurationType::kMapper, OptionsFile::kDefaultUpgrader,
+                           [] (const String& moduleName, const String& fileSuffix) -> filesystem::path {
+                               return GetDataDirectory () / (moduleName + fileSuffix).As<filesystem::path> ();
+                           }};
+    }
+}
+
 AppConfiguration_Storage_IMPL_::AppConfiguration_Storage_IMPL_ ()
-    : fOptionsFile_{"AppSettings"sv, AppConfigurationType::kMapper, OptionsFile::kDefaultUpgrader,
-                    [] (const String& moduleName, const String& fileSuffix) -> filesystem::path {
-                        return GetDataDirectory () / (moduleName + fileSuffix).As<filesystem::path> ();
-                    }}
+    : fOptionsFile_{mkOptionsFile_ ()}
     , fActualCurrentConfigData_{fOptionsFile_.Read<AppConfigurationType> (AppConfigurationType{})}
 {
     Set (fActualCurrentConfigData_); // assure derived data (and changed fields etc) up to date
@@ -211,4 +218,14 @@ void AppConfiguration_Storage_IMPL_::Set (const AppConfigurationType& v)
 {
     fActualCurrentConfigData_ = v;
     fOptionsFile_.Write (v);
+}
+
+/*
+ ********************************************************************************
+ ************************** Common::ReadAppConfiguration ************************
+ ********************************************************************************
+ */
+AppConfigurationType BackendApp::Common::ReadAppConfiguration ()
+{
+    return mkOptionsFile_ ().Read<AppConfigurationType> (AppConfigurationType{}, OptionsFile::ReadFlags::eNoWriteIfChanged);
 }

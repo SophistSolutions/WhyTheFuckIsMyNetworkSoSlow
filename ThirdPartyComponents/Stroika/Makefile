@@ -10,10 +10,10 @@ all:	apply-patches
 	@$(StroikaSourceRoot)Build/Scripts/PrintLevelLeader $(MAKE_INDENT_LEVEL) && $(ECHO) "ThirdPartyComponents/Stroika-Import Build Stroika CONFIGURATION=$(CONFIGURATION)...done"
 
 
-### Patches/<V>/*.patch: fixes this application needs in Stroika V (StroikaRoot's STROIKA_VERSION) until a Stroika release
-### has them, each applied to StroikaRoot's sources once. A directory for another version is not applied: the Stroika
-### upgrade that passed it deletes it. A header edit rebuilds nothing, so a configuration whose Stroika libraries were
-### built before a patch was applied needs make CONFIGURATION=<C> clobber.
+### Patches/<V>/*.patch: fixes and additions this application needs in Stroika V (StroikaRoot's STROIKA_VERSION) until a
+### Stroika release has them, each applied to StroikaRoot's sources once - and the build then rebuilds what it changed. A
+### directory for another version is not applied: the Stroika upgrade that passed it deletes it. Each must apply with or without
+### the others, so make one with 'git diff -U1' if another changes lines near its own (in a CMakeLists.txt, say).
 ### (safe.directory: in a build container, the mounted checkout's owner is another user, whose repository git would
 ### otherwise refuse)
 PATCHES_DIR_	:=	Patches/$(shell cat $(StroikaSourceRoot)STROIKA_VERSION)
@@ -30,7 +30,7 @@ apply-patches:
 		elif $(GIT_STROIKA_) apply --reverse --check $(CURDIR)/$$p 2> /dev/null ; then \
 			: ;\
 		elif $(GIT_STROIKA_) apply $(CURDIR)/$$p ; then \
-			$(StroikaSourceRoot)Build/Scripts/PrintLevelLeader $(MAKE_INDENT_LEVEL) && $(ECHO) "Applied Stroika patch ThirdPartyComponents/Stroika/$$p (a configuration built before it needs make clobber)";\
+			$(StroikaSourceRoot)Build/Scripts/PrintLevelLeader $(MAKE_INDENT_LEVEL) && $(ECHO) "Applied Stroika patch ThirdPartyComponents/Stroika/$$p";\
 		else \
 			$(StroikaSourceRoot)Build/Scripts/PrintLevelLeader $(MAKE_INDENT_LEVEL) && $(ECHO) "ERROR: ThirdPartyComponents/Stroika/$$p does not apply to StroikaRoot";\
 			exit 1;\

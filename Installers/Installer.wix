@@ -58,6 +58,9 @@
     <!-- License agreement text: dummy. Real text is set in WXS file -->
     <WixVariable Id="WixUILicenseRtf" Value="dummy" />
 
+    <!-- WTF's icon, for its shortcut and in add/remove programs (Windows wants a shortcut's named as its target is: .exe) -->
+    <Icon Id="Icon.exe" SourceFile="..\html\public\favicon.ico" />
+
     <!-- Set properties for add/remove programs -->
     <Property Id="ARPPRODUCTICON" Value="Icon.exe" />
     <Property Id="ARPHELPLINK" Value="$(var.InfoURL)" />
@@ -137,6 +140,9 @@
       <Custom Action='SetFromCmdLineValueINSTALLDIR' After='AppSearch'>
         CMDLINE_INSTALLDIR
       </Custom>
+
+      <!-- Once installed or upgraded, show WTF's page. In this sequence, so a silent install does not, and as the user - not elevated -->
+      <Custom Action="OpenWebPage" After="ExecuteAction">NOT Installed</Custom>
     </InstallUISequence>
     <InstallExecuteSequence>
       <Custom Action='SaveCmdLineValueINSTALLDIR' Before='AppSearch' />
@@ -144,6 +150,8 @@
         CMDLINE_INSTALLDIR
       </Custom>
     </InstallExecuteSequence>
+
+    <CustomAction Id="OpenWebPage" FileKey="StroikaSampleServiceExe" ExeCommand="--open-web-page" Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
 
     <!-- Determine the directory of a previous installation (if one exists). If not INSTALLDIR stays empty -->
     <Property Id="INSTALLDIR">
@@ -164,6 +172,7 @@
       <!-- We start building our directory structure here -->
       <!-- "ProgramFilesFolder" is a variable containing the absolute path. -->
       <!-- For a list of folder variables, see: http://msdn.microsoft.com/en-us/library/aa372057%28VS.85%29.aspx -->
+      <Directory Id="ProgramMenuFolder" />
       <Directory Id="$(var.PlatformProgramFilesFolder)">
 
         <!-- All folders from here on are relative to their parent. -->
@@ -203,6 +212,16 @@
 
             </Component>
 
+            <!--
+                 The Start menu's shortcut to WTF's page: not a link to its address, which depends on the ports in AppSettings.json.
+                 Windows Installer's own checks (ICE43, ICE57) want a shortcut in a component whose key is in the user's registry.
+              -->
+            <Component Id="WebPageShortcut_comp" Guid="{C29CA0CC-5BE4-4FAE-8AFF-31EE7FCC14F2}">
+              <Shortcut Id="WebPageShortcut" Directory="ProgramMenuFolder" Name="!(loc.ApplicationName)" Description="!(loc.ShortcutDescription)"
+                        Target="[INSTALLDIR]WhyTheFuckIsMyNetworkSoSlow-Backend.exe" Arguments="--open-web-page" Icon="Icon.exe" Show="minimized" WorkingDirectory="INSTALLDIR" />
+              <RegistryValue Root="HKCU" Key="Software\!(loc.ManufacturerName)\InstalledProducts\!(loc.ApplicationName)" Name="WebPageShortcut" Type="integer" Value="1" KeyPath="yes" />
+            </Component>
+
             <Directory Id="HTML_DIR_REF" Name="html">
             </Directory>
             <Directory Id="DATA_DIR_REF" Name="data">
@@ -226,6 +245,7 @@
       <Feature Id="MainProgram" Title="!(loc.FeatureMainProgramTitle)" Description="!(loc.FeatureMainProgramDescription)" Level="1">
         <ComponentRef Id="INSTALLDIR_comp" />
         <ComponentRef Id="StroikaSampleService.exe_comp" />
+        <ComponentRef Id="WebPageShortcut_comp" />
         <ComponentGroupRef  Id="StroikaSampleService_html_comp" />
         <ComponentGroupRef  Id="StroikaSampleService_data_comp" />
       </Feature>

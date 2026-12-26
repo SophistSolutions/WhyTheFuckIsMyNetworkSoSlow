@@ -9,9 +9,12 @@
 #include "Stroika/Foundation/Debug/BackTrace.h"
 #include "Stroika/Foundation/Debug/Fatal.h"
 #include "Stroika/Foundation/Execution/CommandLine.h"
+#include "Stroika/Foundation/Execution/Console.h"
+#include "Stroika/Foundation/Execution/DefaultApplication.h"
 #include "Stroika/Foundation/Execution/IntervalTimer.h"
 #include "Stroika/Foundation/Execution/Module.h"
 #include "Stroika/Foundation/Execution/SignalHandlers.h"
+#include "Stroika/Foundation/Execution/Sleep.h"
 #include "Stroika/Foundation/Execution/Thread.h"
 #include "Stroika/Foundation/Execution/Users.h"
 #include "Stroika/Foundation/Execution/WaitableEvent.h"
@@ -21,6 +24,7 @@
 #endif
 #include "Stroika/Foundation/IO/FileSystem/FileOutputStream.h"
 #include "Stroika/Foundation/IO/Network/SystemFirewall.h"
+#include "Stroika/Foundation/IO/Network/Transfer/Connection.h"
 
 #include "Common/AppConfiguration.h"
 
@@ -70,6 +74,9 @@ namespace {
         cerr << "\t--data-dir DIR          /* Keep AppSettings.json and the database in DIR, not the default data directory - to run a "
                 "second instance, say, with --run-directly */"
              << endl;
+        cerr << "\t--open-web-page         /* Open WTF's page in the browser, once WTF answers (as its Start menu shortcut on Windows "
+                "does) */"
+             << endl;
         cerr << "\t--Status                /* Service/Control Function: Print status of running service */ " << endl;
         cerr << "\t--Version               /* print this application version */ " << endl;
         cerr << "\t--help                  /* Print this help. */ " << endl;
@@ -78,6 +85,55 @@ namespace {
                 "service process"
              << endl;
         cerr << endl;
+    }
+}
+
+namespace {
+    /*
+     *  Opens the page of the WTF running on this computer in the user's browser: on Windows, for the Start menu's shortcut, and
+     *  the installer as it finishes (Installers/Installer.wix).
+     *
+     *  At the port AppSettings gives, so a shortcut to a fixed address would not do - and if some other program has http's, at
+     *  https's, as WTF runs with either. The installer has only just started WTF, so this waits for it to answer; but not for
+     *  long, and then opens the page anyway: the browser's error says more than nothing happening.
+     *
+     *  http's first: on this computer https protects nothing more, and with the certificate WTF makes by default, the browser would
+     *  open on a warning.
+     */
+    void OpenWebPage_ ()
+    {
+        using namespace IO::Network;
+        static constexpr Time::DurationSeconds kWaitAtMost_{30s};
+        const auto                             settings = BackendApp::Common::ReadAppConfiguration ();
+
+        Sequence<URI> pages{URI{"http"sv, URI::Authority{URI::Host{"localhost"sv}, settings.GetHTTPPort ()}, "/"sv}};
+        if (optional<PortType> httpsPort = settings.GetHTTPSPort ()) {
+            pages += URI{"https"sv, URI::Authority{URI::Host{"localhost"sv}, *httpsPort}, "/"sv};
+        }
+        // some other program may have the port
+        auto isWTFs = [] (const URI& page) {
+            try {
+                Transfer::Connection::Ptr c = Transfer::Connection::New (Transfer::Connection::Options{.fCheckServerCertificate = false}); // by default, one WTF made
+                c.SetTimeout (2s);
+                return c.GET (page).GetDataTextInputStream ().ReadAll ().Contains ("WhyTheFuckIsMyNetworkSoSlow"sv); // its title
+            }
+            catch (...) {
+                return false; // not answering, or not yet
+            }
+        };
+        optional<URI>          answers;
+        Time::TimePointSeconds giveUpAt = Time::GetTickCount () + kWaitAtMost_;
+        while (not(answers = pages.First (isWTFs)) and Time::GetTickCount () < giveUpAt) {
+            Execution::Sleep (500ms);
+        }
+        URI open = answers.value_or (pages[0]);
+        DbgTrace ("Opening {} (answers={})"_f, open, answers.has_value ());
+        try {
+            Execution::OpenInDefaultApplication (open);
+        }
+        catch (...) {
+            Execution::Throw (Execution::Exception<>{"Cannot open {} in a browser: {}"_f(open, current_exception ())});
+        }
     }
 }
 
@@ -138,10 +194,11 @@ int main (int argc, const char* argv[])
     using StandardCommandLineOptions::kHelp;
     using StandardCommandLineOptions::kVersion;
     const CommandLine::Option           kDataDirOpt_{.fLongName = "data-dir"sv, .fSupportsArgument = true, .fHelpArgName = "DIR"sv};
+    const CommandLine::Option           kOpenWebPageOpt_{.fLongName = "open-web-page"sv};
     optional<CommandLine::OptionValues> options;
     try {
         options = args.ApplyOptions (Sequence<CommandLine::Option>{Main::CommandOptions::kAll} +
-                                     Sequence<CommandLine::Option>{kHelp, kVersion, kDataDirOpt_});
+                                     Sequence<CommandLine::Option>{kHelp, kVersion, kDataDirOpt_, kOpenWebPageOpt_});
     }
     catch (const Execution::InvalidCommandLineArgument& e) {
         cerr << "Error: " << e.As<String> () << " (--help lists the options)" << endl;
@@ -154,6 +211,19 @@ int main (int argc, const char* argv[])
     if (optional<String> dataDir = options->GetArgument (kDataDirOpt_)) {
         BackendApp::Common::SetDataDirectory (dataDir->As<filesystem::path> ());
     }
+
+    if (options->Has (kOpenWebPageOpt_)) {
+        Execution::Console::CloseOwnWindow (); // Windows gives it one when the shortcut or the installer starts it, and it has nothing to show there
+        try {
+            OpenWebPage_ ();
+            return EXIT_SUCCESS;
+        }
+        catch (...) {
+            cerr << "FAILED: " << Characters::ToString (current_exception ()) << endl;
+            return EXIT_FAILURE;
+        }
+    }
+
     BackendApp::Common::gAppConfiguration.AssureLoaded ();
 
     /*

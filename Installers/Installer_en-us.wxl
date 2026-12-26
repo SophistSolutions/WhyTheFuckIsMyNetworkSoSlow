@@ -19,6 +19,8 @@
    <String Id="FeatureMainProgramDescription">The main version including all dependencies.</String>
    <String Id="FeatureMainProgramTitle">Main program</String>
  
+   <String Id="ShortcutDescription">Open its web page</String>
+ 
    <String Id="ServiceDisplayName">Why the Fuck is my Network So Slow</String>
    <String Id="ServiceDescription">Tool to monitor a networks configuration, watch traffic, learn, and then automatically identify performance problems</String>
 </WixLocalization>

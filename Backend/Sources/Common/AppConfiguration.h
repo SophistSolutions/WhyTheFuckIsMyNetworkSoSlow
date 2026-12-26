@@ -157,6 +157,13 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::Common {
      */
     inline Execution::ModuleGetterSetter<AppConfigurationType, Private_::AppConfiguration_Storage_IMPL_> gAppConfiguration;
 
+    /**
+     *  \brief Read AppSettings, and leave the file alone - loading gAppConfiguration writes it.
+     *
+     *  For a command run beside the WTF whose settings they are, perhaps by a user who may not write them.
+     */
+    AppConfigurationType ReadAppConfiguration ();
+
 }
 
 /*

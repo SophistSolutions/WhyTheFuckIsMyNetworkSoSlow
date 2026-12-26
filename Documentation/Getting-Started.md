@@ -17,7 +17,7 @@ Then open <http://localhost:8080/> - or `http://<that computer>:8080/` from anot
 
 **Windows 10 or 11:** from the newest release on the
 [Releases page](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/releases), download the `.msi` (under
-**Assets**) and run it. Then open <http://localhost/>.
+**Assets**) and run it. WTF's page opens once it is installed, and is in the Start menu.
 
 Devices appear over the first few minutes. The rest of this page is the detail.
 
@@ -54,7 +54,8 @@ computer, `http://<its name or address>:8080/`).
    release (the top one), and under **Assets** download `WhyTheFuckIsMyNetworkSoSlow-Windows-<version>-x86_64.msi`. Run
    it.
 2. Windows may say "Windows protected your PC": the installer is not signed. Click **More info**, then **Run anyway**.
-3. It installs a Windows service, which starts at once and with Windows. Open <http://localhost/>.
+3. It installs a Windows service, which starts at once and with Windows, and then opens WTF's page, <http://localhost/>. To
+   open it again: **Why the Fuck is my Network So Slow**, in the Start menu.
 4. Other computers can open it too, at `http://<that computer's name or address>/`, on a network Windows calls Private
    (or a domain's): WTF allows itself through Windows Firewall there. Not on one Windows calls Public - as it calls a
    network it does not know - since WTF's page and API have no login. To open it to yours, make the network Private:
