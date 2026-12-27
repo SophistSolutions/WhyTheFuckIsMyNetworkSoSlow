@@ -25,6 +25,14 @@
       href="icons/favicon-16x16.png"
     />
     <link rel="icon" type="image/ico" href="favicon.ico" />
+    <!-- src/boot/configuration.ts needs it before anything shows -->
+    <link
+      rel="preload"
+      href="/config.json"
+      as="fetch"
+      type="application/json"
+      crossorigin="anonymous"
+    />
   </head>
 
   <body>

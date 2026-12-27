@@ -47,11 +47,11 @@ const kRefreshSeconds_ = 15;
 let polling: ReturnType<typeof setInterval> | undefined;
 
 onMounted(async () => {
-  store.fetchActiveDevicesAtOnce();
+  store.fetchActiveDevices();
   store.fetchAvailableNetworks();
   void refreshEvents();
   polling = setInterval(() => {
-    store.fetchActiveDevicesAtOnce();
+    store.fetchActiveDevices();
     store.fetchAvailableNetworks();
     void refreshEvents();
   }, kRefreshSeconds_ * 1000);

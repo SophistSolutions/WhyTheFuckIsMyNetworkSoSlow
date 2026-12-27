@@ -9,7 +9,15 @@
  */
 import { DateTime } from 'luxon';
 import { useQuasar } from 'quasar';
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
+import {
+  computed,
+  onMounted,
+  onUnmounted,
+  ref,
+  shallowRef,
+  toRaw,
+  watch,
+} from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import EChart from 'components/EChart.vue';
@@ -31,6 +39,7 @@ import {
   fetchNetwork,
   MeasurementsOf,
 } from 'src/proxy/API';
+import { useNetStateStore } from 'src/stores/Net-State-store';
 import {
   chartValue,
   colored,
@@ -232,34 +241,41 @@ async function load() {
 }
 
 // what the series are named by (INames), and the machine they are measured from
-const networks = shallowRef<INetwork[]>(); // once read
+// The networks, and the devices: as another page read them, if one did - so this one, opened from the home page, need not wait
+const store = useNetStateStore();
+const networks = shallowRef<INetwork[] | undefined>(
+  store.getLoading_Networks.numberOfTimesLoaded > 0
+    ? store.getAvailableNetworks.map((n) => toRaw(n))
+    : undefined
+);
+const devices = shallowRef<IDevice[] | undefined>(
+  store.getLoading_Devices.numberOfTimesLoaded > 0
+    ? store.getDevices.map((d) => toRaw(d))
+    : undefined
+);
 const networkNames = computed(() => networkNamesOf(networks.value ?? []));
 const host = ref<{ id: string; name: string } | undefined>();
 function loadNames() {
   void fetchInterfaceNames().then((names) => (interfaceNames.value = names));
   void loadNetworks();
+  void loadDevices();
   void loadHost();
 }
 // if it fails, networks are shown by their addresses, and devices by theirs
 async function loadNetworks() {
-  networks.value = await fetchAllNetworks().catch(() => []);
+  networks.value ??= await fetchAllNetworks().catch(() => []);
+}
+async function loadDevices() {
+  devices.value ??= await fetchAllDevices().catch(() => []);
 }
 async function loadHost() {
   host.value = await fetchHost();
 }
 
-// the devices, for the watched ones' names, and how they are connected - fetched once one's series is shown
-const devices = shallowRef<IDevice[]>();
+// the devices are for the watched ones' names, and how they are connected
 const needsDevices = computed(() =>
   documents.value.some((d) => d.series.kind === 'Device')
 );
-let devicesFetched_ = false;
-watch(needsDevices, async (needed) => {
-  if (needed && !devicesFetched_) {
-    devicesFetched_ = true;
-    devices.value = await fetchAllDevices().catch(() => []);
-  }
-});
 const deviceNames = computed(() => deviceNamesOf(devices.value ?? []));
 const names = computed(
   (): INames => ({

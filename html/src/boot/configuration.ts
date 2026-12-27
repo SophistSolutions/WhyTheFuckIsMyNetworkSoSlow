@@ -3,7 +3,13 @@ import { boot } from 'quasar/wrappers';
 import { kCompileTimeConfiguration } from '../config/config';
 import { Logger } from '../utils/Logger';
 
-export default boot(async (/* { app, router, ... } */) => {
+export default boot(async ({ router }) => {
+  // the code of the page being opened: it can come while config.json does
+  router
+    .resolve(window.location.hash.slice(1) || '/')
+    .matched.flatMap((r) => Object.values(r.components ?? {}))
+    .forEach((c) => typeof c === 'function' && void (c as () => unknown)());
+
   let API_ROOT: string | null = null;
   let successfullyLoadedCFGFile = false;
   let cfgObj: any = null;

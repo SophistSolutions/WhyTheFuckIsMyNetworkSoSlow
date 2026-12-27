@@ -28,6 +28,7 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
   can open it with no firewall rule to add by hand; Event Viewer shows WTF's messages plainly
 - Stability: WTF could crash soon after a device's address changed, and its pages could wait for minutes when the
   internet was down - both fixed
+- WTF's pages open faster, most of all from far away
 - Use Stroika 3.0d26
 - Known: a phone or laptop with a private (randomized) Wi-Fi address still shows up as a new device whenever that
   address changes
@@ -90,6 +91,8 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
   - A device's Connection can be set by hand, where WTF guesses it wrong; Inspect, once Rescan, also pings it for a
     surer guess
   - Each running copy is called a WTF agent, and texts name the computer that measured
+  - Pages open faster: the Devices and Networks pages make one request for all the devices, not one for each; there are no
+    icon fonts to download; and the code comes in a few files, the other pages' in the background
   - Tooltips are wrapped, and easier to read (https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/37)
   - A page left open says when WTF stopped answering, and reloads itself once WTF is upgraded
 - Installers

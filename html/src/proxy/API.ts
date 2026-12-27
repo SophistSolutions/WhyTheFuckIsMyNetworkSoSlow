@@ -5,10 +5,6 @@ import {
   IDevice,
   IDeviceHistoryRow,
 } from '../models/device/IDevice';
-import {
-  ISortBy,
-  SearchSpecification,
-} from '../models/device/SearchSpecification';
 import { IAbout } from '../models/IAbout';
 import { IEvent } from '../models/IEvent';
 import { IInstanceSettings, ISettings } from '../models/ISettings';
@@ -86,25 +82,6 @@ async function throwIfRefused_(response: Response): Promise<Response> {
     throw new Error(why ? why[1] : text);
   }
   return throwIfError_(response);
-}
-
-export async function fetchNetworks(): Promise<string[]> {
-  try {
-    const response: Response = await fetch_(
-      `${gRuntimeConfiguration.API_ROOT}/api/v1/networks`,
-      kFetchOptions_
-    );
-    throwIfError_(response);
-    const data = (await response.json()) as string[];
-    // should validate array of strings (using json schema)
-    if (!Array.isArray(data)) {
-      throw new Error('Server Data Format Error');
-    }
-    return data;
-  } catch (e) {
-    Logger.error(e);
-    throw e;
-  }
 }
 
 function jsonPatch2IDateRange_(d: IDateTimeRange) {
@@ -663,42 +640,6 @@ export async function patchNetworkUserProps_notes(
     `${gRuntimeConfiguration.API_ROOT}/api/v1/networks/${id}`,
     ops
   );
-}
-
-export async function fetchDevices(
-  searchCriteria?: ISortBy
-): Promise<string[]> {
-  // @todo make these search params depend on parameters,
-  // and especially make compareNetwork depend on current active network
-  // (and maybe sometimes omit)
-  const searchSpecification: ISortBy[] = [];
-  if (!searchCriteria) {
-    // if no criteria specified, let WSAPI return defaults...
-    // searchSpecification.push({ by: SortFieldEnum.ADDRESS, ascending: true });
-    // searchSpecification.push({ by: SortFieldEnum.TYPE, ascending: true });
-    // searchSpecification.push({ by: SortFieldEnum.PRIORITY, ascending: true });
-  } else {
-    searchSpecification.push(searchCriteria);
-  }
-  const searchSpecs = new SearchSpecification(searchSpecification);
-  const url = searchCriteria
-    ? `${gRuntimeConfiguration.API_ROOT}/api/v1/devices?sort=${encodeURI(
-        JSON.stringify(searchSpecs)
-      )}`
-    : `${gRuntimeConfiguration.API_ROOT}/api/v1/devices`;
-  try {
-    const response: Response = await fetch_(url, kFetchOptions_);
-    throwIfError_(response);
-    const data = await response.json();
-    // should validate array of strings (using json schema)
-    if (!Array.isArray(data)) {
-      throw new Error('Server Data Format Error');
-    }
-    return data;
-  } catch (e) {
-    Logger.error(e);
-    throw e;
-  }
 }
 
 // every device, with its details (GET /api/v1/devices?recurse=true)

@@ -33,24 +33,18 @@ module.exports = defineConfig(function (/* ctx */) {
     // app boot file (/src/boot)
     // --> boot files are part of "main.js"
     // https://v2.quasar.dev/quasar-cli-vite/boot-files
-    boot: ['configuration', 'reload-when-ui-replaced', 'tooltip-defaults'],
+    boot: [
+      'configuration',
+      'reload-when-ui-replaced',
+      'tooltip-defaults',
+      'icons',
+    ],
 
     // https://v2.quasar.dev/quasar-cli-vite/quasar-config-js#css
     css: ['app.scss'],
 
-    // https://github.com/quasarframework/quasar/tree/dev/extras
-    extras: [
-      // 'ionicons-v4',
-      'mdi-v7',
-      // 'fontawesome-v6',
-      // 'eva-icons',
-      // 'themify',
-      // 'line-awesome',
-      // 'roboto-font-latin-ext', // this or either 'roboto-font', NEVER both!
-
-      // 'roboto-font', // optional, you are not bound to it
-      'material-icons', // optional, you are not bound to it
-    ],
+    // No icon fonts: src/boot/icons.ts has the icons used, as SVG
+    extras: [],
 
     // Full list of options: https://v2.quasar.dev/quasar-cli-vite/quasar-config-js#build
     build: {
@@ -82,7 +76,37 @@ module.exports = defineConfig(function (/* ctx */) {
       // polyfillModulePreload: true,
       // distDir
 
-      // extendViteConf (viteConf) {},
+      // By default each module two pages share is a file of its own: dozens of tiny ones for one page, of which a browser
+      // fetches 6 at a time. So what every page needs comes in three, fetched together: Vue and the like, Quasar, and WTF's
+      // own code - the home page's too, as most visits start there. What only some pages need stays with those.
+      extendViteConf(viteConf) {
+        viteConf.build = {
+          ...viteConf.build,
+          rollupOptions: {
+            ...viteConf.build?.rollupOptions,
+            output: {
+              ...viteConf.build?.rollupOptions?.output,
+              manualChunks: (id: string) => {
+                if (
+                  /node_modules\/(vue\/dist\/vue\.runtime|@vue\/(reactivity|runtime|shared)|vue-router|pinia|luxon|@vueuse)/.test(
+                    id
+                  )
+                ) {
+                  return 'vue';
+                }
+                if (/node_modules\/@?quasar\//.test(id)) {
+                  return 'quasar';
+                }
+                return /\/src\/(boot|layouts|utils|models|proxy|stores|pages\/HomePage)/.test(
+                  id
+                )
+                  ? 'common'
+                  : undefined;
+              },
+            },
+          },
+        };
+      },
       // viteVuePluginOptions: {},
 
       // vitePlugins: [
@@ -102,7 +126,7 @@ module.exports = defineConfig(function (/* ctx */) {
         notify: {},
       },
 
-      // iconSet: 'material-icons', // Quasar icon set
+      iconSet: 'svg-material-icons', // for the icons Quasar's components draw themselves
       // lang: 'en-US', // Quasar language pack
 
       // For special cases outside of where the auto-import strategy can have an impact

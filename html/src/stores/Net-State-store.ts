@@ -5,16 +5,14 @@ import { INetwork } from '../models/network/INetwork';
 import { INetworkInterface } from '../models/network/INetworkInterface';
 
 import { IDevice } from '../models/device/IDevice';
-import { ISortBy } from '../models/device/SearchSpecification';
 import { IAbout } from '../models/IAbout';
 import { Equals } from '../utils/Objects';
 import {
   fetchAboutInfo,
   fetchAllDevices,
+  fetchAllNetworks,
   fetchDevice,
-  fetchDevices,
   fetchNetwork,
-  fetchNetworks,
   fetchNetworkInterface,
 } from '../proxy/API';
 
@@ -25,29 +23,6 @@ import { kCompileTimeConfiguration } from '../config/config';
 interface ILoading {
   numberOfTimesLoaded: number;
   numberOfOutstandingLoadRequests: number;
-}
-
-// The device fetches fetchDevicesQueued has queued. Not store state: nothing displays it, and it holds every device ID.
-// Fetching thousands at once fails most of them in the browser (Chrome: ERR_INSUFFICIENT_RESOURCES). Over HTTP/1.1 a
-// browser opens at most 6 connections to a host; 8 keeps a spare request or two waiting in the browser, so a connection
-// whose response just arrived starts its next at once, not after this code has handled that response. Over HTTP/2 (one
-// connection, many streams) a higher limit would do better.
-const kMaxQueuedDeviceFetchesInFlight_ = 8;
-const queuedDeviceFetches_ = new Set<string>();
-let numberOfDeviceFetchWorkers_ = 0;
-
-// What the queued fetches found changed, stored together every kQueuedDeviceUpdatesInterval_ ms: each store of a
-// device recomputes and re-renders what lists devices, at a cost that grows with the number of devices.
-const kQueuedDeviceUpdatesInterval_ = 500;
-const pendingDeviceUpdates_ = new Map<string, IDevice>();
-let pendingDeviceUpdatesTimer_: ReturnType<typeof setTimeout> | undefined;
-
-function takeFirst_(s: Set<string>): string | undefined {
-  for (const i of s) {
-    s.delete(i);
-    return i;
-  }
-  return undefined;
 }
 
 /// DRAFT new WTF app data store  - maybe should be called cached-network-state-store?
@@ -127,31 +102,27 @@ export const useNetStateStore = defineStore('Net-State-Store', {
     },
   },
   actions: {
+    // One request brings every network's details with it: over a slow link, a request for each takes many times as long
     async fetchAvailableNetworks() {
       if (this.loadingActiveNetworks.numberOfOutstandingLoadRequests > 2) {
         console.log('Suppressing fetchAvailableNetworks due to WSAPI delays');
         return;
       }
       this.loadingActiveNetworks.numberOfOutstandingLoadRequests++;
-      let networkIDs = [];
       try {
-        networkIDs = await fetchNetworks();
-        // for now, fetch network before adding to rolledUpAvailableNetworkIDs, but really should
-        // do other way and make calling code more OK with when details still null
-        // if you reorder with teh code as is (--LGP 2022-12-13) - get sporadic failures running hitting nulls
-        // as stuff loads
-        this.rolledUpAvailableNetworkIDs.clear(); //UNSURE but i think best
-        networkIDs.forEach(async (i: string) =>
-          this.rolledUpAvailableNetworkIDs.add(i)
-        );
+        const networks = await fetchAllNetworks();
+        this.rolledUpAvailableNetworkIDs.clear();
+        for (const n of networks) {
+          if (!Equals(n, this.networkDetails[n.id])) {
+            this.networkDetails[n.id] = n;
+          }
+          this.rolledUpAvailableNetworkIDs.add(n.id);
+        }
         this.loadingActiveNetworks.numberOfTimesLoaded++;
         this.lastSuccessfulAPICall = new Date();
       } finally {
         this.loadingActiveNetworks.numberOfOutstandingLoadRequests--;
       }
-      //  %todo reconsider - no need to fetch these just cuz we fetched network ids - many need if NEW ones (maybe track those) - but otherwise let soemting
-      // exlse express interest in that id, and fetch it --LGP 2023-03-02
-      networkIDs.forEach(async (i: string) => await this.fetchNetwork(i));
     },
     async fetchNetworkInterfaces(ids: string[]) {
       ids.forEach(async (i: string) => {
@@ -210,32 +181,10 @@ export const useNetStateStore = defineStore('Net-State-Store', {
       this.about = await fetchAboutInfo();
       this.lastSuccessfulAPICall = new Date();
     },
-    async fetchActiveDevices(searchSpecs?: ISortBy) {
-      // primitive WSAPI throttling
+    // One request brings every device's details with it, as fetchAvailableNetworks'
+    async fetchActiveDevices() {
       if (this.loadingActiveDevices.numberOfOutstandingLoadRequests > 2) {
         console.log('Suppressing fetchActiveDevices due to WSAPI delays');
-        return;
-      }
-      this.loadingActiveDevices.numberOfOutstandingLoadRequests++;
-      let devices: string[] = [];
-      try {
-        devices = await fetchDevices(searchSpecs);
-        this.rolledUpDeviceIDs.clear(); // unclear but probably sensible - careful of reactivity
-        devices.forEach(async (i: string) => this.rolledUpDeviceIDs.add(i));
-        this.loadingActiveDevices.numberOfTimesLoaded++;
-        this.lastSuccessfulAPICall = new Date();
-      } finally {
-        this.loadingActiveDevices.numberOfOutstandingLoadRequests--;
-      }
-      //  %todo reconsider - no need to fetch these just cuz we fetched devices ids - many need if NEW ones (maybe track those) - but otherwise let soemting
-      // exlse express interest in that id, and fetch it --LGP 2023-03-02
-      this.fetchDevicesQueued(devices); // after reset numberOutstanding...
-    },
-    // Like fetchActiveDevices, but one request brings every device's details with it: for a page that can say nothing
-    // until it has them all. A request for each takes many times as long over a slow link.
-    async fetchActiveDevicesAtOnce() {
-      if (this.loadingActiveDevices.numberOfOutstandingLoadRequests > 2) {
-        console.log('Suppressing fetchActiveDevicesAtOnce due to WSAPI delays');
         return;
       }
       this.loadingActiveDevices.numberOfOutstandingLoadRequests++;
@@ -243,7 +192,6 @@ export const useNetStateStore = defineStore('Net-State-Store', {
         const devices = await fetchAllDevices();
         this.rolledUpDeviceIDs.clear();
         for (const d of devices) {
-          pendingDeviceUpdates_.delete(d.id); // older than d
           if (!Equals(d, this.deviceDetails[d.id])) {
             this.deviceDetails[d.id] = d;
           }
@@ -255,9 +203,8 @@ export const useNetStateStore = defineStore('Net-State-Store', {
         this.loadingActiveDevices.numberOfOutstandingLoadRequests--;
       }
     },
-    // storeInBatch: store a change with the other queued fetches' (kQueuedDeviceUpdatesInterval_), not at once;
     // fresh: past the browser's cache (fetchDevice)
-    async fetchDevice(i: string, storeInBatch = false, fresh = false) {
+    async fetchDevice(i: string, fresh = false) {
       if (this.loadingDeviceDetailsForID.has(i)) {
         console.log(
           `Suppressing fetchDevice ${i} since in progress (throttling)`
@@ -268,74 +215,24 @@ export const useNetStateStore = defineStore('Net-State-Store', {
           // Suprising and disapointing that Equals optimization helps so much
           // I would have expected Pinia to do this check
           const r = await fetchDevice(i, fresh);
-          if (
-            !Equals(r, pendingDeviceUpdates_.get(i) ?? this.deviceDetails[i])
-          ) {
+          if (!Equals(r, this.deviceDetails[i])) {
             if (kCompileTimeConfiguration.DEBUG_MODE) {
               console.log('new device value: named=', r.name);
             }
-            if (storeInBatch) {
-              pendingDeviceUpdates_.set(i, r);
-              if (pendingDeviceUpdatesTimer_ === undefined) {
-                pendingDeviceUpdatesTimer_ = setTimeout(
-                  () => this.storePendingDeviceUpdates(),
-                  kQueuedDeviceUpdatesInterval_
-                );
-              }
-            } else {
-              pendingDeviceUpdates_.delete(i); // older than r
-              this.deviceDetails[i] = r;
-              this.lastSuccessfulAPICall = new Date();
-            }
+            this.deviceDetails[i] = r;
+            this.lastSuccessfulAPICall = new Date();
           }
         } finally {
           this.loadingDeviceDetailsForID.delete(i);
         }
       }
     },
-    // after a change to device i (its user settings): fetched past the browser's cache, and stored at once
+    // after a change to device i (its user settings): fetched past the browser's cache
     async refetchDevice(i: string) {
-      return this.fetchDevice(i, false, true);
+      return this.fetchDevice(i, true);
     },
     async fetchDevices(ids: Array<string>) {
       ids.forEach(async (i) => this.fetchDevice(i));
-    },
-    // Like fetchDevices, but for a list of any length: kMaxQueuedDeviceFetchesInFlight_ workers each start the next
-    // fetch as one completes. An ID already queued keeps its place, so a poll that comes before the last one's queue
-    // has drained (a slow link) starves none. Fetches outside the queue (fetchDevice, fetchDevices) do not wait behind it.
-    fetchDevicesQueued(ids: Array<string>) {
-      ids.forEach((i) => queuedDeviceFetches_.add(i));
-      while (
-        numberOfDeviceFetchWorkers_ < kMaxQueuedDeviceFetchesInFlight_ &&
-        queuedDeviceFetches_.size > 0
-      ) {
-        ++numberOfDeviceFetchWorkers_;
-        (async () => {
-          try {
-            for (
-              let i = takeFirst_(queuedDeviceFetches_);
-              i !== undefined;
-              i = takeFirst_(queuedDeviceFetches_)
-            ) {
-              try {
-                await this.fetchDevice(i, true);
-              } catch {
-                // fetchDevice has logged it
-              }
-            }
-          } finally {
-            --numberOfDeviceFetchWorkers_;
-          }
-        })();
-      }
-    },
-    storePendingDeviceUpdates() {
-      pendingDeviceUpdatesTimer_ = undefined;
-      if (pendingDeviceUpdates_.size > 0) {
-        pendingDeviceUpdates_.forEach((d, i) => (this.deviceDetails[i] = d));
-        pendingDeviceUpdates_.clear();
-        this.lastSuccessfulAPICall = new Date();
-      }
     },
   },
 });
