@@ -13,9 +13,9 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
   and networks has changed. The names, tags and notes you gave them stay in the old one (left on disk, unused).
 - **WTF now measures your network, not just maps it**: every 5 minutes it pings your router, your ISP's first router and
   a few well-known internet hosts, and times DNS lookups; and it reads this computer's Wi-Fi signal and traffic
-- **The home page says how your network is doing, and where any trouble starts**: the wired network and the way out to
-  the internet, then the Wi-Fi on top of it - each judged against its own usual, with a green, yellow and red strip of
-  its last 24 hours
+- **The home page says in a sentence how your network is doing, and where any trouble starts**: the wired network and the
+  way out to the internet, then the Wi-Fi on top of it - each judged against its own usual, with a green, yellow and red
+  strip of its last 24 hours
 - New: a Measurements page - charts of all of that, for today or the last 7 days, for everything together or each device
 - New: watch a device (e.g. a Wi-Fi access point), to have it pinged and judged too
 - New: a Settings page - what to measure, and how often

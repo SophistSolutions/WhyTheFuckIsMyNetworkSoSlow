@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
- *  How one network is doing now, for the home page: a verdict, then its two layers. The base is the wired network and the
- *  way out: the wired devices, the router, the ISP, the internet and DNS. The Wi-Fi rests on it, with troubles of its own,
- *  and any of the base's show through. A layer the measuring machine is on says so. The backend judges each hop and
- *  watched device against its own usual round trip (.../health); the last hour's samples (.../measurements/recent) draw
- *  the sparklines and the traffic. Refreshed.
+ *  How one network is doing, for the home page: in a sentence and a badge, of now and of the last 24 hours (DayInWords),
+ *  then its two layers. The base is the wired network and the way out: the wired devices, the router, the ISP, the
+ *  internet and DNS. The Wi-Fi rests on it, with troubles of its own, and any of the base's show through. A layer the
+ *  measuring machine is on says so. The backend judges each hop and watched device against its own usual round trip
+ *  (.../health); the last hour's samples (.../measurements/recent) draw the sparklines and the traffic. Refreshed.
  */
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
@@ -25,6 +25,7 @@ import {
   GetNetworkLink,
   GetNetworkName,
 } from 'src/models/network/Utils';
+import { dayInWords } from 'src/utils/DayInWords';
 import { PluralizeNoun, TimeText } from 'src/utils/Linguistics';
 import { fetchNetworkHealth, fetchRecentMeasurements } from 'src/proxy/API';
 import {
@@ -42,7 +43,6 @@ import {
   statusColor,
   statusesOf,
   stillLearning,
-  verdict,
 } from 'src/utils/Health';
 import {
   LayerName,
@@ -113,10 +113,10 @@ async function load() {
 }
 
 const { past, refresh: refreshPast_ } = pastHealthOf(props.network.id);
+const pastAsked = ref(false); // if past is still not known, it cannot be had for now
 async function loadPast() {
-  if (props.shown.includes('lastDay')) {
-    await refreshPast_();
-  }
+  await refreshPast_();
+  pastAsked.value = true;
 }
 
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -268,15 +268,6 @@ const layerStatuses = computed(() =>
     ? statusesOf(health.value, layers.value, own.value)
     : { wifi: 'None' as const, base: 'None' as const }
 );
-const headline = computed(
-  () =>
-    health.value &&
-    layers.value &&
-    !waiting.value &&
-    (starting.value
-      ? { text: 'Just started', status: 'None' as const }
-      : verdict(health.value, layers.value, own.value))
-);
 
 // Watched devices as shown: their names, and how each is doing
 function deviceItems_(devices: IProbedHealth[]) {
@@ -400,25 +391,36 @@ function ownWiFiRow_(): IRow[] {
   ];
 }
 
-// The last 24 hours of the two layers
-const lastDay = computed((): Record<LayerName, IPastBlock[]> | undefined => {
+// The last 24 hours of the two layers: just now, where no more is known
+const dayBlocks = computed((): Record<LayerName, IPastBlock[]> | undefined => {
   const now = health.value;
-  const then = past.value;
-  if (
-    !props.shown.includes('lastDay') ||
-    then === undefined ||
-    then.length === 0 ||
-    now === undefined ||
-    waiting.value
-  ) {
+  if (now === undefined || waiting.value) {
     return undefined;
   }
+  const then = past.value ?? [];
   const since = measuringSince(props.network);
   return {
     wifi: layerBlocks('wifi', then, now, parts.value, undefined, since),
     base: layerBlocks('base', then, now, parts.value, undefined, since),
   };
 });
+// Their strips, if shown
+const lastDay = computed(() =>
+  props.shown.includes('lastDay') && past.value?.length
+    ? dayBlocks.value
+    : undefined
+);
+// In words, strips or not. None until the past was asked for, as a "Normal" of now alone may not last once it is known.
+const day = computed(() =>
+  health.value && dayBlocks.value && pastAsked.value
+    ? dayInWords(dayBlocks.value, health.value, parts.value)
+    : undefined
+);
+const badge = computed(() =>
+  starting.value
+    ? { text: 'Just started', status: 'None' as const }
+    : day.value?.badge
+);
 
 // A layer's measurements then
 const router = useRouter();
@@ -556,10 +558,10 @@ const ispText = computed(() =>
       </div>
       <div class="col-auto">
         <q-badge
-          :color="stale ? 'grey' : statusColor(headline?.status)"
+          :color="stale ? 'grey' : statusColor(badge?.status)"
           class="text-body2 q-px-sm q-py-xs"
         >
-          {{ headline?.text ?? (loadError ? 'Unknown' : 'Loading') }}
+          {{ badge?.text ?? (loadError ? 'Unknown' : 'Loading') }}
         </q-badge>
       </div>
     </div>
@@ -567,13 +569,21 @@ const ispText = computed(() =>
     <div v-if="errorText" class="text-negative q-mb-xs">
       {{ errorText }}
     </div>
+    <div v-if="day?.sentence" class="day q-mb-sm" :class="{ stale: stale }">
+      <b>{{ day.sentence.bold }}</b> {{ day.sentence.text }}
+    </div>
     <div :class="{ stale: stale }">
       <div v-for="s in sections" :key="s.key" class="layer" :class="s.key">
         <div v-if="s.name">
           <span class="text-weight-medium">{{ s.name }}</span>
           <q-badge :color="statusColor(s.status)" class="q-ml-sm">{{
-            s.word
+            s.status === 'None' ? s.word : `${s.word} now`
           }}</q-badge>
+          <span
+            v-if="s.key !== 'other' && day?.layers?.[s.key]"
+            class="q-ml-sm text-grey-8"
+            >{{ day.layers[s.key] }}</span
+          >
           <HostText
             v-if="s.note"
             class="q-ml-sm small"
@@ -721,6 +731,10 @@ const ispText = computed(() =>
 }
 .small {
   font-size: 12px;
+}
+.day {
+  font-size: 15px;
+  line-height: 1.4;
 }
 
 /* the two layers, joined */

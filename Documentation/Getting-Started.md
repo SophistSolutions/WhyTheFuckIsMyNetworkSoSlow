@@ -80,8 +80,9 @@ No installer yet ([#60](https://github.com/SophistSolutions/WhyTheFuckIsMyNetwor
   seconds, and reload.
 - The **Networks** page shows your network almost at once. Devices appear on the **Devices** page over the next few
   minutes, as WTF hears from them and scans your network; open ports and other details follow later.
-- The **home** page says how your network is doing now. It needs a few minutes for its first measurements, and about a day
-  to learn what is usual for your network: until then it says "Normal so far".
+- The **home** page says how your network is doing, now and over the last 24 hours, and names the slow part, e.g. "Your
+  Wi-Fi is the slow part". It needs a few minutes for its first measurements, and about a day to learn what is usual for
+  your network: until then it says "Normal so far".
 - Click a device or network for its details. You can name devices, tag them, and add notes.
 - The **About** page shows the version, and how WTF itself is doing.
 - The JSON API that the web page uses is at `/api` on the same address: <http://localhost/api>, or

@@ -1,8 +1,8 @@
 /**
  *  Shows how a network is doing now. The judging is the backend's (GET /api/v1/networks/{id}/health: each hop and
  *  watched device against its own usual round trip); here are the layers the watched devices are in (wired, access points,
- *  Wi-Fi), the verdict's words, the colors, and the bursts of the last hour for a sparkline, from the samples
- *  (GET .../measurements/recent).
+ *  Wi-Fi), the colors, and the bursts of the last hour for a sparkline, from the samples (GET .../measurements/recent). What
+ *  to say of it all is in DayInWords.
  */
 import { DeviceConnection, IDevice, IPings } from 'src/models/device/IDevice';
 import {
@@ -641,89 +641,6 @@ export function pastBlocks(
 export function stillLearning(health: INetworkHealth): boolean {
   const hops = health.hops.filter((h) => h.status !== 'None');
   return hops.length > 0 && hops.every((h) => h.usual === undefined);
-}
-
-// The verdict: where any trouble starts, in words, and how bad it is - the part in trouble nearest this machine, as all
-// past it look slow too. The way out comes first: it is what most use of the network needs.
-export function verdict(
-  health: INetworkHealth,
-  layers: Record<LayerKind, ILayer>,
-  own: IOwnLink
-): { text: string; status: HealthStatus } {
-  if (health.status !== 'Normal') {
-    return {
-      text: hopsVerdictText_(health, layers, own),
-      status: health.status,
-    };
-  }
-  if (inTrouble(layers.Wired.status)) {
-    return { text: 'Slow: your wired network', status: layers.Wired.status };
-  }
-  if (layers.AccessPoints.devices.some((d) => d.status === 'Down')) {
-    return {
-      text: 'An access point is not answering',
-      status: layers.AccessPoints.status,
-    };
-  }
-  // with this machine on Wi-Fi alone, an access point's round trip is mostly that Wi-Fi's
-  if (own.wired && inTrouble(layers.AccessPoints.status)) {
-    return {
-      text: 'Slow: your access points',
-      status: layers.AccessPoints.status,
-    };
-  }
-  if (inTrouble(layers.WiFi.status)) {
-    return { text: 'Slow: your Wi-Fi', status: layers.WiFi.status };
-  }
-  return {
-    text: stillLearning(health) ? 'Normal so far' : 'Normal',
-    status: 'Normal',
-  };
-}
-
-// Which part between this machine and its router is slow, as far as the watched devices tell
-function slowToRouterText_(
-  layers: Record<LayerKind, ILayer>,
-  own: IOwnLink
-): string {
-  if (!own.wired) {
-    return own.wifi ? 'Slow: your Wi-Fi or router' : 'Slow: your Wi-Fi or LAN';
-  }
-  if (inTrouble(layers.Wired.status)) {
-    return 'Slow: your wired network';
-  }
-  return layers.Wired.status === 'Normal'
-    ? 'Slow: your router'
-    : 'Slow: your wired network or router';
-}
-
-function hopsVerdictText_(
-  health: INetworkHealth,
-  layers: Record<LayerKind, ILayer>,
-  own: IOwnLink
-): string {
-  const down = health.status === 'Down';
-  switch (health.troubleAt) {
-    case 'Gateway':
-      return down
-        ? 'Down: no answer from your router'
-        : slowToRouterText_(layers, own);
-    case 'ISP':
-      return down
-        ? 'Down: no answer from your ISP'
-        : "Slow: your ISP's connection";
-    case 'Internet':
-      return down
-        ? 'Down: no answer from the internet'
-        : health.hops.find((h) => h.kind === 'ISP')?.status === 'None'
-        ? 'Slow: beyond your router'
-        : 'Slow: beyond your ISP';
-    case 'DNS':
-      return down
-        ? 'DNS down: names are not found'
-        : 'Slow: DNS (looking up names)';
-  }
-  return health.status === 'None' ? 'Not measured yet' : 'Normal';
 }
 
 // Quasar's color for a status
