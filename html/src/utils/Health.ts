@@ -184,7 +184,10 @@ export interface IOwnLink {
   };
 }
 
-export function ownLink(recent: IMeasurementRecent[]): IOwnLink {
+export function ownLink(
+  recent: IMeasurementRecent[],
+  health: INetworkHealth | undefined
+): IOwnLink {
   const interfaces = (...kinds: MeasurementKind[]) =>
     new Set(
       recent
@@ -192,7 +195,12 @@ export function ownLink(recent: IMeasurementRecent[]): IOwnLink {
         .flatMap((r) => r.series.interfaces ?? [])
     );
   const wifi = interfaces('WiFi-Signal-Quality', 'WiFi-Receive-Rate');
-  const wired = [...interfaces('Gateway')].some((i) => !wifi.has(i));
+  const toRouter = [...interfaces('Gateway')];
+  // the Wi-Fi's readings come at once, the first pings minutes after WTF starts: till then, the router's usual tells
+  const wired =
+    toRouter.length > 0
+      ? toRouter.some((i) => !wifi.has(i))
+      : health !== undefined && routerAnswersAsWired_(health, () => undefined);
   if (wifi.size === 0) {
     return { wired };
   }
@@ -319,7 +327,7 @@ function guessFromTimes_(
   network: IMeasuredNetwork,
   devices: IDevice[]
 ): IConnectionGuess {
-  const own = ownLink(network.recent);
+  const own = ownLink(network.recent, network.health);
   const gateway = network.health.hops.find((h) => h.kind === 'Gateway');
   const pingsSay = (h: IProbedHealth) => {
     const address = h.targets?.[0] ?? '';
@@ -407,7 +415,7 @@ export function guessConnection(
     };
   }
   if (device.id === hostID) {
-    const links = measured.map((n) => ownLink(n.recent));
+    const links = measured.map((n) => ownLink(n.recent, n.health));
     const wired = links.some((l) => l.wired);
     const wifi = links.some((l) => l.wifi);
     return {
@@ -529,7 +537,9 @@ function judgeLayer_(kind: LayerKind, devices: IProbedHealth[]): ILayer {
     devices,
     status,
     troubles,
-    summary: parts.join(', ') || 'no device watched',
+    summary:
+      parts.join(', ') ||
+      (devices.length > 0 ? 'not measured' : 'no device watched'),
   };
 }
 

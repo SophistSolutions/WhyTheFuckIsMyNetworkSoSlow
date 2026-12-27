@@ -146,7 +146,7 @@ export function networkParts(
   devices: IDevice[],
   devicesLoading: boolean
 ): INetworkParts {
-  const own = ownLink(recent);
+  const own = ownLink(recent, health);
   // Each quarter of an hour of the past asks all of this of every device watched: so each answer is found once, and kept
   const byAddress = new Map<string, IDevice>();
   for (const d of devices) {
