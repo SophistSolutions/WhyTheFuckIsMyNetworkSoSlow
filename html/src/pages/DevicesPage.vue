@@ -23,6 +23,7 @@ import {
   IsHostInternalDevice,
   kHostInternalDevice,
 } from 'src/models/network/Utils';
+import { useFittingColumns } from 'src/utils/FittingColumns';
 import { useViewOptions } from 'src/utils/ViewOptions';
 
 // Components
@@ -258,6 +259,21 @@ const tableHeaders = ref([
     headerStyle: 'width: 6.7em; ',
   }),
 ]);
+
+const { listWidth, fittingColumns, withRoomNoted, withWidths } = useFittingColumns(
+  () => pageUserOptions.value.VisibleColumns,
+  [
+    { name: 'name', minWidth: 110 },
+    { name: 'expand', minWidth: 87 },
+    { name: 'type', minWidth: 65 },
+    { name: 'lastSeenAt', minWidth: 117 },
+    { name: 'localAddresses', minWidth: 80 },
+    { name: 'operatingSystem', minWidth: 60 },
+    { name: 'manufacturerSummary', minWidth: 85 },
+    { name: 'services', minWidth: 91 },
+    { name: 'networksSummary', minWidth: 65 },
+  ]
+);
 
 const route = useRoute();
 const router = useRouter();
@@ -547,18 +563,19 @@ const pagination = computed({
     </template>
     <template #shown>
       <q-select v-model="pageUserOptions.VisibleColumns" multiple dense options-dense
-        :display-value="$q.lang.table.columns" emit-value map-options :options="tableHeaders" option-value="name"
+        :display-value="$q.lang.table.columns" emit-value map-options :options="withRoomNoted(tableHeaders)" option-value="name"
         style="min-width: 150px" label="Shown" dark :options-dark="false" />
     </template>
   </PageOptions>
   <q-page padding class="justify-center row">
-    <q-card class="pageCard listCard col-11">
+    <q-card class="pageCard listCard col-12 col-sm-11">
       <q-card-section style="border: none">
         <div class="row text-h5">Devices</div>
+        <q-resize-observer @resize="(size) => (listWidth = size.width)" />
         <!-- virtual-scroll: render only the rows on screen - otherwise every change to any device re-renders every row,
           and there may be thousands; its target is the page, so the table still scrolls with the page, unpaginated -->
-        <q-table dense table-class="itemList " :rows="filteredExtendedDevices" :columns="tableHeaders" separator="none"
-          row-key="id" :visible-columns="pageUserOptions.VisibleColumns" v-model:pagination="pagination" hide-bottom flat
+        <q-table dense table-class="itemList " :rows="filteredExtendedDevices" :columns="withWidths(tableHeaders)" separator="none"
+          row-key="id" :visible-columns="fittingColumns" v-model:pagination="pagination" hide-bottom flat
           :loading="loading" virtual-scroll virtual-scroll-target="body">
           <template v-slot:body="props">
             <q-tr :props="props">
@@ -629,7 +646,7 @@ const pagination = computed({
               </q-td>
             </q-tr>
             <q-tr v-if="props.expand" :props="props" class="q-virtual-scroll--with-prev">
-              <q-td :colspan="pageUserOptions.VisibleColumns.length">
+              <q-td :colspan="fittingColumns.length">
                 <DeviceDetails class="detailsSection z-top" :deviceId="props.row.id" :includeLinkToDetailsPage="true" />
               </q-td>
             </q-tr>
@@ -642,6 +659,7 @@ const pagination = computed({
 
 <style lang="scss" scoped>
 .detailsSection {
+  white-space: normal; // a table's cells do not wrap
   margin-top: -6pt;
   margin-left: -6pt;
   margin-right: -6pt;
@@ -650,7 +668,12 @@ const pagination = computed({
 
 .listCard {
   margin-top: 10px;
-  margin-left: 10px;
+}
+
+@media (min-width: 600px) {
+  .listCard {
+    margin-left: 10px;
+  }
 }
 
 .cellNoScribble {

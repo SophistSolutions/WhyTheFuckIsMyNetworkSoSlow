@@ -25,6 +25,7 @@ import {
   kIdentifiedWithoutGatewayHardwareAddress,
   kHostInternalNetwork,
 } from 'src/models/network/Utils';
+import { useFittingColumns } from 'src/utils/FittingColumns';
 import { useViewOptions } from 'src/utils/ViewOptions';
 
 // Components
@@ -211,6 +212,20 @@ const headers = ref([
     headerStyle: 'width: 6.7em; ',
   }),
 ]);
+
+const { listWidth, fittingColumns, withRoomNoted, withWidths } = useFittingColumns(
+  () => pageUserOptions.value.VisibleColumns,
+  [
+    { name: 'name', minWidth: 120 },
+    { name: 'expand', minWidth: 87 },
+    { name: 'status', minWidth: 65 },
+    { name: 'devices', minWidth: 70 },
+    { name: 'location', minWidth: 110 },
+    { name: 'internetInfo', minWidth: 120 },
+    { name: 'CIDRs', minWidth: 90 },
+    { name: 'active', minWidth: 60 },
+  ]
+);
 
 const route = useRoute();
 const router = useRouter();
@@ -438,16 +453,17 @@ const pagination = computed({
     </template>
     <template #shown>
       <q-select v-model="pageUserOptions.VisibleColumns" multiple dense options-dense
-        :display-value="$q.lang.table.columns" emit-value map-options :options="headers" option-value="name"
+        :display-value="$q.lang.table.columns" emit-value map-options :options="withRoomNoted(headers)" option-value="name"
         style="min-width: 150px" label="Shown" dark :options-dark="false" />
     </template>
   </PageOptions>
   <q-page padding class="justify-center row">
-    <q-card class="pageCard listCard col-11">
+    <q-card class="pageCard listCard col-12 col-sm-11">
       <q-card-section>
         <div class="row text-h5">Networks</div>
-        <q-table table-class="itemList" :rows="filteredExtendedNetworks" :columns="headers" row-key="id" dense
-          separator="none" :visible-columns="pageUserOptions.VisibleColumns" v-model:pagination="pagination" hide-bottom
+        <q-resize-observer @resize="(size) => (listWidth = size.width)" />
+        <q-table table-class="itemList" :rows="filteredExtendedNetworks" :columns="withWidths(headers)" row-key="id" dense
+          separator="none" :visible-columns="fittingColumns" v-model:pagination="pagination" hide-bottom
           :loading="loading" flat>
           <template v-slot:body="props">
             <q-tr :props="props">
@@ -493,7 +509,7 @@ const pagination = computed({
               </q-td>
             </q-tr>
             <q-tr v-if="props.expand" :props="props">
-              <q-td :colspan="pageUserOptions.VisibleColumns.length">
+              <q-td :colspan="fittingColumns.length">
                 <NetworkDetails class="detailsSection z-top" :networkId="props.row.id" />
               </q-td>
             </q-tr>
@@ -510,6 +526,7 @@ const pagination = computed({
 
 <style lang="scss" scoped>
 .detailsSection {
+  white-space: normal; // a table's cells do not wrap
   margin-top: -6pt;
   margin-left: -6pt;
   margin-right: -6pt;
@@ -518,7 +535,12 @@ const pagination = computed({
 
 .listCard {
   margin-top: 10px;
-  margin-left: 10px;
+}
+
+@media (min-width: 600px) {
+  .listCard {
+    margin-left: 10px;
+  }
 }
 
 .cellNoScribble {

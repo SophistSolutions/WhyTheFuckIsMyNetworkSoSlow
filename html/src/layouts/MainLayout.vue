@@ -107,8 +107,9 @@ onMounted(() => {
     <q-header elevated>
       <q-toolbar class="justify-between">
         <q-btn flat dense round icon="menu" aria-label="Menu" @click="toggleLeftDrawer" />
-        <q-toolbar-title> WhyTheFuckIsMyNetworkSoSlow </q-toolbar-title>
-        <ToolbarBreadcrumbs v-model:breadcrumbs="breadcrumbs" />
+        <!-- a phone has room for one of the two: where you are -->
+        <q-toolbar-title class="gt-xs"> WhyTheFuckIsMyNetworkSoSlow </q-toolbar-title>
+        <ToolbarBreadcrumbs class="crumbs" v-model:breadcrumbs="breadcrumbs" />
         <!-- a page's own controls in this bar: the button that shows its options (CHILD_HEADER_SECTION) -->
         <div class="row no-wrap items-center q-ml-lg" id="HEADER_BAR_PAGE_SECTION" />
         <q-btn
@@ -116,7 +117,7 @@ onMounted(() => {
           dense
           round
           icon="mdi-dots-vertical"
-          style="margin-left: 1in"
+          class="pageMenuButton"
           aria-label="Menu"
           color="white"
         >
@@ -157,3 +158,19 @@ onMounted(() => {
     </q-page-container>
   </q-layout>
 </template>
+
+<style scoped lang="scss">
+.pageMenuButton {
+  margin-left: 1in;
+}
+
+@media (max-width: 599px) {
+  .crumbs {
+    flex: 1;
+    margin-left: 8px;
+  }
+  .pageMenuButton {
+    margin-left: 0;
+  }
+}
+</style>

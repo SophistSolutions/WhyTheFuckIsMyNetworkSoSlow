@@ -1257,6 +1257,7 @@ const kRememberedViews_: { page: string; what: string }[] = [
 
 .mono {
   font-family: Consolas, Menlo, monospace;
+  overflow-wrap: anywhere; // a file's path has no spaces to wrap at
 }
 
 .hostList {

@@ -580,7 +580,7 @@ const aliases = computed<string[] | undefined>(() => {
           no-caps
           unelevated
           size="sm"
-          padding="2px 8px"
+          padding="2px 6px"
           color="grey-3"
           text-color="black"
           toggle-color="primary"
@@ -667,8 +667,8 @@ const aliases = computed<string[] | undefined>(() => {
 
       <div class="col">
         <div class="row" v-for="[seenType, seenRange] in Object.entries(currentDevice.seen)" v-bind:key="seenType">
-          <div v-if="props.showSeenDetails || seenType == 'Ever'" class="col no-wrap truncateWithElipsis"
-            style="min-width: 18em; max-width: 24em">
+          <div v-if="props.showSeenDetails || seenType == 'Ever'" class="col"
+            style="min-width: min(18em, 100%); max-width: 24em">
             <ReadOnlyTextWithHover :message="FormatIDateTimeRange(seenRange) ?? ''" class="nowrap" />
           </div>
           <div v-if="props.showSeenDetails" class="col no-wrap truncateWithElipsis">
@@ -759,11 +759,11 @@ const aliases = computed<string[] | undefined>(() => {
       </div>
       <div class="col">
         <div class="row" v-for="svc in GetServices(currentDevice)" v-bind:key="svc.name">
-          <div class="col-1">
+          <div class="col-1 serviceIcon">
             <img v-if="ComputeServiceTypeIconURL(svc.name).url" :src="ComputeServiceTypeIconURL(svc.name).url"
               height="20" width="20" />
           </div>
-          <div class="col-1">{{ svc.name }}</div>
+          <div class="col-1 serviceName">{{ svc.name }}</div>
           <div class="col">
             <div class="row wrap">
               <a v-for="l in svc.links" v-bind:href="l.href" v-bind:key="l.href" class="list-items" target="_blank">{{
@@ -831,5 +831,20 @@ const aliases = computed<string[] | undefined>(() => {
 <style scoped lang="scss">
 .list-items {
   padding-right: 1em;
+  max-width: 100%;
+  overflow-wrap: anywhere; // a link has no spaces to wrap at
+}
+
+// where the panel is narrow (a phone), a label still never runs into what it is the label of
+.col-3 {
+  min-width: 6.1em;
+}
+
+.serviceIcon {
+  min-width: 24px;
+}
+
+.serviceName {
+  min-width: 3em;
 }
 </style>

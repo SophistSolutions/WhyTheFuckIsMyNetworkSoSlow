@@ -10,7 +10,8 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
 
 #### TLDR
 - **Upgrading from 1.0d21 (or 1.0d20) starts a new, empty database** (`db-sqlite-v6.db`): what WTF stores about devices
-  and networks has changed. The names, tags and notes you gave them stay in the old one (left on disk, unused).
+  and networks has changed. The names, tags and notes you gave them stay in the old one (left on disk, unused). The same
+  goes for a database you named yourself: WTF keeps using that file, but not what the earlier version stored in it
 - **WTF now measures your network, not just maps it**: every 5 minutes it pings your router, your ISP's first router and
   a few well-known internet hosts, and times DNS lookups; and it reads this computer's Wi-Fi signal and traffic
 - **The home page says in a sentence how your network is doing, and where any trouble starts**: the wired network and the
@@ -93,6 +94,8 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
   - Each running copy is called a WTF agent, and texts name the computer that measured
   - Pages open faster: the Devices and Networks pages make one request for all the devices, not one for each; there are no
     icon fonts to download; and the code comes in a few files, the other pages' in the background
+  - On a phone, or in a narrow window, the Devices and Networks lists show the columns that fit, the name first; no page
+    scrolls sideways
   - Tooltips are wrapped, and easier to read (https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/37)
   - A page left open says when WTF stopped answering, and reloads itself once WTF is upgraded
 - Installers
