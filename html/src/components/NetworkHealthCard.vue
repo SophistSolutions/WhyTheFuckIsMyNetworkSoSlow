@@ -609,7 +609,7 @@ const ispText = computed(() =>
         >
           {{
             health?.status === 'None'
-              ? 'No results yet: if WTF has just started, they take about 5 minutes'
+              ? 'No results yet. The first ones come about 5 minutes after WTF starts.'
               : 'The last 24 hours will be here in a few minutes: WTF has just started'
           }}
         </div>
