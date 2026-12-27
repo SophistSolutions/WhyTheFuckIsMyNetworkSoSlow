@@ -6,7 +6,7 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
 
 ## History
 
-### 1.0d22 {2026-12-??}
+### 1.0d22 {2026-12-27}
 
 #### TLDR
 - **Upgrading from 1.0d21 (or 1.0d20) starts a new, empty database** (`db-sqlite-v6.db`): what WTF stores about devices
