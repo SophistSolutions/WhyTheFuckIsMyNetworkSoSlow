@@ -128,6 +128,17 @@ export interface INetworkParts {
   layers?: Record<LayerKind, ILayer>; // none without health
 }
 
+// f, but computed only once for each address
+function once_<T>(f: (address: string) => T): (address: string) => T {
+  const known = new Map<string, T>();
+  return (address) => {
+    if (!known.has(address)) {
+      known.set(address, f(address));
+    }
+    return known.get(address) as T;
+  };
+}
+
 // devicesLoading: more devices are on their way
 export function networkParts(
   health: INetworkHealth | undefined,
@@ -136,12 +147,18 @@ export function networkParts(
   devicesLoading: boolean
 ): INetworkParts {
   const own = ownLink(recent);
-  const deviceAt = (address: string) =>
-    devices.find((d) =>
-      Object.values(d.attachedNetworks ?? {}).some((a) =>
-        (a.localAddresses ?? []).includes(address)
-      )
-    );
+  // Each quarter of an hour of the past asks all of this of every device watched: so each answer is found once, and kept
+  const byAddress = new Map<string, IDevice>();
+  for (const d of devices) {
+    for (const a of Object.values(d.attachedNetworks ?? {})) {
+      for (const address of a.localAddresses ?? []) {
+        if (!byAddress.has(address)) {
+          byAddress.set(address, d);
+        }
+      }
+    }
+  }
+  const deviceAt = (address: string) => byAddress.get(address);
   // Not every watched device is known yet: each may be in any layer, so none is judged from the others alone
   const waiting =
     devicesLoading &&
@@ -149,7 +166,7 @@ export function networkParts(
       (h) => deviceAt(h.targets?.[0] ?? '') === undefined
     );
   const accessPointIDs = accessPoints(devices, recent);
-  const knownLayer = (address: string): LayerKind | undefined => {
+  const knownLayer = once_((address: string): LayerKind | undefined => {
     const device = deviceAt(address);
     if (waiting) {
       return 'NotKnown';
@@ -164,9 +181,10 @@ export function networkParts(
         return 'WiFi';
     }
     return undefined; // 'Both' too: each of its addresses is guessed
-  };
-  const pingsSay = (address: string) =>
-    layerFromPings(deviceAt(address), address);
+  });
+  const pingsSay = once_((address: string) =>
+    layerFromPings(deviceAt(address), address)
+  );
   return {
     own,
     waiting,
