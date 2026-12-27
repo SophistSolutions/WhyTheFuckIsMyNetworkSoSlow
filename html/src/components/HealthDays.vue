@@ -7,6 +7,7 @@
  */
 import { computed, ref } from 'vue';
 
+import { IEvent } from 'src/models/IEvent';
 import { HealthStatus } from 'src/models/IMeasurements';
 import {
   IDayBlocks,
@@ -15,15 +16,19 @@ import {
   zoomedTo,
 } from 'src/utils/Health';
 
+import EventMarks from 'src/components/EventMarks.vue';
+
 const props = defineProps<{
   days: IDayBlocks[]; // the oldest first
   zoom: { start: number; end: number }; // the part of each shown, in % of it
   isNamed?: boolean; // the first day and the last, at its left: for one of several with the same days
+  events: IEvent[]; // marked on their days
 }>();
 defineEmits<{ pick: [day: IDayBlocks, t: number] }>();
 
 // in px down, and in seconds across: the drawing is stretched to the width there is
 const kRowHeight_ = 7;
+const kPadding_ = 4; // px, over the first row and under the last
 const kHeights_: Record<HealthStatus, number> = {
   None: 1,
   Normal: 2,
@@ -114,13 +119,27 @@ const pointedAt = ref<{ day: IDayBlocks; block: IPastBlock }>();
     >
       <path v-for="s in shapes" :key="s.key" :d="s.path" :fill="s.color" />
     </svg>
+    <EventMarks
+      v-for="(d, i) in days"
+      :key="d.from"
+      class="dayMarks"
+      :style="{ top: `${kPadding_ + i * kRowHeight_}px` }"
+      :events="events"
+      :range="zoomedTo(d, zoom)"
+    />
   </div>
 </template>
 
 <style scoped>
 .days {
   position: relative;
-  padding: 4px 0;
+  padding: v-bind('`${kPadding_}px`') 0;
+}
+.dayMarks {
+  height: v-bind('`${kRowHeight_}px`');
+  /* on its own day's row: those over it and under it are as low */
+  --diamond-size: 7px;
+  --diamond-at: 3px;
 }
 .days svg {
   display: block;

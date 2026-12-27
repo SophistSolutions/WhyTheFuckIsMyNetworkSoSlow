@@ -18,6 +18,7 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
   with a green, yellow and red strip of its last 24 hours
 - New: a Measurements page - charts of all of that, for today or the last 7 days, for everything together or each device
 - New: watch a device (e.g. a Wi-Fi access point), to have it pinged and judged too
+- New: add an event, e.g. "New router": the strips mark it, so you can see whether things got better after it
 - New: a Settings page - what to measure, and how often
 - Devices: phones and tablets are shown as such, with Apple and Android logos; WTF guesses whether each device is wired
   or on Wi-Fi, and says how sure it is; docker containers and the like are hidden unless you ask for them
@@ -46,8 +47,9 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
     - A network's health is judged by the backend: each hop by its speed, against that of its best hours of the last two
       weeks, and apart from that by the pings it loses. A network's first day is not called slow for being far from
       everything
-    - New in the API: `/api/v1/measurements`, `/api/v1/settings` (GET and PUT), and measurements, history and health for
-      each device and network
+    - Events (new): what you say happened, and when; one can have what is usual learned again from then on
+    - New in the API: `/api/v1/measurements`, `/api/v1/events`, `/api/v1/settings` (GET and PUT), and measurements, history and
+      health for each device and network
   - Database
     - A new default database, the SQLite file `db-sqlite-v6.db`; an AppSettings.json naming an earlier version's default
       (`db-localDBDir-v1` to `-v5`) moves to it, with a warning. While WTF runs, recent changes are in the `-wal` file

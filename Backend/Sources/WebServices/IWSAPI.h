@@ -145,6 +145,32 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices {
 
     public:
         /**
+         *  curl  http://localhost/api/v1/events
+         *      what the user says happened (Event), oldest first - only what is about this network, or about all, if one is given
+         */
+        virtual Sequence<Event> GetEvents (const optional<GUID>& network = nullopt) const = 0;
+
+    public:
+        /**
+         *  Adds an event, under an ID of its own, and returns it as stored - or throws ClientErrorException, saying what is
+         *  wrong with it
+         */
+        virtual Event PostEvent (const Event& event) const = 0;
+
+    public:
+        /**
+         *  Replaces the event with this ID, as PostEvent adds one - status 404 if there is none
+         */
+        virtual Event PutEvent (const String& id, const Event& event) const = 0;
+
+    public:
+        /**
+         *  Removes the event with this ID - status 404 if there is none
+         */
+        virtual void DeleteEvent (const String& id) const = 0;
+
+    public:
+        /**
          *  curl  http://localhost/api/v1/settings
          *      the settings kept in the database - the defaults, if none are stored
          */

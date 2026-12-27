@@ -27,6 +27,7 @@ import {
 } from 'src/models/network/Utils';
 import { dayInWords } from 'src/utils/DayInWords';
 import { PluralizeNoun, TimeText } from 'src/utils/Linguistics';
+import { eventsOf } from 'src/utils/Events';
 import { fetchNetworkHealth, fetchRecentMeasurements } from 'src/proxy/API';
 import {
   HopKind,
@@ -598,6 +599,7 @@ const ispText = computed(() =>
           v-if="s.lastDay"
           class="q-my-xs"
           :blocks="s.lastDay"
+          :events="eventsOf(network.id)"
           @pick="(b) => s.key !== 'other' && showThen_(s.key, b)"
         />
         <!-- with nothing measured now or then, on a network long known, none may be coming (e.g. measuring is off) -->

@@ -78,6 +78,10 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices {
         virtual Sequence<Measurements::Recent> GetNetworkRecentMeasurements (const String& id) const override;
         virtual Measurements::Health           GetNetworkHealth (const String& id) const override;
         virtual Sequence<Measurements::PastHealth> GetNetworkPastHealth (const String& id, const optional<Time::Date>& day) const override;
+        virtual Sequence<Event>                    GetEvents (const optional<GUID>& network) const override;
+        virtual Event                              PostEvent (const Event& event) const override;
+        virtual Event                              PutEvent (const String& id, const Event& event) const override;
+        virtual void                               DeleteEvent (const String& id) const override;
         virtual Settings                           GetSettings () const override;
         virtual Settings                           PutSettings (const Settings& settings) const override;
         virtual InstanceSettings                   GetInstanceSettings () const override;

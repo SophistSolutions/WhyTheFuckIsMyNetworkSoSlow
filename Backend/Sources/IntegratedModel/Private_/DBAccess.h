@@ -192,6 +192,11 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
     using MeasurementSeries = WebServices::Model::Measurements::Series;
 
     /**
+     *  Something the user says happened
+     */
+    using Event = WebServices::Model::Event;
+
+    /**
      *  The settings kept in the database (one document)
      */
     using Settings = WebServices::Model::Settings;
@@ -276,6 +281,21 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
 
     public:
         /**
+         *  Every event stored, by ID
+         */
+        nonvirtual Mapping<GUID, Event> GetEvents () const;
+
+    public:
+        /**
+         *  Stores event, in place of any with its ID
+         */
+        nonvirtual void StoreEvent (const Event& event);
+
+    public:
+        nonvirtual void RemoveEvent (const GUID& id);
+
+    public:
+        /**
          *  This WTF instance's ID - the observer in its snapshots: made with its database, and kept in it
          */
         nonvirtual GUID GetInstanceID () const;
@@ -356,12 +376,12 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
          */
         struct RoundTripAverages {
             struct Interval {
-                time_t fStart{};   ///< seconds since 1970, UTC
-                double fAverage{}; ///< ms
+                time_t       fStart{};   ///< seconds since 1970, UTC
+                unsigned int fSeconds{}; ///< how long it was
+                double       fAverage{}; ///< ms
             };
             MeasurementSeries  fSeries;
             Sequence<Interval> fIntervals;
-            unsigned int       fSeconds{}; ///< how long they were, together
         };
 
     public:
@@ -542,11 +562,13 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         Synchronized<Mapping<GUID, NetworkInterfaceAnchor>>                            fCachedNetworkInterfaceAnchors_;
         Synchronized<Mapping<GUID, Device::UserOverridesType>>                         fCachedDeviceUserSettings_;
         Synchronized<Mapping<GUID, Network::UserOverridesType>>                        fCachedNetworkUserSettings_;
+        Synchronized<Mapping<GUID, Event>>                                             fCachedEvents_;
         Synchronized<Document::ObjectCollection::Ptr<DeviceAnchor>>                    fDeviceAnchorsTableConnection_;
         Synchronized<Document::ObjectCollection::Ptr<NetworkAnchor>>                   fNetworkAnchorsTableConnection_;
         Synchronized<Document::ObjectCollection::Ptr<NetworkInterfaceAnchor>>          fNetworkInterfaceAnchorsTableConnection_;
         Synchronized<Document::ObjectCollection::Ptr<ExternalDeviceUserSettingsElt_>>  fDeviceUserSettingsTableConnection_;
         Synchronized<Document::ObjectCollection::Ptr<ExternalNetworkUserSettingsElt_>> fNetworkUserSettingsTableConnection_;
+        Synchronized<Document::ObjectCollection::Ptr<Event>>                           fEventsTableConnection_;
         InstanceRecord_                                                                fInstance_; // set in the constructor, then constant
         const GUID                                                                     fRunID_{GUID::GenerateNew ()};
         Document::ObjectCollection::Ptr<DeviceSnapshot>  fDeviceSnapshotTableConnection_; // only accessed from a background database thread

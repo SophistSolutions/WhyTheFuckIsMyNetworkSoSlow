@@ -949,7 +949,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
                  *  ms: the round trip in the best quarter of the hours of the last two weeks: the lower quartile of the hours'
                  *  medians, from the interval averages stored - those of every series of its kind measured on the network (for a
                  *  device, probing its address), however their labels changed. So it is what it manages when all is well, even
-                 *  if that is not most of the time. None with under a day of them.
+                 *  if that is not most of the time. None with under a day of them. An event the user added can start it
+                 *  afresh (Event::fLearnUsualAgain).
                  */
                 optional<double> fUsual;
 
@@ -1016,6 +1017,26 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
          */
         extern const DataExchange::ObjectVariantMapper kMapper;
     }
+
+    /**
+     *  Something that happened, which the user says may matter to how the network does - e.g. a setting of an access point
+     *  changed. The UI marks it on the strips of how the network was doing, so that before it and after it can be compared.
+     */
+    struct Event {
+        GUID           fID;
+        DateTime       fWhen{DateTime::kMin}; ///< UTC
+        String         fText;
+        optional<GUID> fNetwork; ///< the network it is about - missing if it is about all of them
+
+        /**
+         *  What is usual (Measurements::Health::Probed::fUsual) is learned again from then on: how the network does after the
+         *  event is judged only by what was measured after it - which takes a day, as when the network was new - and how it
+         *  did before, by what was measured before.
+         */
+        bool fLearnUsualAgain{};
+
+        static const DataExchange::ObjectVariantMapper kMapper;
+    };
 
     /**
      *  The settings WTF keeps in its database, one document - edited through the API (PUT /api/v1/settings) and the Settings

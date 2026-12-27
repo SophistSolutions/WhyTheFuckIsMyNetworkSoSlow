@@ -818,6 +818,65 @@ Sequence<Measurements::PastHealth> WSImpl::GetNetworkPastHealth (const String& i
     Throw (ClientErrorException{"no such id"sv});
 }
 
+Sequence<Event> WSImpl::GetEvents (const optional<GUID>& network) const
+{
+    Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
+    return IntegratedModel::Mgr::sThe.GetEvents (network);
+}
+
+namespace {
+    // Stores what a client sent as the event with this ID, and returns it as stored - or throws, saying what is wrong with it
+    Event StoreEvent_ (const GUID& id, Event event)
+    {
+        constexpr size_t kMaxTextLength = 500;
+        event.fID                       = id;
+        event.fText                     = event.fText.Trim ();
+        event.fWhen                     = event.fWhen.AsUTC ();
+        if (event.fText.empty ()) {
+            Throw (ClientErrorException{"An event needs a text"sv});
+        }
+        if (event.fText.length () > kMaxTextLength) {
+            Throw (ClientErrorException{"An event's text can be at most {} characters"_f(kMaxTextLength)});
+        }
+        if (event.fWhen < DateTime{time_t{0}}) { // or missing
+            Throw (ClientErrorException{"An event needs the time it happened (when), in 1970 or later"sv});
+        }
+        if (event.fWhen > DateTime::NowUTC ().AddDays (1)) {
+            Throw (ClientErrorException{"An event can be at most a day in the future"sv});
+        }
+        IntegratedModel::Mgr::sThe.StoreEvent (event);
+        return event;
+    }
+
+    // The ID of an event there is - or throws, if there is none
+    GUID ExistingEventID_ (const String& id)
+    {
+        GUID eventID = ClientErrorException::TreatExceptionsAsClientError ([&] () { return GUID{id}; });
+        if (not IntegratedModel::Mgr::sThe.GetEvents ().Any ([&] (const Event& e) { return e.fID == eventID; })) {
+            Throw (IO::Network::HTTP::Exception{IO::Network::HTTP::StatusCodes::kNotFound, "No such event"sv});
+        }
+        return eventID;
+    }
+}
+
+Event WSImpl::PostEvent (const Event& event) const
+{
+    Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
+    return StoreEvent_ (GUID::GenerateNew (), event);
+}
+
+Event WSImpl::PutEvent (const String& id, const Event& event) const
+{
+    Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
+    return StoreEvent_ (ExistingEventID_ (id), event);
+}
+
+void WSImpl::DeleteEvent (const String& id) const
+{
+    Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;
+    IntegratedModel::Mgr::sThe.RemoveEvent (ExistingEventID_ (id));
+}
+
 Settings WSImpl::GetSettings () const
 {
     Common::OperationalStatisticsMgr::ProcessAPICmd statsGather;

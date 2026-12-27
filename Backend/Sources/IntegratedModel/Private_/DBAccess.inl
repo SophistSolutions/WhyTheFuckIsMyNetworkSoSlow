@@ -56,6 +56,10 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         Debug::TimingTrace ttrc{L"IntegratedModel...LookupNetworkUserSettings ()", 1ms};
         return fCachedNetworkUserSettings_.cget ().cref ().Lookup (guid);
     }
+    inline Mapping<GUID, Event> Mgr::GetEvents () const
+    {
+        return fCachedEvents_.load ();
+    }
     inline GUID Mgr::GetInstanceID () const
     {
         return fInstance_.fID;

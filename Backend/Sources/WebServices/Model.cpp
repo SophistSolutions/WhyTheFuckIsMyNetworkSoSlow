@@ -1042,6 +1042,27 @@ const ObjectVariantMapper Measurements::kMapper = [] () {
 
 /*
  ********************************************************************************
+ ************************************ Event *************************************
+ ********************************************************************************
+ */
+const ObjectVariantMapper Event::kMapper = [] () {
+    ObjectVariantMapper mapper;
+    mapper.AddCommonType<GUID> ();
+    mapper.AddCommonType<optional<GUID>> ();
+    mapper.AddCommonType<DateTime> ();
+    mapper.AddClass<Event> ({
+        {"id"sv, &Event::fID},
+        {"when"sv, &Event::fWhen},
+        {"text"sv, &Event::fText},
+        {"network"sv, &Event::fNetwork},
+        {"learnUsualAgain"sv, &Event::fLearnUsualAgain},
+    });
+    mapper.AddCommonType<Sequence<Event>> ();
+    return mapper;
+}();
+
+/*
+ ********************************************************************************
  ********************************** Settings ************************************
  ********************************************************************************
  */

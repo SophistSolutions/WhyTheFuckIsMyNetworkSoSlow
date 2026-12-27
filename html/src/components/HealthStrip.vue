@@ -6,8 +6,10 @@
  */
 import { computed } from 'vue';
 
+import { IEvent } from 'src/models/IEvent';
 import { IPastBlock, statusColor } from 'src/utils/Health';
 
+import EventMarks from 'src/components/EventMarks.vue';
 import TimeScale from 'src/components/TimeScale.vue';
 
 const props = defineProps<{
@@ -15,6 +17,7 @@ const props = defineProps<{
   // The times from its left end to its right, in ms since the epoch, to line up with a chart: blocks outside them are cut
   // off, and there is no scale of its own. By default, the blocks' own - and a scale under them.
   range?: { from: number; to: number };
+  events?: IEvent[]; // marked on it
 }>();
 defineEmits<{ pick: [block: IPastBlock] }>();
 
@@ -88,6 +91,12 @@ const drawn = computed(() =>
         />
       </g>
     </svg>
+    <EventMarks
+      v-if="events"
+      class="stripMarks"
+      :events="events"
+      :range="drawnRange"
+    />
     <TimeScale
       v-if="range === undefined"
       :from="drawnRange.from"
@@ -98,6 +107,12 @@ const drawn = computed(() =>
 </template>
 
 <style scoped>
+.strip {
+  position: relative;
+}
+.stripMarks {
+  height: var(--strip-height, 20px);
+}
 .strip svg {
   display: block;
   width: 100%;

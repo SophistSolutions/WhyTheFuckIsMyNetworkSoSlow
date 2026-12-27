@@ -41,8 +41,8 @@ version only when one is needed, a compiler bug say (LGP, 2026-10-23). On Window
     hosts; every 10 seconds, Wi-Fi and traffic counters read from the OS). IDs here last only as long as the process.
   - `IntegratedModel/` - the rollup layer: merges discovery with the stored history into the Devices, Networks and
     NetworkInterfaces the API returns, with IDs that persist, steered by user settings (names, tags, notes, aggregation
-    rules). `Private_/DBAccess` does all database I/O; a background thread stores snapshots every 30 seconds, and
-    Discovery's measurements as day documents.
+    rules); and judges how each network does, from its measurements and the events the user adds. `Private_/DBAccess` does
+    all database I/O; a background thread stores snapshots every 30 seconds, and Discovery's measurements as day documents.
   - `WebServices/` - `Model.h` (the data model), `IWSAPI`/`WSImpl` (the API), `WebServer` (routes: `/api/v1/...`,
     `/config.json`, and the html files).
 - `html/` - the web UI: Vue 3, Quasar (app-vite), pinia, TypeScript; charts with ECharts (`src/components/EChart.vue`,

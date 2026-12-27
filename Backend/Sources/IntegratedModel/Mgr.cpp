@@ -603,6 +603,8 @@ namespace {
      *
      *  Pooled, as the now is: one hop's series change their labels (the network's interfaces, as the OS reports them, come and
      *  go). Each is computed once, as judging a day asks for the same ones many times.
+     *
+     *  Only what was measured from one time (from) until another is looked at (UsualsOn_).
      */
     class Usuals_ {
     public:
@@ -613,8 +615,11 @@ namespace {
 
         using RoundTripAverages = IntegratedModel::Private_::DBAccess::Mgr::RoundTripAverages;
 
-        explicit Usuals_ (const Sequence<RoundTripAverages>& past = {})
+        Usuals_ () = default;
+        Usuals_ (const Sequence<RoundTripAverages>& past, time_t from, time_t until)
             : fPast_{past}
+            , fFrom_{from}
+            , fUntil_{until}
         {
         }
 
@@ -630,9 +635,11 @@ namespace {
             for (const RoundTripAverages& a : fPast_) {
                 if (of.Includes (a.fSeries)) {
                     for (const RoundTripAverages::Interval& i : a.fIntervals) {
-                        averagesByHour[i.fStart / kSecondsPerHour_].push_back (i.fAverage);
+                        if (fFrom_ <= i.fStart and i.fStart < fUntil_) {
+                            averagesByHour[i.fStart / kSecondsPerHour_].push_back (i.fAverage);
+                            measured = max (measured, measuredByTarget[a.fSeries.fTarget] += Time::DurationSeconds{i.fSeconds});
+                        }
                     }
-                    measured = max (measured, measuredByTarget[a.fSeries.fTarget] += Time::DurationSeconds{a.fSeconds});
                 }
             }
             Usual result;
@@ -651,6 +658,8 @@ namespace {
         static constexpr time_t kSecondsPerHour_{60 * 60};
 
         Sequence<RoundTripAverages>    fPast_;
+        time_t                         fFrom_{};
+        time_t                         fUntil_{};
         vector<pair<SeriesOf_, Usual>> fKnown_;
     };
 
@@ -859,13 +868,39 @@ namespace {
         return result;
     }
 
-    // What is usual on a network, from the series measured on it - nullopt until that is known of any (GetRoundTripAverages)
-    optional<Usuals_> UsualsOn_ (const SeriesFilter_& measuredOn)
+    /*
+     *  What is usual on a network, from the series measured on it - nullopt until that is known of any (GetRoundTripAverages).
+     *
+     *  An event can have it learned again from then on (Event::fLearnUsualAgain). So there is one from the start (0), and one
+     *  from the time of each such event, each learned from what was measured until the next: the time before an event is still
+     *  judged by what was usual before it.
+     */
+    optional<map<time_t, Usuals_>> UsualsOn_ (const GUID& network, const SeriesFilter_& measuredOn)
     {
-        if (auto averages = sDBAccessMgr_->GetRoundTripAverages ()) {
-            return Usuals_{averages->Where ([&] (const Usuals_::RoundTripAverages& a) { return measuredOn (a.fSeries); })};
+        auto averages = sDBAccessMgr_->GetRoundTripAverages ();
+        if (not averages) {
+            return nullopt;
         }
-        return nullopt;
+        auto        ofNetwork = averages->Where ([&] (const Usuals_::RoundTripAverages& a) { return measuredOn (a.fSeries); });
+        set<time_t> starts{0};
+        for (const WebServices::Model::Event& e : IntegratedModel::Mgr::sThe.GetEvents (network)) {
+            if (e.fLearnUsualAgain) {
+                starts.insert (e.fWhen.As<time_t> ());
+            }
+        }
+        map<time_t, Usuals_> result;
+        time_t               until = numeric_limits<time_t>::max ();
+        for (time_t from : starts | views::reverse) {
+            result.emplace (from, Usuals_{ofNetwork, from, until});
+            until = from;
+        }
+        return result;
+    }
+
+    // Of those, what was usual at this time
+    Usuals_* UsualsAt_ (map<time_t, Usuals_>* usuals, time_t t)
+    {
+        return &prev (usuals->upper_bound (t))->second;
     }
 }
 
@@ -899,8 +934,9 @@ optional<Measurements::Health> IntegratedModel::Mgr::GetNetworkHealth (const GUI
             probes += p;
         }
     }
-    Usuals_ usuals = UsualsOn_ (*measuredOn).value_or (Usuals_{});
-    return JudgeHealth_ (probes, &usuals);
+    auto    usuals = UsualsOn_ (id, *measuredOn);
+    Usuals_ notKnownYet;
+    return JudgeHealth_ (probes, usuals ? UsualsAt_ (&*usuals, now.As<time_t> ()) : &notKnownYet);
 }
 
 optional<Sequence<Measurements::PastHealth>> IntegratedModel::Mgr::GetNetworkPastHealth (const GUID& id, const optional<Time::Date>& day) const
@@ -909,7 +945,7 @@ optional<Sequence<Measurements::PastHealth>> IntegratedModel::Mgr::GetNetworkPas
     if (not measuredOn) {
         return nullopt;
     }
-    optional<Usuals_> usuals = UsualsOn_ (*measuredOn);
+    auto usuals = UsualsOn_ (id, *measuredOn);
     if (not usuals) {
         return Sequence<Measurements::PastHealth>{}; // only what is bad on any network would show
     }
@@ -965,11 +1001,40 @@ optional<Sequence<Measurements::PastHealth>> IntegratedModel::Mgr::GetNetworkPas
             }
         }
         if (not probes.empty ()) {
-            result += Measurements::PastHealth{JudgeHealth_ (probes, &*usuals),
+            result += Measurements::PastHealth{JudgeHealth_ (probes, UsualsAt_ (&*usuals, start)),
                                                Range<DateTime>{DateTime{start}, DateTime{start + kStep}, Traversal::eClosedOpen}};
         }
     }
     return result;
+}
+
+Sequence<WebServices::Model::Event> IntegratedModel::Mgr::GetEvents (const optional<GUID>& network) const
+{
+    using WebServices::Model::Event;
+    AssertNotNull (sDBAccessMgr_);
+    auto            networks = RollupSummary_::RolledUpNetworks::GetCached (sDBAccessMgr_.get ());
+    Sequence<Event> result;
+    for (Event e : sDBAccessMgr_->GetEvents ().MappedValues ()) {
+        if (e.fNetwork) {
+            e.fNetwork = networks.ResolveMergedID (*e.fNetwork);
+        }
+        if (not network or not e.fNetwork or e.fNetwork == networks.ResolveMergedID (*network)) {
+            result += e;
+        }
+    }
+    return result.OrderBy ([] (const Event& l, const Event& r) { return l.fWhen < r.fWhen; });
+}
+
+void IntegratedModel::Mgr::StoreEvent (const WebServices::Model::Event& event)
+{
+    AssertNotNull (sDBAccessMgr_);
+    sDBAccessMgr_->StoreEvent (event);
+}
+
+void IntegratedModel::Mgr::RemoveEvent (const Common::GUID& id)
+{
+    AssertNotNull (sDBAccessMgr_);
+    sDBAccessMgr_->RemoveEvent (id);
 }
 
 WebServices::Model::Settings IntegratedModel::Mgr::GetSettings () const

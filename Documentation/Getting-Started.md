@@ -83,6 +83,8 @@ No installer yet ([#60](https://github.com/SophistSolutions/WhyTheFuckIsMyNetwor
 - The **home** page says how your network is doing, now and over the last 24 hours, and names the part that is slow or
   loses pings, e.g. "Your Wi-Fi is the slow part". It needs a few minutes for its first measurements, and about a day to
   learn what is usual for your network: until then it says "Normal so far".
+- When you change something that may matter to the network, e.g. a setting of your router, add an **event** - in the
+  **...** menu of the home and Measurements pages. Their strips mark it, so you can see whether things got better after it.
 - Click a device or network for its details. You can name devices, tag them, and add notes.
 - The **About** page shows the version, and how WTF itself is doing.
 - The JSON API that the web page uses is at `/api` on the same address: <http://localhost/api>, or

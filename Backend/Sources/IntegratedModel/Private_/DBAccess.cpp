@@ -56,6 +56,7 @@ using WebServices::Model::NetworkInterface;
 
 using IntegratedModel::Private_::DBAccess::DeviceAnchor;
 using IntegratedModel::Private_::DBAccess::DeviceSnapshot;
+using IntegratedModel::Private_::DBAccess::Event;
 using IntegratedModel::Private_::DBAccess::InterfaceKind;
 using IntegratedModel::Private_::DBAccess::MeasurementDay;
 using IntegratedModel::Private_::DBAccess::MeasurementSeries;
@@ -294,6 +295,7 @@ const LazyInitialized<ObjectVariantMapper> Mgr::kDBObjectMapper_{[] () {
         {Document::kID, &ExternalNetworkUserSettingsElt_::fNetworkID},
     });
     mapper += Model::Measurements::kMapper;
+    mapper += Model::Event::kMapper;
     mapper += Model::Settings::kMapper;
     mapper.AddClass<SettingsRecord_> ({
         {Document::kID, &SettingsRecord_::fID},
@@ -317,6 +319,7 @@ Mgr::Mgr ()
         Document::ObjectCollection::New<ExternalDeviceUserSettingsElt_> (conn.CreateCollection ("DeviceUserSettings"sv), kDBObjectMapper_);
     fNetworkUserSettingsTableConnection_ =
         Document::ObjectCollection::New<ExternalNetworkUserSettingsElt_> (conn.CreateCollection ("NetworkUserSettings"sv), kDBObjectMapper_);
+    fEventsTableConnection_ = Document::ObjectCollection::New<Event> (conn.CreateCollection ("Events"sv), kDBObjectMapper_);
     fDeviceSnapshotTableConnection_ = Document::ObjectCollection::New<DeviceSnapshot> (conn.CreateCollection ("DeviceSnapshots"sv), kDBObjectMapper_);
     fNetworkSnapshotTableConnection_ = Document::ObjectCollection::New<NetworkSnapshot> (conn.CreateCollection ("NetworkSnapshots"sv), kDBObjectMapper_);
     fNetworkInterfaceSnapshotTableConnection_ =
@@ -404,6 +407,15 @@ Mgr::Mgr ()
     }
     catch (...) {
         Logger::sThe.Log (Logger::eCriticalError, "Failed to load fCachedNetworkUserSettings_ from db: {}"_f, current_exception ());
+        Execution::ReThrow ();
+    }
+    try {
+        auto events = fEventsTableConnection_.rwget ().cref ().GetAll ().Map<Mapping<GUID, Event>> (
+            [] (const Event& i) { return KeyValuePair<GUID, Event>{i.fID, i}; });
+        fCachedEvents_.store (move (events));
+    }
+    catch (...) {
+        Logger::sThe.Log (Logger::eCriticalError, "Failed to load fCachedEvents_ from db: {}"_f, current_exception ());
         Execution::ReThrow ();
     }
 }
@@ -497,6 +509,20 @@ bool Mgr::SetNetworkUserSettings (const GUID& id, const std::optional<Network::U
         fNetworkUserSettingsTableConnection_.rwget ().cref ().Remove (id.As<String> ());
         return lk.rwref ().RemoveIf (id);
     }
+}
+
+void Mgr::StoreEvent (const Event& event)
+{
+    auto lk = fCachedEvents_.rwget ();
+    fEventsTableConnection_.rwget ().cref ().AddOrUpdate (event);
+    lk.rwref ().Add (event.fID, event);
+}
+
+void Mgr::RemoveEvent (const GUID& id)
+{
+    auto lk = fCachedEvents_.rwget ();
+    fEventsTableConnection_.rwget ().cref ().Remove (id.As<String> ());
+    lk.rwref ().RemoveIf (id);
 }
 
 namespace {
@@ -830,8 +856,7 @@ void Mgr::UpdateRoundTripAverages_ ()
         time_t start = DateTime{d.fDay, Time::TimeOfDay{0}, Time::Timezone::kUTC}.As<time_t> ();
         for (const optional<double>& v : d.fAverage) {
             if (v) {
-                i->fIntervals += RoundTripAverages::Interval{.fStart = start, .fAverage = *v};
-                i->fSeconds += d.fIntervalSeconds;
+                i->fIntervals += RoundTripAverages::Interval{.fStart = start, .fSeconds = d.fIntervalSeconds, .fAverage = *v};
             }
             start += d.fIntervalSeconds;
         }
@@ -916,6 +941,7 @@ void Mgr::BackupDB2_ (const filesystem::path& backupFile)
             ObjectCollection::New<ExternalDeviceUserSettingsElt_> (db.CreateCollection ("DeviceUserSettings"sv), kDBObjectMapper_);
         ObjectCollection::Ptr<ExternalNetworkUserSettingsElt_> networkUserSettingsTableConnection_ =
             ObjectCollection::New<ExternalNetworkUserSettingsElt_> (db.CreateCollection ("NetworkUserSettings"sv), kDBObjectMapper_);
+        ObjectCollection::Ptr<Event> events = ObjectCollection::New<Event> (db.CreateCollection ("Events"sv), kDBObjectMapper_);
         ObjectCollection::Ptr<InstanceRecord_> instance = ObjectCollection::New<InstanceRecord_> (db.CreateCollection ("Instance"sv), kDBObjectMapper_);
         ObjectCollection::Ptr<DeviceSnapshot> deviceSnapshots =
             ObjectCollection::New<DeviceSnapshot> (db.CreateCollection ("DeviceSnapshots"sv), kDBObjectMapper_);
@@ -934,6 +960,7 @@ void Mgr::BackupDB2_ (const filesystem::path& backupFile)
         fCachedNetworkUserSettings_.load ().Apply ([&] (const KeyValuePair<GUID, Network::UserOverridesType>& i) {
             networkUserSettingsTableConnection_.Add (ExternalNetworkUserSettingsElt_{.fNetworkID = i.fKey, .fUserSettings = i.fValue});
         });
+        fCachedEvents_.load ().MappedValues ().Apply ([&] (const Event& i) { events.Add (i); });
         instance.Add (fInstance_);
         fDBDeviceSnapshots_.load ().MappedValues ().Apply ([&] (const DeviceSnapshot& i) { deviceSnapshots.Add (i); });
         fDBNetworkSnapshots_.load ().MappedValues ().Apply ([&] (const NetworkSnapshot& i) { networkSnapshots.Add (i); });

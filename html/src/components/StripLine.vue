@@ -6,6 +6,7 @@
  */
 import { computed } from 'vue';
 
+import { IEvent } from 'src/models/IEvent';
 import { IPastBlock, ITimes } from 'src/utils/Health';
 
 import HealthStrip from 'src/components/HealthStrip.vue';
@@ -16,6 +17,7 @@ const props = defineProps<{
   plot: { left: number; right: number }; // px: the chart's margins
   isNarrow: boolean; // no room at its sides: its name and value go over it
   at?: number; // the time picked, marked with the line the chart marks it with
+  events: IEvent[]; // marked on the HealthStrip
 }>();
 defineEmits<{ pick: [t: number] }>();
 
@@ -40,6 +42,7 @@ const mark = computed(() => {
           v-if="blocks"
           :blocks="blocks"
           :range="range"
+          :events="events"
           @pick="
             (b) => $emit('pick', Math.min((b.start + b.end) / 2, Date.now()))
           "

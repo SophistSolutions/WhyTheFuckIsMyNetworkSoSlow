@@ -61,6 +61,7 @@ export interface IProbedRow {
 // Rows judged together
 export interface IProbedGroup {
   key: string;
+  network?: INetwork; // that they are on, if WTF knows it
   layer?: LayerName; // none: devices WTF cannot put in one
   name: string;
   rows: IProbedRow[];
@@ -476,6 +477,7 @@ export function useProbedRows(of: {
       return [
         {
           key: `${key}|alone`,
+          network,
           name: 'It',
           blocksOf: rows.length === 1 ? rows[0].blocksOf : () => undefined,
           rows,
@@ -485,14 +487,13 @@ export function useProbedRows(of: {
     const several = seriesByNetwork.value.length > 1;
     return groups
       .filter((g) => g.rows.length > 0)
-      .map((g) =>
-        several
-          ? {
-              ...g,
-              name: `${network ? GetNetworkName(network) : key}: ${g.name}`,
-            }
-          : g
-      );
+      .map((g) => ({
+        ...g,
+        network,
+        name: several
+          ? `${network ? GetNetworkName(network) : key}: ${g.name}`
+          : g.name,
+      }));
   }
 
   // The things that can be charted: one group at a time

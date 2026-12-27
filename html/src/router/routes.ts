@@ -1,5 +1,14 @@
 import { RouteRecordRaw } from 'vue-router';
 
+import { openEventBox } from 'src/utils/Events';
+
+import { IContextMenuItem } from './RouteMeta';
+
+// the ... menu of the pages that show events
+const kEventsMenu_: IContextMenuItem[] = [
+  { name: 'Add event', enabled: true, onClick: () => openEventBox() },
+];
+
 const routes: RouteRecordRaw[] = [
   {
     path: '/',
@@ -8,6 +17,7 @@ const routes: RouteRecordRaw[] = [
     children: [{ path: '/', component: () => import('pages/HomePage.vue') }],
     meta: {
       breadcrumbs: [{ text: 'Home', disabled: true }],
+      contextMenu: kEventsMenu_,
       dividerAfter: true,
       showInDotDotDotMenu: true,
     },
@@ -42,6 +52,7 @@ const routes: RouteRecordRaw[] = [
         { text: 'Home', href: '/#/' },
         { text: 'Measurements', disabled: true },
       ],
+      contextMenu: kEventsMenu_,
       showInDotDotDotMenu: true,
     },
   },

@@ -166,6 +166,15 @@ namespace {
 }
 
 namespace {
+    // the event a request to add or change one sends
+    Event EventBody_ (Message& m)
+    {
+        return ClientErrorException::TreatExceptionsAsClientError (
+            [&] () { return Event::kMapper.ToObject<Event> (Variant::JSON::Reader{}.Read (m.rwRequest ().GetBody ())); });
+    }
+}
+
+namespace {
     const FileSystemRequestHandler::Options kStaticSiteHandlerOptions_{[] () {
         Sequence<pair<RegularExpression, CacheControl>> kFSCacheControlSettings_{
             /*
@@ -202,6 +211,7 @@ public:
     static const WebServiceMethodDescription kNetworks_;
     static const WebServiceMethodDescription kNetworkInterfaces_;
     static const WebServiceMethodDescription kMeasurements_;
+    static const WebServiceMethodDescription kEvents_;
     static const WebServiceMethodDescription kSettings_;
     static const WebServiceMethodDescription kOperations_;
 
@@ -482,6 +492,39 @@ public:
                   }},
 
               Route{
+                  "api/v1/events(/?)"_RegEx,
+                  [this] (Message& m) {
+                      ActiveCallCounter_ acc{*this};
+                      optional<GUID>     network;
+                      if (auto o = PickoutParamValues (m.rwRequest ()).Lookup ("network"sv)) {
+                          network = ClientErrorException::TreatExceptionsAsClientError ([&] () { return GUID{o->As<String> ()}; });
+                      }
+                      WriteResponse (m.rwResponse (), kEvents_, Event::kMapper.FromObject (fWSAPI_->GetEvents (network)));
+                  }},
+              Route{
+                  IO::Network::HTTP::MethodsRegEx::kPost,
+                  "api/v1/events(/?)"_RegEx,
+                  [this] (Message& m) {
+                      ActiveCallCounter_ acc{*this};
+                      WriteResponse (m.rwResponse (), kEvents_, Event::kMapper.FromObject (fWSAPI_->PostEvent (EventBody_ (m))));
+                  }},
+              Route{
+                  IO::Network::HTTP::MethodsRegEx::kPut,
+                  "api/v1/events/([^/]+)"_RegEx,
+                  [this] (Message& m, const String& id) {
+                      ActiveCallCounter_ acc{*this};
+                      WriteResponse (m.rwResponse (), kEvents_, Event::kMapper.FromObject (fWSAPI_->PutEvent (id, EventBody_ (m))));
+                  }},
+              Route{
+                  IO::Network::HTTP::MethodsRegEx::kDelete,
+                  "api/v1/events/([^/]+)"_RegEx,
+                  [this] (Message& m, const String& id) {
+                      ActiveCallCounter_ acc{*this};
+                      fWSAPI_->DeleteEvent (id);
+                      m.rwResponse ().status = IO::Network::HTTP::StatusCodes::kNoContent;
+                  }},
+
+              Route{
                   "api/v1/settings(/?)"_RegEx,
                   [this] (Message& m) {
                       ActiveCallCounter_ acc{*this};
@@ -709,6 +752,7 @@ public:
                            kNetworkInterfaces_,
                            kNetworks_,
                            kMeasurements_,
+                           kEvents_,
                            kSettings_,
                            kOperations_,
                        },
@@ -859,6 +903,27 @@ const WebServiceMethodDescription WebServer::Rep_::kMeasurements_{
         "oldest first: judged by the same usuals, those of now, but from the stored intervals' averages. One in which nothing was measured "
         "is left out; for the first minutes "
         "after WTF starts, till it has gathered the usuals, all are"sv},
+};
+const WebServiceMethodDescription WebServer::Rep_::kEvents_{
+    "api/v1/events"sv,
+    Set<String>{IO::Network::HTTP::Methods::kGet, IO::Network::HTTP::Methods::kPost, IO::Network::HTTP::Methods::kPut, IO::Network::HTTP::Methods::kDelete},
+    InternetMediaTypes::kJSON,
+    {},
+    Sequence<String>{
+        "curl http://localhost/api/v1/events"sv,
+        "curl http://localhost/api/v1/events?network={ID}"sv,
+        "curl -X POST -H \"Content-Type: application/json\" -d '{\"when\":\"2026-12-26T22:32:00Z\",\"text\":\"Turned off the 3 AM restart\"}' http://localhost/api/v1/events"sv,
+        "curl -X PUT -H \"Content-Type: application/json\" -d '{\"when\":\"2026-12-26T22:40:00Z\",\"text\":\"Turned off the 3 AM restart\"}' http://localhost/api/v1/events/{ID}"sv,
+        "curl -X DELETE http://localhost/api/v1/events/{ID}"sv,
+    },
+    Sequence<String>{
+        "Things the user says happened, which may matter to how the network does: the UI marks them on its strips"sv,
+        "GET /events: oldest first. query-string: network=ID - optional - only those about that network, or about all"sv,
+        "POST /events adds one, and PUT /events/{ID} replaces one: when it happened (ISO 8601, at most a day in the future), its text (at "
+        "most 500 characters), the ID of the network it is about - missing if it is about all - and learnUsualAgain: true to have what "
+        "is usual (/networks/{ID}/health) learned again from then on. Both return it as stored; 400 says what is wrong with it"sv,
+        "DELETE /events/{ID} removes one. For an ID there is no event with, DELETE and PUT answer 404"sv,
+    },
 };
 const WebServiceMethodDescription WebServer::Rep_::kSettings_{
     "api/v1/settings"sv,

@@ -13,6 +13,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import EChart from 'components/EChart.vue';
+import EventBox from 'components/EventBox.vue';
 import HealthDays from 'components/HealthDays.vue';
 import HostText from 'components/HostText.vue';
 import MeasurementsCard from 'components/MeasurementsCard.vue';
@@ -64,6 +65,7 @@ import {
   showSymbol,
   utcDaysOf,
 } from 'src/utils/Measurements';
+import { eventsOf, openEventBox, refreshEvents } from 'src/utils/Events';
 import { clockText } from 'src/utils/Linguistics';
 import { IDayBlocks, IPastBlock, zoomedTo } from 'src/utils/Health';
 import { LayerName, textColor } from 'src/utils/NetworkParts';
@@ -284,7 +286,9 @@ onMounted(() => {
   void load();
   loadNames();
   void loadMeasuredOfName();
+  void refreshEvents();
   refreshTimer = setInterval(() => {
+    void refreshEvents();
     // not while a load runs: this one would discard it, so a load slower than the interval would never be shown
     if (isToday.value && !loading.value) {
       void load();
@@ -333,6 +337,12 @@ const probedRows = useProbedRows({
     shows_('roundTrip') && pageUserOptions.value.Week ? week.value : [],
 });
 const probedLines = probedRows.lines;
+const shownNetworks = computed(() => [
+  ...new Set(
+    probedRows.groups.value.flatMap((g) => (g.network ? [g.network] : []))
+  ),
+]);
+const events = computed(() => eventsOf(probedRows.group.value?.network?.id));
 // The one of them chosen, by clicking its name, if any: the chart, the days and the details are then of it alone
 const onlyKey = ref<string>();
 const only = computed(() =>
@@ -983,6 +993,7 @@ const readSummaries = computed(() =>
 </script>
 
 <template>
+  <EventBox :networks="shownNetworks" />
   <q-page class="q-pa-md">
     <div class="measurementsColumn">
       <div class="row items-center q-gutter-sm titleRow">
@@ -1181,6 +1192,16 @@ const readSummaries = computed(() =>
               class="text-no-wrap"
               :padding="isNarrow ? '4px 8px' : undefined"
             />
+            <q-btn
+              v-if="hasStrips"
+              outline
+              no-caps
+              color="primary"
+              label="+ Add event"
+              class="text-no-wrap"
+              :padding="isNarrow ? '4px 8px' : undefined"
+              @click="openEventBox()"
+            />
             <q-space />
             <q-btn-toggle
               v-model="pageUserOptions.Statistic"
@@ -1200,6 +1221,7 @@ const readSummaries = computed(() =>
               :plot="probedGrid"
               :isNarrow="isNarrow"
               :at="probedAt"
+              :events="events"
               @pick="(t: number) => pin_('rtt', t)"
             >
               <template v-if="hasSeveralLines">{{ groupName }}</template>
@@ -1208,6 +1230,7 @@ const readSummaries = computed(() =>
                   :days="weekBlocks.all"
                   isNamed
                   :zoom="probedZoom"
+                  :events="events"
                   @pick="(d, t) => pickOn_(d.from, t)"
                 />
               </template>
@@ -1225,6 +1248,7 @@ const readSummaries = computed(() =>
               :plot="probedGrid"
               :isNarrow="isNarrow"
               :at="showsWeek && !showsEach ? undefined : probedAt"
+              :events="events"
               :class="{ notChosen: only && r.key !== only.key }"
               @pick="(t: number) => pin_('rtt', t)"
             >
@@ -1287,6 +1311,7 @@ const readSummaries = computed(() =>
                 <HealthDays
                   :days="weekBlocks.rows.get(r.key) ?? []"
                   :zoom="probedZoom"
+                  :events="events"
                   @pick="(d, t) => pickOn_(d.from, t)"
                 />
               </template>
@@ -1319,6 +1344,7 @@ const readSummaries = computed(() =>
                 :plot="probedGrid"
                 :isNarrow="isNarrow"
                 :at="d.from === day.toMillis() ? probedAt : undefined"
+                :events="events"
                 @pick="(t: number) => pickOn_(d.from, t)"
               >
                 <span

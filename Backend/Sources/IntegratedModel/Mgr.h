@@ -220,12 +220,29 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel {
     public:
         /**
          *  How that network was doing in each quarter of an hour it was measured in, oldest first, of day (UTC) - of the last 24
-         *  hours, if missing. Judged as GetNetworkHealth does, by the usuals of now, so that days compare, but from the intervals
-         *  stored (DBAccess::Mgr::GetRoundTripDays). None until those usuals are gathered, a few minutes after WTF starts -
-         *  nullopt if there is no such network
+         *  hours, if missing. Judged as GetNetworkHealth does, by the usuals of now, so that days compare - but those before an
+         *  event that has them learned again (Event::fLearnUsualAgain), by what was usual before it. From the intervals stored
+         *  (DBAccess::Mgr::GetRoundTripDays). None until those usuals are gathered, a few minutes after WTF starts - nullopt if
+         *  there is no such network
          */
         nonvirtual optional<Sequence<Measurements::PastHealth>> GetNetworkPastHealth (const Common::GUID& id,
                                                                                       const optional<Stroika::Foundation::Time::Date>& day = {}) const;
+
+    public:
+        /**
+         *  What the user says happened, oldest first - only what is about this network, or about all, if one is given. The
+         *  network each is about is the one GetNetwork returns for its ID: the user may have merged it into another since.
+         */
+        nonvirtual Sequence<WebServices::Model::Event> GetEvents (const optional<Common::GUID>& network = nullopt) const;
+
+    public:
+        /**
+         *  Stores event, in place of any with its ID
+         */
+        nonvirtual void StoreEvent (const WebServices::Model::Event& event);
+
+    public:
+        nonvirtual void RemoveEvent (const Common::GUID& id);
 
     public:
         /**

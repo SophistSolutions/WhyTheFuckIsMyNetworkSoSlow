@@ -10,6 +10,7 @@ import {
   SearchSpecification,
 } from '../models/device/SearchSpecification';
 import { IAbout } from '../models/IAbout';
+import { IEvent } from '../models/IEvent';
 import { IInstanceSettings, ISettings } from '../models/ISettings';
 import {
   IMeasurementDay,
@@ -74,6 +75,17 @@ function throwIfError_(response: Response): Response {
     );
   }
   return response;
+}
+
+// as throwIfError_, but with the server's reason, where it refuses what it was sent
+async function throwIfRefused_(response: Response): Promise<Response> {
+  if (response.status >= 400 && response.status < 500) {
+    // the server says why, as "HTTP exception: status 400 (why)"
+    const text = (await response.text()).trim();
+    const why = /^HTTP exception: status \d+ \((.*)\)$/s.exec(text);
+    throw new Error(why ? why[1] : text);
+  }
+  return throwIfError_(response);
 }
 
 export async function fetchNetworks(): Promise<string[]> {
@@ -407,9 +419,9 @@ export async function fetchNetworkPastHealth(
 ): Promise<INetworkPastHealth[]> {
   try {
     const response: Response = await fetch_(
-      `${gRuntimeConfiguration.API_ROOT}/api/v1/networks/${networkID}/health/history${
-        day ? `?day=${day}` : ''
-      }`,
+      `${
+        gRuntimeConfiguration.API_ROOT
+      }/api/v1/networks/${networkID}/health/history${day ? `?day=${day}` : ''}`,
       kFetchOptions_
     );
     throwIfError_(response);
@@ -418,6 +430,60 @@ export async function fetchNetworkPastHealth(
       throw new Error('Server Data Format Error');
     }
     return data;
+  } catch (e) {
+    Logger.error(e);
+    throw e;
+  }
+}
+
+// what the user says happened, on any network, oldest first
+export async function fetchEvents(): Promise<IEvent[]> {
+  try {
+    const response: Response = await fetch_(
+      `${gRuntimeConfiguration.API_ROOT}/api/v1/events`,
+      kFetchOptions_
+    );
+    throwIfError_(response);
+    const data = (await response.json()) as IEvent[];
+    if (!Array.isArray(data)) {
+      throw new Error('Server Data Format Error');
+    }
+    return data;
+  } catch (e) {
+    Logger.error(e);
+    throw e;
+  }
+}
+
+// adds an event, or changes the one with its ID, if it has one - or throws, with the server's reason when it refuses it
+export async function storeEvent(event: IEvent): Promise<void> {
+  const events = `${gRuntimeConfiguration.API_ROOT}/api/v1/events`;
+  try {
+    const response: Response = await fetch_(
+      event.id ? `${events}/${event.id}` : events,
+      {
+        ...kFetchOptions_,
+        method: event.id ? 'PUT' : 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(event),
+      }
+    );
+    await throwIfRefused_(response);
+  } catch (e) {
+    Logger.error(e);
+    throw e;
+  }
+}
+
+export async function deleteEvent(id: string): Promise<void> {
+  try {
+    const response: Response = await fetch_(
+      `${gRuntimeConfiguration.API_ROOT}/api/v1/events/${id}`,
+      { ...kFetchOptions_, method: 'DELETE' }
+    );
+    await throwIfRefused_(response);
   } catch (e) {
     Logger.error(e);
     throw e;
@@ -452,13 +518,7 @@ export async function putSettings(settings: ISettings): Promise<ISettings> {
         body: JSON.stringify(settings),
       }
     );
-    if (response.status === 400) {
-      // the server says why, as "HTTP exception: status 400 (why)"
-      const text = (await response.text()).trim();
-      const why = /^HTTP exception: status 400 \((.*)\)$/s.exec(text);
-      throw new Error(why ? why[1] : text);
-    }
-    throwIfError_(response);
+    await throwIfRefused_(response);
     return (await response.json()) as ISettings;
   } catch (e) {
     Logger.error(e);

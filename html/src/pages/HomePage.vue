@@ -7,11 +7,13 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 
 import { INetwork } from 'src/models/network/INetwork';
 import { SortNetworks } from 'src/models/network/Utils';
+import { refreshEvents } from 'src/utils/Events';
 import { PluralizeNoun } from 'src/utils/Linguistics';
 import { fetchHost } from 'src/utils/Measurements';
 import { useViewOptions } from 'src/utils/ViewOptions';
 import { useNetStateStore } from 'src/stores/Net-State-store';
 
+import EventBox from 'src/components/EventBox.vue';
 import NetworkHealthCard from 'src/components/NetworkHealthCard.vue';
 import PageOptions from 'src/components/PageOptions.vue';
 
@@ -47,9 +49,11 @@ let polling: ReturnType<typeof setInterval> | undefined;
 onMounted(async () => {
   store.fetchActiveDevicesAtOnce();
   store.fetchAvailableNetworks();
+  void refreshEvents();
   polling = setInterval(() => {
     store.fetchActiveDevicesAtOnce();
     store.fetchAvailableNetworks();
+    void refreshEvents();
   }, kRefreshSeconds_ * 1000);
   host.value = await fetchHost();
 });
@@ -112,6 +116,7 @@ const otherCount = computed(
       />
     </template>
   </PageOptions>
+  <EventBox :networks="shownNetworks" />
   <q-page padding>
     <div class="row justify-center">
       <div class="col-11">
