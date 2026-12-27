@@ -112,7 +112,8 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
   - Two patches are carried until Stroika 3.0d27: Console and OpenInDefaultApplication
   - The web UI is type-checked as it is built
 - Documentation
-  - Getting-Started.md: https, and what the Windows installer now does by itself
+  - Getting-Started.md: only how to install WTF, and what you will see. The rest is in Reference.md, now with https, and
+    what the Windows installer does by itself
 
 ----
 

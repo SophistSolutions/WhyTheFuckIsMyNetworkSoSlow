@@ -1,31 +1,22 @@
 # WhyTheFuckIsMyNetworkSoSlow
 
-This project's goal is to allow people (even with modest knowledge of network technology) to
-diagnose their own personal networks, to indicate network issues and to provide advice for improving network efficiency.
+WTF ("Why The Fuck Is My Network So Slow") tells you which part of your network is slow - your internet connection, your
+router or your Wi-Fi - and when. It also finds the devices on your network, and keeps their history. It runs on one
+computer, and you look at it in a browser.
 
-> **_Note:_** - as of the current release, all you can really do effectively is to explore the devices present on your network (including history) (not doing much monitoring yet, except manually through the web API).
+The project's goal is to allow people (even with modest knowledge of network technology) to diagnose their own personal
+networks, to indicate network issues and to provide advice for improving network efficiency.
+
+> **_Note:_** WTF is early work. As of the current release it says what is slow, but not yet
+> [what to do about it](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/116).
 
 ## Try it
 
-On Linux, with Docker:
-
-```bash
-docker run -d --name wtf --network host --restart unless-stopped -e WTF_PORT=8080 \
-    -v wtf-data:/var/opt/WhyTheFuckIsMyNetworkSoSlow sophistsolutionsinc/whythefuckismynetworksoslow
-```
-
-Then open <http://localhost:8080/>. On Windows, run the `.msi` from the newest
-[release](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/releases), then open <http://localhost/>.
-
-- **[Getting started](Documentation/Getting-Started.md)** - the rest: Ubuntu without Docker, what to expect in the first
-  minutes, settings, logs, upgrading, uninstalling.
-- Installers: the [Releases page](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/releases). The Windows
-  installer is not signed: if Windows says "Windows protected your PC", click More info, then Run anyway.
-- Once installed, WTF runs as a background service, serving its web page and its API over http, on port 80 by default
-  (WebServerPort in AppSettings.json), and over https, on port 443 by default (with a certificate it makes itself, unless
-  you [give it one](Documentation/Getting-Started.md#https)). In a browser, visit:
-  - <http://localhost/> (web-gui)
-  - <http://localhost/api> (web-api)
+- **[Getting started](Documentation/Getting-Started.md)**: install it with Docker on Linux (the simplest), on Windows,
+  or on Ubuntu without Docker.
+- [Reference](Documentation/Reference.md): settings, https, logs, upgrading, uninstalling.
+- [Releases](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/releases): the installers, and
+  [what is new](Release-Notes.md).
 
 ## Issues and plans
 

@@ -6,7 +6,7 @@ unzipped, one file per platform, named for it - so a tester downloads one file a
 1. **Release notes**: a `### <VER> {<date>}` section at the top of Release-Notes.md's History - from
    `git log --no-merges <previous release's tag>..v1-Dev` and the issues closed since. Its TLDR becomes the GitHub
    release's notes (below), so it is for people trying WTF, and says anything an upgrade loses or changes (the database,
-   a setting): Getting-Started.md's Upgrade section promises that. Then Change-Details.
+   a setting): Reference.md's Upgrade section promises that. Then Change-Details.
 
 2. **APP_VERSION**: drop the `x` (`1.0d21x` -> `1.0d21`), in the notes' commit ("release 1.0d21"). The build puts it in the
    executable and the installers' names, and CI tags the Docker image with it - and `:latest` for a version without an
@@ -69,7 +69,7 @@ The TLDR from Release-Notes.md, then:
 - **Windows 10/11**: download [WhyTheFuckIsMyNetworkSoSlow-Windows-<VER>-x86_64.msi](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/releases/download/<VER>/WhyTheFuckIsMyNetworkSoSlow-Windows-<VER>-x86_64.msi) and run it (it is not signed: if Windows says "Windows protected your PC", click More info, then Run anyway). Then open http://localhost/
 - **Ubuntu without Docker**: download the `.deb` for your version - [22.04](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/releases/download/<VER>/whythefuckismynetworksoslow-<VER>-ubuntu-22.04_x86_64.deb), [24.04](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/releases/download/<VER>/whythefuckismynetworksoslow-<VER>-ubuntu-24.04_x86_64.deb), [26.04](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/releases/download/<VER>/whythefuckismynetworksoslow-<VER>-ubuntu-26.04_x86_64.deb) - then `sudo apt install ./<that file>`, and open http://localhost/
 
-[Getting started](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/blob/<VER>/Documentation/Getting-Started.md) has the details: settings, logs, upgrading, uninstalling.
+[Reference](https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/blob/<VER>/Documentation/Reference.md) has the details: settings, https, logs, upgrading, uninstalling.
 
 ## Details
 

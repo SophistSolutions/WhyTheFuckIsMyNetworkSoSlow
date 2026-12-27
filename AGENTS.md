@@ -63,8 +63,9 @@ version only when one is needed, a compiler bug say (LGP, 2026-10-23). On Window
   configuration once `make apply-configurations` has written them; make builds.
 - `Documentation/Design.md` - where the data model is headed (snapshots, identity, aging, measurements, peers), and the
   migration to it: read it before changing what Discovery stores or how the rollup identifies things.
-- `Documentation/Getting-Started.md` - for people trying WTF: installing it (.msi, .deb, Docker), settings, logs,
-  upgrading, uninstalling.
+- `Documentation/Getting-Started.md` - for people trying WTF: installing it (.msi, Docker, .deb), and what they will see.
+  Keep it short enough to read at a glance (LGP, 2026-12-27): the details - settings, https, logs, upgrading,
+  uninstalling - are in `Documentation/Reference.md`.
 - `Release-Notes.md` - WTF's release notes; `ReleaseScript.md` - how to make a release. `TODO.txt` - LGP's long-range
   notes and ideas. `TODO.md` - short-term.
 

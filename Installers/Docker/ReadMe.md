@@ -1,7 +1,8 @@
 # WTF's Docker image
 
 `sophistsolutionsinc/whythefuckismynetworksoslow:<version>` - WTF installed from its Release `.deb` in Ubuntu 26.04,
-for a Linux host. Using it is in [Documentation/Getting-Started.md](../../Documentation/Getting-Started.md).
+for a Linux host. Using it is in
+[Getting started](../../Documentation/Getting-Started.md), and its options in [Reference](../../Documentation/Reference.md).
 
 - It must run with `--network host`: on Docker's default bridge network WTF would see only that network, not the LAN.
   So it is for Docker Engine on Linux, not Docker Desktop (which runs containers in a virtual machine).
