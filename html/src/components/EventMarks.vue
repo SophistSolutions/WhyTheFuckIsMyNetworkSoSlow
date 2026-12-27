@@ -4,7 +4,8 @@
  *  top. What happened is shown on hover, and a click opens the box to change or remove it. Events too close together for a
  *  diamond each share one. It lies over the strip, and only the diamonds take the mouse, so the strip's blocks still do.
  *
- *  --diamond-size and --diamond-at (the px from the strip's top to a diamond's middle) are for strips too low for these.
+ *  --diamond-size and --diamond-at (the px from the strip's top to a diamond's middle) are for strips too low for these, and
+ *  --line-width for a chart, where the line crosses what is charted.
  */
 import { useElementSize } from '@vueuse/core';
 import { computed, ref } from 'vue';
@@ -98,14 +99,14 @@ const marks = computed(() => {
   z-index: 1;
   top: var(--diamond-at, -4px);
   bottom: 0;
-  margin-left: -1px;
-  border-left: 2px solid #37474f;
+  margin-left: calc(var(--line-width, 2px) / -2);
+  border-left: var(--line-width, 2px) solid #37474f;
 }
 .diamond {
   --size: var(--diamond-size, 10px);
   position: absolute;
   top: calc(var(--size) / -2);
-  left: calc(var(--size) / -2 - 1px);
+  left: calc((var(--size) + var(--line-width, 2px)) / -2);
   width: var(--size);
   height: var(--size);
   padding: 0;

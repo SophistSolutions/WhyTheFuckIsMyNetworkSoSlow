@@ -18,7 +18,7 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
   with a green, yellow and red strip of its last 24 hours
 - New: a Measurements page - charts of all of that, for today or the last 7 days, for everything together or each device
 - New: watch a device (e.g. a Wi-Fi access point), to have it pinged and judged too
-- New: add an event, e.g. "New router": the strips mark it, so you can see whether things got better after it
+- New: add an event, e.g. "New router": the strips and graphs mark it, so you can see whether things got better after it
 - New: a Settings page - what to measure, and how often
 - Devices: phones and tablets are shown as such, with Apple and Android logos; WTF guesses whether each device is wired
   or on Wi-Fi, and says how sure it is; docker containers and the like are hidden unless you ask for them

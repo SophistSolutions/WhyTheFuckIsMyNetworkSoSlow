@@ -11,6 +11,7 @@ import { DateTime } from 'luxon';
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 
 import EChart from 'components/EChart.vue';
+import { IEvent } from 'src/models/IEvent';
 import { IMeasurementDay, IMeasurementRecent } from 'src/models/IMeasurements';
 import {
   fetchMeasurements,
@@ -61,6 +62,7 @@ const props = defineProps<{
   of?: MeasurementsOf; // none: every one's
   range?: Range_; // given: that range, with no toggle for it
   section?: Section_; // given: that section only
+  events?: IEvent[]; // to mark
 }>();
 
 const kRanges_: { value: Range_; label: string; text: string }[] = [
@@ -532,7 +534,11 @@ const option = computed(() => {
     </q-card-section>
     <q-card-section class="q-pt-none">
       <div v-if="section !== undefined" class="chart">
-        <EChart :option="option" @legend="(shown) => (legendShown = shown)" />
+        <EChart
+          :option="option"
+          :events="events"
+          @legend="(shown) => (legendShown = shown)"
+        />
       </div>
       <div v-else-if="!loaded && loadError !== undefined" class="emptyState">
         Could not load the measurements: {{ loadError }}. Trying again every

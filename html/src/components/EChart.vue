@@ -4,9 +4,9 @@
  *  kept). Charts given the same group zoom and show their tooltips together (echarts.connect). A click in the plot emits
  *  pick, with the x axis' value there (a time, on a time axis). A click on the legend emits legend, with which series
  *  it shows: a name false is hidden. A zoom emits zoom, with the part of the x axis then shown, in % of it - and so does
- *  mounting, as a new chart shows all of it.
+ *  mounting, as a new chart shows all of it. events, on a time axis, are marked over the plot, as on the strips (EventMarks).
  */
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { BarChart, LineChart, ScatterChart } from 'echarts/charts';
 import {
   DataZoomComponent,
@@ -18,6 +18,11 @@ import {
 } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
+
+import EventMarks from 'components/EventMarks.vue';
+import { IEvent } from 'src/models/IEvent';
+import { zoomedTo } from 'src/utils/Health';
+import { IGrid } from 'src/utils/Measurements';
 
 // only what is used goes into the build
 echarts.use([
@@ -36,12 +41,31 @@ echarts.use([
 const props = defineProps<{
   option: echarts.EChartsCoreOption;
   group?: string;
+  events?: IEvent[]; // for them, option's grid is in px, and its x axis has its min and max
 }>();
 const emit = defineEmits<{
   pick: [x: number];
   legend: [shown: Record<string, boolean>];
   zoom: [start: number, end: number];
 }>();
+
+// the plot, for the events: where it is, and the times it shows
+const shownPart = ref({ start: 0, end: 100 });
+const plot = computed(() => {
+  const { grid, xAxis } = props.option as {
+    grid: IGrid;
+    xAxis: { min: number; max: number };
+  };
+  return {
+    style: {
+      left: `${grid.left}px`,
+      right: `${grid.right}px`,
+      top: `${grid.top}px`,
+      bottom: `${grid.bottom}px`,
+    },
+    range: zoomedTo({ from: xAxis.min, to: xAxis.max }, shownPart.value),
+  };
+});
 
 const element = ref<HTMLDivElement>();
 let chart: echarts.ECharts | undefined;
@@ -76,6 +100,7 @@ onMounted(() => {
       end: number;
     }[];
     if (zoom !== undefined) {
+      shownPart.value = zoom;
       emit('zoom', zoom.start, zoom.end);
     }
   });
@@ -96,12 +121,26 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="element" class="echart" />
+  <div class="echart">
+    <div ref="element" class="echart" />
+    <EventMarks
+      v-if="events && events.length > 0"
+      class="marks"
+      :style="plot.style"
+      :events="events"
+      :range="plot.range"
+    />
+  </div>
 </template>
 
 <style scoped>
 .echart {
+  position: relative;
   width: 100%;
   height: 100%;
+}
+.marks {
+  --line-width: 1px;
+  position: absolute;
 }
 </style>

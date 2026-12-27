@@ -358,7 +358,16 @@ const shownNetworks = computed(() => [
     probedRows.groups.value.flatMap((g) => (g.network ? [g.network] : []))
   ),
 ]);
+// the events of the network whose strips are shown - and for the other charts, of every network shown
 const events = computed(() => eventsOf(probedRows.group.value?.network?.id));
+const shownEvents = computed(() => {
+  const ids = shownNetworks.value.map((n) => n.id);
+  return ids.length === 0
+    ? eventsOf(undefined)
+    : [...new Set(ids.flatMap(eventsOf))].sort(
+        (a, b) => Date.parse(a.when) - Date.parse(b.when)
+      );
+});
 // The one of them chosen, by clicking its name, if any: the chart, the days and the details are then of it alone
 const onlyKey = ref<string>();
 const only = computed(() =>
@@ -1052,6 +1061,15 @@ const readSummaries = computed(() =>
             WTF</q-tooltip
           ></q-toggle
         >
+        <q-btn
+          outline
+          no-caps
+          color="primary"
+          label="+ Add event"
+          class="text-no-wrap"
+          :padding="isNarrow ? '4px 8px' : undefined"
+          @click="openEventBox()"
+        />
         <q-spinner v-if="loading && !lastHour" size="1.4em" />
       </div>
       <div class="hostLine text-grey-8">
@@ -1097,6 +1115,7 @@ const readSummaries = computed(() =>
           :of="measuredOf"
           range="1h"
           :section="s"
+          :events="shownEvents"
         />
       </template>
 
@@ -1207,16 +1226,6 @@ const readSummaries = computed(() =>
               toggle-color="primary"
               class="text-no-wrap"
               :padding="isNarrow ? '4px 8px' : undefined"
-            />
-            <q-btn
-              v-if="hasStrips"
-              outline
-              no-caps
-              color="primary"
-              label="+ Add event"
-              class="text-no-wrap"
-              :padding="isNarrow ? '4px 8px' : undefined"
-              @click="openEventBox()"
             />
             <q-space />
             <q-btn-toggle
@@ -1385,6 +1394,7 @@ const readSummaries = computed(() =>
                 group="measurements"
                 @pick="(x: number) => pin_('rtt', x)"
                 @legend="pickName_"
+                :events="events"
                 @zoom="(start, end) => (probedZoom = { start, end })"
               />
             </div>
@@ -1429,6 +1439,7 @@ const readSummaries = computed(() =>
           <div class="roundTripChart">
             <EChart
               :option="dnsOption"
+              :events="shownEvents"
               group="measurements"
               @pick="(x: number) => pin_('dns', x)"
               @legend="(shown) => (dnsLegend = shown)"
@@ -1460,6 +1471,7 @@ const readSummaries = computed(() =>
           <div class="smallChart">
             <EChart
               :option="wifiSignalOption"
+              :events="shownEvents"
               group="measurements"
               @pick="(x: number) => pin_('signal', x)"
             />
@@ -1479,6 +1491,7 @@ const readSummaries = computed(() =>
           <div class="smallChart">
             <EChart
               :option="wifiRatesOption"
+              :events="shownEvents"
               group="measurements"
               @pick="(x: number) => pin_('rate', x)"
             />
@@ -1510,6 +1523,7 @@ const readSummaries = computed(() =>
             <div class="trafficChart">
               <EChart
                 :option="trafficOption"
+                :events="shownEvents"
                 group="measurements"
                 @pick="(x: number) => pin_('traffic', x)"
               />
@@ -1536,6 +1550,7 @@ const readSummaries = computed(() =>
           <div :style="{ height: `${troublePlotTop + 180}px` }">
             <EChart
               :option="troubleOption"
+              :events="shownEvents"
               group="measurements"
               @pick="(x: number) => pin_('trouble', x)"
             />
