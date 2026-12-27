@@ -86,6 +86,24 @@ onUnmounted(() => {
   clearInterval(polling);
 });
 
+// How long something has been running, in its two largest units: "5 days, 10 hours", "47 seconds"
+function uptimeText_(time?: string): string {
+  if (time == undefined) {
+    return "?";
+  }
+  const d = Duration.fromISO(time).shiftTo("days", "hours", "minutes", "seconds");
+  if (d.days >= 1) {
+    return Duration.fromObject({ days: d.days, hours: d.hours }).toHuman({ showZeros: false });
+  }
+  if (d.hours >= 1) {
+    return Duration.fromObject({ hours: d.hours, minutes: d.minutes }).toHuman({ showZeros: false });
+  }
+  if (d.minutes >= 1) {
+    return Duration.fromObject({ minutes: d.minutes, seconds: Math.floor(d.seconds) }).toHuman({ showZeros: false });
+  }
+  return Duration.fromObject({ seconds: Math.floor(d.seconds) }).toHuman();
+}
+
 function prettyPrintMSDuration(time?: string) {
   if (time == undefined) {
     return "?";
@@ -186,7 +204,7 @@ function webServerMsg_(info: IWebServerStats, showShort: boolean): string {
           time what devices are on the network, and what traffic those devices generate.
           It also monitors the 'speed' of your various network links. It allows you to see
           what is normal behavior on your network, and notify you of interesting
-          abberations, to help see why your network maybe sometimes slow.
+          aberrations, to help see why your network maybe sometimes slow.
         </q-card-section>
         <q-card-section style="margin-left: 2em">
           Each running copy of WTF is a WTF agent: it sees the network from the machine it
@@ -274,10 +292,7 @@ function webServerMsg_(info: IWebServerStats, showShort: boolean): string {
                   Uptime
                 </div>
                 <div class="col" v-if="about.serverInfo.currentProcess.processUptime">
-                  {{
-                    Duration.fromISO(about.serverInfo?.currentProcess?.processUptime)
-                      .toHuman()
-                  }}
+                  {{ uptimeText_(about.serverInfo.currentProcess.processUptime) }}
                 </div>
               </div>
               <div class="row" v-if="about">
@@ -344,10 +359,7 @@ function webServerMsg_(info: IWebServerStats, showShort: boolean): string {
                 <div class="row"><q-tooltip>How long has the machine (hosting the service) been running</q-tooltip>
                   <div class="col-3">Uptime</div>
                   <div class="col">
-                    {{
-                      Duration.fromISO(about.serverInfo.currentMachine.machineUptime)
-                        .toHuman()
-                    }}
+                    {{ uptimeText_(about.serverInfo.currentMachine.machineUptime) }}
                   </div>
                 </div>
                 <div class="row">
