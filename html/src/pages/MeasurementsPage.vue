@@ -1134,14 +1134,15 @@ const readSummaries = computed(() =>
               ><q-icon name="mdi-information-outline" class="text-grey-7" />
               <q-tooltip max-width="34em"
                 >The blocks say how it was doing in each quarter of an hour:
-                green is normal, yellow slow, red bad, judged by what is usual
-                there. The lines are how long each thing took to answer a ping
-                (DNS: to look up a made-up name, which no cache knows). Click
-                either for the details of that time, or a name to see only that
-                one; zoom with the wheel. The last 7 days show whether it goes
-                bad at the same time every day. The ISP's router answers pings
-                last, so it can read slower than the internet past it: watch how
-                it changes, not its level.</q-tooltip
+                green is normal, yellow slower than usual there or losing pings,
+                red very slow, losing many, or down. The lines are how long each
+                thing took to answer a ping (DNS: to look up a made-up name,
+                which no cache knows). Click either for the details of that
+                time, or a name to see only that one; zoom with the wheel. The
+                last 7 days show whether it goes bad at the same time every day.
+                The ISP's router answers pings last, so it can read slower than
+                the internet past it: watch how it changes, not its
+                level.</q-tooltip
               ></span
             >
             <q-btn-toggle

@@ -425,14 +425,48 @@ export function guessConnection(
   return guesses.find((g) => g.connection) ?? guesses[0];
 }
 
+// What is wrong with something in trouble. One that is slow, and loses pings too, has two.
+export interface ITrouble {
+  what:
+    | 'slow'
+    | 'losing pings'
+    | 'losing lookups' // DNS's probes are no pings
+    | 'down'
+    | 'access point down'; // while others answer
+  status: HealthStatus; // Slow, Bad or Down: how bad that is
+}
+export interface IJudged {
+  status: HealthStatus;
+  troubles: ITrouble[]; // none unless it is in trouble
+}
+
+// Of one thing probed. An older WTF agent does not say which trouble it is: it is taken to be slow.
+export function troublesOf(h?: IProbedHealth): ITrouble[] {
+  if (h === undefined || !inTrouble(h.status)) {
+    return [];
+  }
+  if (h.status === 'Down') {
+    return [{ what: 'down', status: 'Down' }];
+  }
+  const { roundTripTrouble, lossTrouble } = h;
+  const result: ITrouble[] = [];
+  if (roundTripTrouble || !lossTrouble) {
+    result.push({ what: 'slow', status: roundTripTrouble ?? h.status });
+  }
+  if (lossTrouble) {
+    const what = h.kind === 'DNS' ? 'losing lookups' : 'losing pings';
+    result.push({ what, status: lossTrouble });
+  }
+  return result;
+}
+
 // The parts of the network past this machine's router, on its own side: each rests on the one before
 export type LayerKind = 'Wired' | 'AccessPoints' | 'WiFi' | 'NotKnown';
 
 // The watched devices in one of them, judged together
-export interface ILayer {
+export interface ILayer extends IJudged {
   kind: LayerKind;
   devices: IProbedHealth[];
-  status: HealthStatus; // Slow, Bad or Down: this layer is in trouble
   summary: string;
 }
 
@@ -458,9 +492,30 @@ function judgeLayer_(kind: LayerKind, devices: IProbedHealth[]): ILayer {
     status = count('Bad') * 2 >= answered ? 'Bad' : 'Slow';
   }
 
+  // What to say is wrong with it: the trouble that more of the devices have - both, if equally many have each. Both too if
+  // the layer is Bad, but that trouble is not: then the other is what makes it so.
+  const theirs = devices.flatMap(troublesOf);
+  const each = (['slow', 'losing pings'] as const)
+    .map((what) => theirs.filter((t) => t.what === what))
+    .filter((ts) => ts.length > 0);
+  const most = Math.max(...each.map((ts) => ts.length));
+  const main = each.filter((ts) => ts.length === most);
+  const hasBad = (ts: ITrouble[]) => ts.some((t) => t.status === 'Bad');
+  const troubles: ITrouble[] = !inTrouble(status)
+    ? []
+    : status === 'Down'
+    ? [{ what: 'down', status }]
+    : kind === 'AccessPoints' && down > 0
+    ? [{ what: 'access point down', status }]
+    : (status === 'Bad' && !main.some(hasBad) ? each : main).map((ts) => ({
+        what: ts[0].what,
+        status: status === 'Bad' && hasBad(ts) ? 'Bad' : 'Slow',
+      }));
+
   const parts: string[] = [];
   if (slow > 0) {
-    parts.push(`${slow} of ${answered} slower than usual`);
+    const whats = each.map((ts) => ts[0].what).join(' or ');
+    parts.push(`${slow} of ${answered} ${whats}`);
   } else if (answered > 0) {
     parts.push(
       `${answered > 1 && down === 0 ? 'all ' : ''}${answered} as usual`
@@ -473,6 +528,7 @@ function judgeLayer_(kind: LayerKind, devices: IProbedHealth[]): ILayer {
     kind,
     devices,
     status,
+    troubles,
     summary: parts.join(', ') || 'no device watched',
   };
 }
@@ -516,44 +572,48 @@ export function inTrouble(s: HealthStatus): boolean {
   return s === 'Slow' || s === 'Bad' || s === 'Down';
 }
 
-// The worst first
-function worst_(statuses: HealthStatus[]): HealthStatus {
-  return (
-    (['Down', 'Bad', 'Slow', 'Normal'] as HealthStatus[]).find((s) =>
-      statuses.includes(s)
-    ) ?? 'None'
+// The worst - the first of those, if several are as bad
+function worst_(of: IJudged[]): IJudged {
+  const worstFirst = ['Down', 'Bad', 'Slow', 'Normal'].flatMap((s) =>
+    of.filter((x) => x.status === s)
   );
+  return worstFirst[0] ?? { status: 'None', troubles: [] };
 }
 
 /*
- *  How each of the two layers is doing by itself. With this machine on Wi-Fi alone, its way to the router is the Wi-Fi's:
- *  while that is in trouble, nothing can be said of the base under it.
+ *  How each of the two layers is doing by itself: what is wrong is said of its part that is worst off. With this machine on
+ *  Wi-Fi alone, its way to the router is the Wi-Fi's: while that is in trouble, nothing can be said of the base under it.
  */
 export function statusesOf(
   health: INetworkHealth,
   layers: Record<LayerKind, ILayer>,
   own: IOwnLink
-): { wifi: HealthStatus; base: HealthStatus } {
-  const toRouter =
-    health.hops.find((h) => h.kind === 'Gateway')?.status ?? 'None';
-  const others = [layers.AccessPoints.status, layers.WiFi.status];
+): { wifi: IJudged; base: IJudged } {
+  const hopAt = (kind?: MeasurementKind) =>
+    health.hops.find((h) => h.kind === kind);
+  const wayOut = {
+    status: health.status,
+    troubles: troublesOf(hopAt(health.troubleAt)),
+  };
+  const others = [layers.AccessPoints, layers.WiFi];
   if (own.wired) {
-    return {
-      wifi: worst_(others),
-      base: worst_([health.status, layers.Wired.status]),
-    };
+    return { wifi: worst_(others), base: worst_([wayOut, layers.Wired]) };
   }
+  const gateway = hopAt('Gateway');
+  const toRouter = {
+    status: gateway?.status ?? 'None',
+    troubles: troublesOf(gateway),
+  };
   return {
     wifi: worst_([toRouter, ...others]),
-    base: inTrouble(toRouter) ? 'None' : health.status,
+    base: inTrouble(toRouter.status) ? worst_([]) : wayOut,
   };
 }
 
 // How something was doing in a quarter of an hour of the past (HealthStrip)
-export interface IPastBlock {
+export interface IPastBlock extends IJudged {
   start: number; // ms since the epoch
   end: number;
-  status: HealthStatus;
   text: string; // when, and what was wrong
   health?: INetworkHealth; // what it was judged from - none if nothing was measured
 }
@@ -604,7 +664,7 @@ export const kJustStartedMS = 10 * 60 * 1000;
 export function pastBlocks(
   past: INetworkPastHealth[],
   now: INetworkHealth,
-  judge: (h: INetworkHealth) => { status: HealthStatus; text: string },
+  judge: (h: INetworkHealth) => IJudged & { text: string },
   span?: ITimes,
   since?: number
 ): IPastBlock[] {
@@ -630,10 +690,11 @@ export function pastBlocks(
         since !== undefined && end <= since
           ? 'before WTF was measuring this network'
           : 'not measured';
-      return { start, end, status: 'None', text: `${when}: ${why}` };
+      const text = `${when}: ${why}`;
+      return { start, end, status: 'None', troubles: [], text };
     }
-    const { status, text } = judge(health);
-    return { start, end, status, text: `${when}: ${text}`, health };
+    const { status, troubles, text } = judge(health);
+    return { start, end, status, troubles, text: `${when}: ${text}`, health };
   });
 }
 

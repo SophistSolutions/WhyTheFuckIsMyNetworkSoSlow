@@ -14,8 +14,8 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
 - **WTF now measures your network, not just maps it**: every 5 minutes it pings your router, your ISP's first router and
   a few well-known internet hosts, and times DNS lookups; and it reads this computer's Wi-Fi signal and traffic
 - **The home page says in a sentence how your network is doing, and where any trouble starts**: the wired network and the
-  way out to the internet, then the Wi-Fi on top of it - each judged against its own usual, with a green, yellow and red
-  strip of its last 24 hours
+  way out to the internet, then the Wi-Fi on top of it - each judged by what is usual there, and by the pings it loses,
+  with a green, yellow and red strip of its last 24 hours
 - New: a Measurements page - charts of all of that, for today or the last 7 days, for everything together or each device
 - New: watch a device (e.g. a Wi-Fi access point), to have it pinged and judged too
 - New: a Settings page - what to measure, and how often
@@ -43,8 +43,9 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
     - Every 10 seconds, the Wi-Fi's signal and speed, each interface's traffic, errors and drops, and TCP retransmits
     - Public hosts: WTF chooses three that answer well from a list of ten - when it starts, when the network changes,
       and once a day; or name your own, instead or as well
-    - A network's health is judged by the backend: each hop against its own median of the last 7 days, and a network's
-      first day is not called slow for being far from everything
+    - A network's health is judged by the backend: each hop by its speed, against that of its best hours of the last two
+      weeks, and apart from that by the pings it loses. A network's first day is not called slow for being far from
+      everything
     - New in the API: `/api/v1/measurements`, `/api/v1/settings` (GET and PUT), and measurements, history and health for
       each device and network
   - Database

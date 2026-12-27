@@ -51,11 +51,11 @@ import {
   hostName,
   kHopNames,
   kLayerNames,
-  kStatusWords,
   layerBlocks,
   limitsTitle,
   networkParts,
   pastHealthOf,
+  statusText,
   textColor,
   usualText,
 } from 'src/utils/NetworkParts';
@@ -204,7 +204,7 @@ function isSlow_(h?: IProbedHealth): boolean {
 // what the internet was judged by: a line for each public host
 function publicHostsTitle_(): string {
   return [
-    'Each public host is judged by itself: the internet is slow only if more than half of those answering are',
+    'Each public host is judged by itself: the internet is slow, or losing pings, only if more than half of those answering are',
     ...publicHosts.value.map((h) =>
       [`${hostName(h)}: ${healthText(h)}`, usualText(h)]
         .filter((x) => x)
@@ -263,11 +263,6 @@ const parts = computed(() =>
 const own = computed(() => parts.value.own);
 const waiting = computed(() => parts.value.waiting);
 const layers = computed(() => parts.value.layers);
-const layerStatuses = computed(() =>
-  health.value && layers.value
-    ? statusesOf(health.value, layers.value, own.value)
-    : { wifi: 'None' as const, base: 'None' as const }
-);
 
 // Watched devices as shown: their names, and how each is doing
 function deviceItems_(devices: IProbedHealth[]) {
@@ -439,29 +434,29 @@ function showThen_(layer: LayerName, b: IPastBlock) {
 // The two layers, each from what others depend on to the devices: so with the base first, from the internet to the Wi-Fi in
 // one path. Then any devices in neither
 const sections = computed(() => {
-  if (layers.value === undefined) {
+  if (health.value === undefined || layers.value === undefined) {
     return [];
   }
-  const status = layerStatuses.value;
+  const { base, wifi } = statusesOf(health.value, layers.value, own.value);
   const wifiFirst = props.onTop === 'Wi-Fi';
-  const hidden = status.base === 'None' && inTrouble(status.wifi);
+  const hidden = base.status === 'None' && inTrouble(wifi.status);
   const result = [
     {
       key: 'base' as const,
       name: kLayerNames.base,
       measuredFrom: own.value.wired,
-      status: status.base,
+      status: base.status,
       lastDay: lastDay.value?.base,
       word: hidden
         ? 'Not known'
         : starting.value
         ? 'No results yet'
-        : kStatusWords[status.base],
+        : statusText(base),
       note: hidden
         ? `seen only through the Wi-Fi ${
             wifiFirst ? 'above' : 'below'
           }, which is in trouble`
-        : health.value && stillLearning(health.value)
+        : stillLearning(health.value)
         ? 'still learning what is usual on this network: that takes a day'
         : undefined,
       rows: [
@@ -477,14 +472,14 @@ const sections = computed(() => {
       key: 'wifi' as const,
       name: kLayerNames.wifi,
       measuredFrom: own.value.wifi !== undefined,
-      status: status.wifi,
+      status: wifi.status,
       lastDay: lastDay.value?.wifi,
       word:
-        status.wifi === 'None' && own.value.wifi
+        wifi.status === 'None' && own.value.wifi
           ? 'Not judged yet'
-          : kStatusWords[status.wifi],
+          : statusText(wifi),
       note:
-        inTrouble(status.base) && !inTrouble(status.wifi)
+        inTrouble(base.status) && !inTrouble(wifi.status)
           ? `the trouble ${wifiFirst ? 'below' : 'above'} affects it too`
           : own.value.wifi === undefined
           ? 'judged only by other devices, as {host} is not on it'

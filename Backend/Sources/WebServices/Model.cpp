@@ -1010,12 +1010,15 @@ const ObjectVariantMapper Measurements::kMapper = [] () {
     });
     mapper.AddCommonType<Sequence<Measurements::Recent>> ();
     mapper.AddCommonType<Measurements::Health::Status> ();
+    mapper.AddCommonType<optional<Measurements::Health::Status>> ();
     mapper.AddClass<Measurements::Health::Probed> ({
         {"kind"sv, &Measurements::Health::Probed::fKind},
         {"targets"sv, &Measurements::Health::Probed::fTargets},
         {"status"sv, &Measurements::Health::Probed::fStatus},
         {"roundTrip"sv, &Measurements::Health::Probed::fRoundTrip},
         {"lossPercent"sv, &Measurements::Health::Probed::fLossPercent},
+        {"roundTripTrouble"sv, &Measurements::Health::Probed::fRoundTripTrouble},
+        {"lossTrouble"sv, &Measurements::Health::Probed::fLossTrouble},
         {"usual"sv, &Measurements::Health::Probed::fUsual},
         {"soFar"sv, &Measurements::Health::Probed::fSoFar},
         {"slowAbove"sv, &Measurements::Health::Probed::fSlowAbove},

@@ -14,6 +14,7 @@
 #include "Stroika/Foundation/Execution/Sleep.h"
 #include "Stroika/Foundation/Execution/Synchronized.h"
 #include "Stroika/Foundation/Execution/Timeout.h"
+#include "Stroika/Foundation/Math/Statistics.h"
 #include "Stroika/Foundation/Time/Realtime.h"
 
 #include "../Common/BLOBMgr.h"
@@ -516,7 +517,7 @@ namespace {
     // the probes "now" is judged from: the last three bursts, at the default interval (5 minutes)
     constexpr Time::DurationSeconds kHealthWindow_{15min};
 
-    // the loss, %, at which a hop is slow, then bad
+    // the loss, %, at which a hop's status is Slow, then Bad
     constexpr double kSlowLossPercent_{10};
     constexpr double kBadLossPercent_{30};
 
@@ -526,10 +527,10 @@ namespace {
         double fBadAbove;
     };
 
-    // how long a hop must have been measured before its median is its usual round trip: nights and evenings differ
+    // how long a hop must have been measured before it has a usual round trip: nights and evenings differ
     constexpr Time::DurationSeconds kUsualNeeds_{24h};
 
-    // and before that median stands in for the usual, until there is one
+    // and before what it has been so far stands in for that
     constexpr Time::DurationSeconds kSoFarNeeds_{1h};
 
     // ms: the round trip that is bad on any network
@@ -550,23 +551,21 @@ namespace {
     }
 
     /*
-     *  Slow past twice the usual, and at least 20 ms more - a few ms of jitter on a fast link is not slow; bad past four
-     *  times it, and at least 80 ms more - but past what is bad on any network however usual that is, so a link always that
-     *  slow still shows.
+     *  Bad past what is bad on any network, and only there: one that answers every ping, if later than usual, still works.
+     *  Lost pings are judged apart from this (Judged_).
      *
-     *  With nothing to compare with, only that last limit applies: no one number tells a slow link from one far from the
-     *  public hosts, where 60 ms can be as good as it gets.
+     *  Slow past twice the usual, and at least 20 ms more - a few ms of jitter on a fast link is not slow - or past what is bad
+     *  on any network, however usual that is, so a link always that slow still shows.
      *
-     *  distance: ms of the round trip known not to be the link's doing. That last limit is higher by as much.
+     *  With nothing to compare with, only what is bad on any network applies: no one number tells a slow link from one far
+     *  from the public hosts, where 60 ms can be as good as it gets.
+     *
+     *  distance: ms of the round trip known not to be the link's doing. What is bad on any network is higher by as much.
      */
     RoundTripLimits_ RoundTripLimitsFrom_ (Kind_ kind, const optional<double>& usual, double distance)
     {
-        double badAnywhere = BadOnAnyNetwork_ (kind) + distance;
-        if (not usual) {
-            return {badAnywhere, badAnywhere};
-        }
-        double bad = min (max (4 * *usual, *usual + 80), badAnywhere);
-        return {min (max (2 * *usual, *usual + 20), bad), bad};
+        double bad = BadOnAnyNetwork_ (kind) + distance;
+        return {usual ? min (max (2 * *usual, *usual + 20), bad) : bad, bad};
     }
 
     /*
@@ -593,9 +592,17 @@ namespace {
     };
 
     /*
-     *  What is usual (Health::Probed's fUsual and fSoFar), from the averages stored. Pooled, as the now is: one hop's series
-     *  change their labels (the network's interfaces, as the OS reports them, come and go). Each is computed once, as judging a
-     *  day asks for the same ones many times.
+     *  What is usual (Health::Probed's fUsual and fSoFar), from the averages stored: the round trip in the best quarter of the
+     *  hours - the lower quartile of the hours' medians. So trouble does not become what is usual by lasting, unless it lasts
+     *  for more than three quarters of the hours looked back on. It is taken by the hour so that a few quick answers in a bad
+     *  hour do not count as a good one.
+     *
+     *  The first day's fSoFar is the same, of the few hours there are: of up to four, the best one. So the limits do not jump
+     *  as fUsual takes over, and trouble that was there from the start shows once a better hour has been seen. One lucky hour
+     *  does no harm on a fast link, as slow is at least 20 ms more (RoundTripLimitsFrom_).
+     *
+     *  Pooled, as the now is: one hop's series change their labels (the network's interfaces, as the OS reports them, come and
+     *  go). Each is computed once, as judging a day asks for the same ones many times.
      */
     class Usuals_ {
     public:
@@ -616,28 +623,33 @@ namespace {
             if (auto i = ranges::find (fKnown_, of, &pair<SeriesOf_, Usual>::first); i != fKnown_.end ()) {
                 return i->second;
             }
-            Sequence<double> averages;
+            map<time_t, vector<double>> averagesByHour; // by the hours since 1970
             // how long it was measured: a hop's targets are probed at the same times, so that is the longest any of them was
             map<optional<InternetAddress>, Time::DurationSeconds> measuredByTarget;
             Time::DurationSeconds                                 measured{};
             for (const RoundTripAverages& a : fPast_) {
                 if (of.Includes (a.fSeries)) {
-                    averages += a.fValues;
+                    for (const RoundTripAverages::Interval& i : a.fIntervals) {
+                        averagesByHour[i.fStart / kSecondsPerHour_].push_back (i.fAverage);
+                    }
                     measured = max (measured, measuredByTarget[a.fSeries.fTarget] += Time::DurationSeconds{a.fSeconds});
                 }
             }
             Usual result;
-            if (measured >= kUsualNeeds_) {
-                result.fUsual = averages.Median ();
-            }
-            else if (measured >= kSoFarNeeds_) {
-                result.fSoFar = averages.Median ();
+            if (measured >= kSoFarNeeds_) {
+                vector<double> hours;
+                for (const auto& [hour, averages] : averagesByHour) {
+                    hours.push_back (Math::Median (averages));
+                }
+                (measured >= kUsualNeeds_ ? result.fUsual : result.fSoFar) = Math::Percentile (hours, 25);
             }
             fKnown_.emplace_back (of, result);
             return result;
         }
 
     private:
+        static constexpr time_t kSecondsPerHour_{60 * 60};
+
         Sequence<RoundTripAverages>    fPast_;
         vector<pair<SeriesOf_, Usual>> fKnown_;
     };
@@ -669,7 +681,8 @@ namespace {
     }
 
     /*
-     *  Those figures (Figures_), judged. distance: as RoundTripLimitsFrom_'s.
+     *  Those figures (Figures_), judged: their round trip, and the pings lost, each by itself; the status is the worse of the
+     *  two. distance: as RoundTripLimitsFrom_'s.
      */
     Probed_ Judged_ (const Probed_& figures, double distance = 0)
     {
@@ -683,14 +696,13 @@ namespace {
         else if (not result.fRoundTrip) {
             result.fStatus = HealthStatus_::eDown;
         }
-        else if (*result.fRoundTrip > limits.fBadAbove or *result.fLossPercent >= kBadLossPercent_) {
-            result.fStatus = HealthStatus_::eBad;
-        }
-        else if (*result.fRoundTrip > limits.fSlowAbove or *result.fLossPercent >= kSlowLossPercent_) {
-            result.fStatus = HealthStatus_::eSlow;
-        }
         else {
-            result.fStatus = HealthStatus_::eNormal;
+            auto trouble = [] (bool slow, bool bad) {
+                return bad ? optional{HealthStatus_::eBad} : slow ? optional{HealthStatus_::eSlow} : nullopt;
+            };
+            result.fRoundTripTrouble = trouble (*result.fRoundTrip > limits.fSlowAbove, *result.fRoundTrip > limits.fBadAbove);
+            result.fLossTrouble      = trouble (*result.fLossPercent >= kSlowLossPercent_, *result.fLossPercent >= kBadLossPercent_);
+            result.fStatus           = max (result.fRoundTripTrouble, result.fLossTrouble).value_or (HealthStatus_::eNormal);
         }
         return result;
     }
@@ -713,6 +725,7 @@ namespace {
      *  So the hop is slow, or bad, only if more than half of those answering are, and down only if none answers. Its figures
      *  are those of the hosts that make it so: the normal ones if it is normal, else the others. Its usual is known once each
      *  of theirs is: with only the others' in it, a host probed since lately would make it look slower than usual, or faster.
+     *  And what is wrong with it is what is wrong with any of them, though no worse than its status.
      *
      *  And the round trip that is bad on any network is the nearest host's limit. Another host's is higher, by as much as it
      *  is further away.
@@ -757,15 +770,19 @@ namespace {
             return result;
         }
         // best first: so more than half of them are as bad as this one, or worse
-        HealthStatus_        status = answering.OrderBy (less<HealthStatus_>{}).Nth ((answering.size () - 1) / 2);
-        Set<InternetAddress> makeItSo;
-        bool                 usualKnown = true;
-        bool                 soFarKnown = true;
+        HealthStatus_           status = answering.OrderBy (less<HealthStatus_>{}).Nth ((answering.size () - 1) / 2);
+        Set<InternetAddress>    makeItSo;
+        optional<HealthStatus_> roundTripTrouble; // the worst of theirs
+        optional<HealthStatus_> lossTrouble;      // ''
+        bool                    usualKnown = true;
+        bool                    soFarKnown = true;
         for (const Probed_& h : result.fHosts) {
             if (h.fRoundTrip and (h.fStatus == HealthStatus_::eNormal) == (status == HealthStatus_::eNormal)) {
                 makeItSo += h.fTargets;
-                usualKnown = usualKnown and h.fUsual;
-                soFarKnown = soFarKnown and (h.fUsual or h.fSoFar);
+                roundTripTrouble = max (roundTripTrouble, h.fRoundTripTrouble);
+                lossTrouble      = max (lossTrouble, h.fLossTrouble);
+                usualKnown       = usualKnown and h.fUsual;
+                soFarKnown       = soFarKnown and (h.fUsual or h.fSoFar);
             }
         }
         Probed_ hop = figuresOf (makeItSo);
@@ -774,9 +791,11 @@ namespace {
             hop.fSoFar              = soFarKnown ? pooled : nullopt;
             hop.fUsual              = nullopt;
         }
-        result.fHop          = judged (hop);
-        result.fHop.fStatus  = status;
-        result.fHop.fTargets = all;
+        result.fHop                   = judged (hop);
+        result.fHop.fStatus           = status;
+        result.fHop.fRoundTripTrouble = min (roundTripTrouble, optional{status});
+        result.fHop.fLossTrouble      = min (lossTrouble, optional{status});
+        result.fHop.fTargets          = all;
         return result;
     }
 
@@ -805,10 +824,12 @@ namespace {
         for (size_t i = result.fHops.size (); i-- > 0;) {
             Measurements::Health::Probed h            = result.fHops[i];
             bool                         normal       = h.fStatus == HealthStatus_::eNormal;
-            bool                         badRoundTrip = h.fRoundTrip and *h.fRoundTrip > h.fBadAbove;
+            bool                         badRoundTrip = h.fRoundTripTrouble == HealthStatus_::eBad;
             bool                         soonerPast   = h.fRoundTrip and soonestPast and 2 * *soonestPast < *h.fRoundTrip;
             if (normalPast and h.fStatus != HealthStatus_::eNone and (not badRoundTrip or soonerPast)) {
-                h.fStatus = HealthStatus_::eNormal;
+                h.fStatus           = HealthStatus_::eNormal;
+                h.fRoundTripTrouble = nullopt;
+                h.fLossTrouble      = nullopt;
                 result.fHops.SetAt (i, h);
             }
             normalPast = normalPast or normal;

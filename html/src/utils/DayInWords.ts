@@ -8,10 +8,12 @@
 import { HealthStatus, INetworkHealth } from 'src/models/IMeasurements';
 import {
   IPastBlock,
+  ITrouble,
   inTrouble,
   layersOf,
   statusesOf,
   stillLearning,
+  troublesOf,
 } from 'src/utils/Health';
 import { INetworkParts, LayerName, deviceItems } from 'src/utils/NetworkParts';
 
@@ -35,14 +37,17 @@ type Part_ = keyof typeof kParts_;
 function layerOf_(part: Part_): LayerName {
   return part in kWiFiParts_ ? 'wifi' : 'base';
 }
-function wordOf_(status: HealthStatus): string {
-  return status === 'Down' ? 'down' : 'slow';
+
+// What was wrong, of times past: "was slow", "lost pings" - or, with also, "was also slow"
+function did_(what: string, also = ''): string {
+  return /^losing/.test(what)
+    ? also + what.replace('losing', 'lost')
+    : `was ${also}${what}`;
 }
 
-// A part in trouble at one time
-interface ITrouble_ {
+// A trouble of one part at one time
+interface ITrouble_ extends ITrouble {
   part: Part_;
-  status: HealthStatus; // Slow, Bad or Down
   detail?: string;
 }
 
@@ -52,6 +57,8 @@ interface ITrouble_ {
  *  On the way out, the part to blame is the one nearest this machine (troubleAt), as all past it looks slow too. The Wi-Fi
  *  rests on the wired network and the router: while they are in trouble, the devices on it are slow to answer too, which is
  *  no trouble of its own. The ISP and all past it are not on the way to those devices, and explain none of theirs.
+ *
+ *  A part both slow and losing pings has two troubles, so each is counted and told by itself.
  */
 function troublesOf_(
   health: INetworkHealth,
@@ -67,32 +74,35 @@ function troublesOf_(
   );
   const isDown = status === 'Down';
   const result: ITrouble_[] = [];
+  const add = (part: Part_, troubles: ITrouble[], detail?: string) =>
+    result.push(...troubles.map((t) => ({ ...t, part, detail })));
+  const hop = troublesOf(health.hops.find((h) => h.kind === troubleAt));
   if (troubleAt === 'DNS') {
-    result.push({ part: 'dns', status });
+    add('dns', hop);
   } else if (troubleAt === 'Internet') {
-    result.push({ part: isDown ? 'wayOut' : 'internet', status });
+    add(isDown ? 'wayOut' : 'internet', hop);
   } else if (troubleAt === 'ISP') {
     const detail = isDown ? 'no answer from your ISP' : undefined;
-    result.push({ part: isDown ? 'wayOut' : 'isp', status, detail });
+    add(isDown ? 'wayOut' : 'isp', hop, detail);
   }
 
   const atRouter = troubleAt === 'Gateway';
-  const wired = layers.Wired.status;
-  const wifi = statusesOf(health, layers, own).wifi;
+  const wired = layers.Wired;
+  const { base, wifi } = statusesOf(health, layers, own);
   const silent = layers.AccessPoints.devices.filter((d) => d.status === 'Down');
   if (atRouter && !own.wired) {
-    result.push({ part: 'wifiOrRouter', status });
-  } else if (atRouter && (isDown || !inTrouble(wired))) {
-    result.push({ part: 'router', status });
-  } else if (own.wired && inTrouble(wired)) {
-    result.push({ part: 'wired', status: wired });
+    add('wifiOrRouter', hop);
+  } else if (atRouter && (isDown || !inTrouble(wired.status))) {
+    add('router', hop);
+  } else if (own.wired && inTrouble(wired.status)) {
+    // the router is reached over it, so what is wrong there may be its doing too
+    add('wired', atRouter ? base.troubles : wired.troubles);
   } else if (silent.length > 0) {
     const targets = silent.map((d) => d.targets?.[0] ?? '');
     const names = deviceItems(targets, parts).map((d) => d.name);
-    const detail = names.join(', ');
-    result.push({ part: 'accessPoint', status: 'Down', detail });
-  } else if (inTrouble(wifi)) {
-    result.push({ part: own.wired ? 'wifi' : 'wifiOrRouter', status: wifi });
+    add('accessPoint', [{ what: 'down', status: 'Down' }], names.join(', '));
+  } else {
+    add(own.wired ? 'wifi' : 'wifiOrRouter', wifi.troubles);
   }
   return result;
 }
@@ -100,6 +110,7 @@ function troublesOf_(
 // A quarter of an hour
 interface IMoment_ {
   status: Record<LayerName, HealthStatus>; // as the strips draw it
+  drawn: Record<LayerName, ITrouble[]>; // what is wrong with that
   troubles: ITrouble_[];
 }
 const kPerHour_ = 4;
@@ -112,7 +123,7 @@ function measuredIn_(moments: IMoment_[], layer: LayerName): number {
 // One trouble over the day. A part that was slow, and at other times down, had two.
 interface ITroubleOfDay_ {
   part: Part_;
-  word: string;
+  what: ITrouble['what'];
   count: number; // of its moments
   isLong: boolean; // counting any other in its layer too
   now?: ITrouble_;
@@ -123,8 +134,8 @@ function troublesOfDay_(moments: IMoment_[]): ITroubleOfDay_[] {
   const all = moments.flatMap((m) => m.troubles);
   const last = moments[moments.length - 1];
   // the time one access point was down is not another's
-  const keyOf = ({ part, status, detail }: ITrouble_) =>
-    part === 'accessPoint' ? detail : `${part} ${wordOf_(status)}`;
+  const keyOf = ({ part, what, detail }: ITrouble_) =>
+    part === 'accessPoint' ? detail : `${part} ${what}`;
   const countIn = (layer: LayerName) =>
     moments.filter((m) => m.troubles.some((t) => layerOf_(t.part) === layer))
       .length;
@@ -133,10 +144,10 @@ function troublesOfDay_(moments: IMoment_[]): ITroubleOfDay_[] {
   return [...new Set(all.map(keyOf))]
     .map((key) => {
       const its = all.filter((t) => keyOf(t) === key);
-      const { part, status } = its[0];
+      const { part, what } = its[0];
       return {
         part,
-        word: wordOf_(status),
+        what,
         count: its.length,
         isLong: countIn(layerOf_(part)) >= kLong_,
         now: last.troubles.find((t) => keyOf(t) === key),
@@ -175,33 +186,46 @@ export interface ISentence {
   text: string;
 }
 
-function mainSentence_(t: ITroubleOfDay_, moments: IMoment_[]): ISentence {
-  const { word, count, now } = t;
+// too: the other trouble of the same part
+function mainSentence_(
+  t: ITroubleOfDay_,
+  too: ITroubleOfDay_ | undefined,
+  moments: IMoment_[]
+): ISentence {
+  const { what, count, now } = t;
   const { name } = kParts_[t.part];
   const strip = moments.map((m) => m.status[layerOf_(t.part)]);
   const measured = measuredIn_(moments, layerOf_(t.part));
-  const time = `for ${share_(count, measured)}`;
-  if (now && (word === 'down' || count < kLong_)) {
+  // e.g. "for 20 of the last 24 hours, and lost pings for 5"
+  const and =
+    too && too.count >= kLong_
+      ? `, and ${did_(too.what)} for ${
+          count < kLong_ ? amount_(too.count) : hours_(too.count)
+        }`
+      : '';
+  const time = `for ${share_(count, measured)}${and}`;
+  if (now && (what !== 'slow' || count < kLong_)) {
     const detail = now.detail ? `: ${now.detail}` : '';
     return {
-      bold: `${name} is ${word} right now${detail}.`,
+      bold: `${name} is ${what} right now${detail}.`,
       text: strip.slice(0, -1).some(inTrouble)
-        ? `It has been ${word} ${time}.`
+        ? `It has ${did_(what).replace('was', 'been')} ${time}.`
         : `It was fine for the rest of ${span_(measured)}.`,
     };
   }
   return {
-    bold: word === 'down' ? `${name} was down.` : `${name} is the slow part.`,
+    bold:
+      what === 'slow' ? `${name} is the slow part.` : `${name} was ${what}.`,
     text: now
-      ? `It is ${word} right now, and was ${time}.`
+      ? `It is ${what} right now, and was ${time}.`
       : strip[strip.length - 1] === 'Normal'
-      ? `It is fine right now, but was ${word} ${time}.`
-      : `It was ${word} ${time}.`,
+      ? `It is fine right now, but ${did_(what)} ${time}.`
+      : `It ${did_(what)} ${time}.`,
   };
 }
 
-function shortSentence_(t: ITroubleOfDay_, was: string, time: string): string {
-  return `${kParts_[t.part].name} ${was} ${t.word} for ${time}.`;
+function shortSentence_(t: ITroubleOfDay_, time: string, also = ''): string {
+  return `${kParts_[t.part].name} ${did_(t.what, also)} for ${time}.`;
 }
 
 // What was fine all through, e.g. "Your internet and wired network were fine" - of what was measured for hours at least
@@ -252,10 +276,12 @@ function sentence_(
   const second = others
     .sort((a, b) => b.count - a.count)
     .find((t) => t.part !== main.part);
-  const also =
-    second && shortSentence_(second, 'was also', amount_(second.count));
+  const also = second && shortSentence_(second, amount_(second.count), 'also ');
   if (main.now || main.isLong) {
-    const { bold, text } = mainSentence_(main, moments);
+    const too = others.find(
+      (t) => t.part === main.part && t.what !== main.what
+    );
+    const { bold, text } = mainSentence_(main, too, moments);
     const time = hours >= 24 ? 'all day' : 'all that time';
     const rest = also ?? (fine && `${fine} ${time}.`);
     return { bold, text: `${text} ${rest}`.trim() };
@@ -263,7 +289,7 @@ function sentence_(
   const { base, wifi } = moments[moments.length - 1].status;
   const start = base === 'Normal' && wifi === 'Normal' ? 'Fine now. ' : '';
   const time = share_(main.count, measured);
-  const text = `${start}${shortSentence_(main, 'was', time)} ${also ?? ''}`;
+  const text = `${start}${shortSentence_(main, time)} ${also ?? ''}`;
   return { bold: '', text: text.trim() };
 }
 
@@ -277,9 +303,9 @@ function badge_(health: INetworkHealth, main?: ITroubleOfDay_): IBadge {
     return { text: 'Not measured yet', status: 'None' };
   }
   if (main && (main.now || main.isLong)) {
-    const was = main.word === 'down' && !main.now ? 'was ' : '';
+    const was = main.what === 'down' && !main.now ? 'was ' : '';
     return {
-      text: `${kParts_[main.part].short} ${was}${main.word}`,
+      text: `${kParts_[main.part].short} ${was}${main.what}`,
       status: main.now?.status ?? 'Slow',
     };
   }
@@ -295,7 +321,6 @@ function layerWords_(
 ): string | undefined {
   const last = moments[moments.length - 1];
   const measured = measuredIn_(moments, layer);
-  const isAccessPoint = (t: ITrouble_) => t.part === 'accessPoint';
   const bad = moments.filter((m) => inTrouble(m.status[layer]));
   if (last.status[layer] === 'None' || (bad.length === 1 && bad[0] === last)) {
     return undefined;
@@ -304,16 +329,12 @@ function layerWords_(
     const time = hours_(measured) >= 24 ? 'all day' : `for ${span_(measured)}`;
     return `fine ${stillLearning(health) ? 'so far' : time}`;
   }
-  // with an access point down, the rest of the Wi-Fi is not, and may not be slow either
-  const words = bad
-    .filter((m) => layer === 'base' || !m.troubles.some(isAccessPoint))
-    .map((m) => wordOf_(m.status[layer]));
-  const down = words.filter((w) => w === 'down');
-  const others = words.filter((w) => w !== 'down');
-  const said = down.length > others.length ? down : others;
-  const count = said.length;
+  const whats = bad.flatMap((m) => m.drawn[layer].map((t) => t.what));
+  const countOf = (what: string) => whats.filter((w) => w === what).length;
+  const [main] = [...new Set(whats)].sort((a, b) => countOf(b) - countOf(a));
+  const count = countOf(main);
   const time = count < kLong_ ? amount_(count) : share_(count, measured);
-  return count > 0 ? `${said[0]} for ${time}` : undefined;
+  return `${did_(main).replace('was ', '')} for ${time}`;
 }
 
 export interface IDayInWords {
@@ -330,6 +351,7 @@ export function dayInWords(
 ): IDayInWords {
   const moments = blocks.base.map((b, i) => ({
     status: { base: b.status, wifi: blocks.wifi[i].status },
+    drawn: { base: b.troubles, wifi: blocks.wifi[i].troubles },
     troubles: b.health ? troublesOf_(b.health, parts) : [],
   }));
   const troubles = troublesOfDay_(moments);

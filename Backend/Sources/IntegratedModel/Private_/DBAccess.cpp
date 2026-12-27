@@ -806,10 +806,15 @@ void Mgr::UpdateRoundTripAverages_ ()
     Time::Date oldest = today - static_cast<int> (kRoundTripAveragesDays - 1);
     fRoundTripDays_.rwget ()->RemoveAll ([&] (const KeyValuePair<Time::Date, DaysByID_>& kv) { return kv.fKey < oldest; });
     // read once: this thread stores all that changes a day later (StoreMeasurements_)
+    constexpr unsigned int kReadPerCall = 2;
+    unsigned int           read         = 0;
     for (Time::Date day = today; day >= oldest; day = day - 1) {
         if (not fRoundTripDays_.cget ()->ContainsKey (day)) {
+            if (read == kReadPerCall) {
+                return; // the rest at the next calls
+            }
             fRoundTripDays_.rwget ()->Add (day, ReadRoundTripDay_ (day));
-            return;
+            ++read;
         }
     }
     Time::TimePointSeconds now = Time::GetTickCount ();
@@ -822,11 +827,13 @@ void Mgr::UpdateRoundTripAverages_ ()
         if (i == all.end ()) {
             i = all.insert (all.end (), RoundTripAverages{.fSeries = d.fSeries});
         }
+        time_t start = DateTime{d.fDay, Time::TimeOfDay{0}, Time::Timezone::kUTC}.As<time_t> ();
         for (const optional<double>& v : d.fAverage) {
             if (v) {
-                i->fValues += *v;
+                i->fIntervals += RoundTripAverages::Interval{.fStart = start, .fAverage = *v};
                 i->fSeconds += d.fIntervalSeconds;
             }
+            start += d.fIntervalSeconds;
         }
     };
     GetRoundTripDays (oldest).Apply (add);

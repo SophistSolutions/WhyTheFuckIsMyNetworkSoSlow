@@ -912,10 +912,10 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
         struct Health {
             enum class Status {
                 eNone,   ///< not probed in the last 15 minutes
-                eNormal, ///< not slow
-                eSlow,
-                eBad,
-                eDown, ///< probed, and nothing answered
+                eNormal, ///< neither slow nor losing more than a few pings
+                eSlow,   ///< slower than usual, or losing some pings
+                eBad,    ///< very slow, or losing many
+                eDown,   ///< probed, and nothing answered
             };
             friend constexpr Stroika::Foundation::Common::EnumBounds<Status> EnumBoundsOf (Status)
             {
@@ -928,21 +928,34 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
              */
             struct Probed {
                 Series::Kind         fKind{};
-                Set<InternetAddress> fTargets; ///< what was probed
-                Status               fStatus{};
+                Set<InternetAddress> fTargets;     ///< what was probed
+                Status               fStatus{};    ///< the worse of fRoundTripTrouble and fLossTrouble, normal if neither is there
                 optional<double>     fRoundTrip;   ///< ms: the median of the probes answered
                 optional<double>     fLossPercent; ///< of the probes sent
 
                 /**
-                 *  ms: the median of its series' interval averages stored over the last week - those of every series of its
-                 *  kind measured on the network (for a device, probing its address), however their labels changed; none with
-                 *  under a day of them
+                 *  How bad its round trip is - eSlow past fSlowAbove, eBad past fBadAbove - whatever it loses; missing if it is
+                 *  not slow
+                 */
+                optional<Status> fRoundTripTrouble;
+
+                /**
+                 *  How bad its loss is - eSlow for some of the pings lost, eBad for many - however fast it answers the others;
+                 *  missing if that is few or none
+                 */
+                optional<Status> fLossTrouble;
+
+                /**
+                 *  ms: the round trip in the best quarter of the hours of the last two weeks: the lower quartile of the hours'
+                 *  medians, from the interval averages stored - those of every series of its kind measured on the network (for a
+                 *  device, probing its address), however their labels changed. So it is what it manages when all is well, even
+                 *  if that is not most of the time. None with under a day of them.
                  */
                 optional<double> fUsual;
 
                 /**
-                 *  ms: the same median, on a network's first day - from its first hour to its last, when fUsual takes over. It
-                 *  stands in for fUsual, so a round trip that gets much longer that day is slow already.
+                 *  ms: the same, on a network's first day - from its first hour to its last, when fUsual takes over. It stands
+                 *  in for fUsual, so a round trip that gets much longer that day is slow already.
                  */
                 optional<double> fSoFar;
 
@@ -953,8 +966,8 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
                 double fSlowAbove{};
 
                 /**
-                 *  ms: and bad: from the same, but never above a fixed limit for its kind - higher for a public host, by as much
-                 *  as it is further away than the nearest one
+                 *  ms: and bad: a fixed limit for its kind, whatever is usual - higher for a public host, by as much as it is
+                 *  further away than the nearest one
                  */
                 double fBadAbove{};
             };
@@ -964,13 +977,15 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::WebServices::Model {
              *  eInternet). Each fStatus is as the hop bears on the traffic out: normal if a hop past it is, as the traffic
              *  passes through it - a router answers a probe of its own from its control plane, slowly and at a limited rate. But
              *  not one whose round trip is bad while nothing past it answers in under half that: a slow link to it, then (Wi-Fi).
+             *  Of one normal for that reason, fRoundTripTrouble and fLossTrouble are missing too.
              *
              *  Then DNS (eDNS: the lookups of made-up names) - not a hop, so it says nothing of those before it, but what
              *  makes everything slow to start while each of them is normal.
              *
              *  The public hosts' fStatus is from each one's own (fPublicHosts): slow, or bad, if more than half of those answering
              *  are; down if none answers. Its fTargets are all of them, its other figures those of the hosts that make it so - the
-             *  normal ones if it is normal, else the others.
+             *  normal ones if it is normal, else the others. Its fRoundTripTrouble and fLossTrouble are the worst of theirs, but
+             *  no worse than its fStatus.
              */
             Sequence<Probed> fHops;
 

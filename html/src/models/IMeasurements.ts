@@ -35,9 +35,9 @@ export interface IMeasurementRecent {
  */
 export type HealthStatus =
   | 'None' // not probed in the last 15 minutes
-  | 'Normal'
-  | 'Slow'
-  | 'Bad'
+  | 'Normal' // neither slow nor losing more than a few pings
+  | 'Slow' // slower than usual, or losing some pings
+  | 'Bad' // very slow, or losing many
   | 'Down'; // probed, and nothing answered
 
 /**
@@ -46,13 +46,15 @@ export type HealthStatus =
 export interface IProbedHealth {
   kind: MeasurementKind;
   targets?: string[]; // what was probed
-  status: HealthStatus;
+  status: HealthStatus; // the worse of roundTripTrouble and lossTrouble, Normal if neither is there
   roundTrip?: number; // ms: the median of the probes answered
   lossPercent?: number;
-  usual?: number; // ms: the median of its 5-minute averages over the last week - none with under a day of them
-  soFar?: number; // ms: the same median on its first day, after an hour: stands in for usual
+  roundTripTrouble?: 'Slow' | 'Bad'; // how slow it is, whatever it loses; missing if it is not
+  lossTrouble?: 'Slow' | 'Bad'; // how bad its loss is, however fast it answers the others; missing if it is not
+  usual?: number; // ms: its round trip in the best quarter of the hours of the last two weeks - none with under a day of them
+  soFar?: number; // ms: the same on its first day, after an hour: stands in for usual
   slowAbove: number; // ms: the round trip past which it is slow - from usual or soFar; without either, badAbove
-  badAbove: number; // ms: and bad
+  badAbove: number; // ms: and bad - fixed for its kind, whatever is usual (a public host's higher, by how far away it is)
 }
 
 /**

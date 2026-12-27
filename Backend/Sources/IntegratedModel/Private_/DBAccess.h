@@ -345,23 +345,28 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
 
     public:
         /**
-         *  How many days GetRoundTripAverages looks back, today included
+         *  How many days GetRoundTripAverages looks back, today included: two weeks, as in one there can be too few good hours
+         *  to tell what is usual
          */
-        static constexpr unsigned int kRoundTripAveragesDays{7};
+        static constexpr unsigned int kRoundTripAveragesDays{14};
 
     public:
         /**
-         *  A probed series' interval averages (Series::Kind's eGateway, eISP, eInternet and eDevice), ms
+         *  A probed series' intervals (Series::Kind's eGateway, eISP, eInternet, eDNS and eDevice) in which anything answered
          */
         struct RoundTripAverages {
-            MeasurementSeries fSeries;
-            Sequence<double>  fValues;
-            unsigned int      fSeconds{}; ///< how long their intervals were, together
+            struct Interval {
+                time_t fStart{};   ///< seconds since 1970, UTC
+                double fAverage{}; ///< ms
+            };
+            MeasurementSeries  fSeries;
+            Sequence<Interval> fIntervals;
+            unsigned int       fSeconds{}; ///< how long they were, together
         };
 
     public:
         /**
-         *  Each probed series' interval averages stored in the last kRoundTripAveragesDays days (UTC) - what is usual, to
+         *  Each probed series' interval averages stored in the last kRoundTripAveragesDays days (UTC) - to tell what is usual, to
          *  judge a round trip by. nullopt until the database thread first gathers them, a few minutes after WTF starts; then
          *  again every hour.
          */
@@ -371,7 +376,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         /**
          *  Of GetMeasurementDays, for since and each day after it, the probed series this WTF agent measured (those of
          *  GetRoundTripAverages), with only their fTried, fAnswered and fAverage. Kept in memory, so quick: read from the
-         *  database a day at a time (today first) once WTF starts, and as stored from then on. \req since is at most
+         *  database a few days at a time (today first) once WTF starts, and as stored from then on. \req since is at most
          *  kRoundTripAveragesDays - 1 days ago
          */
         nonvirtual Sequence<MeasurementDay> GetRoundTripDays (const Time::Date& since) const;
@@ -518,7 +523,7 @@ namespace WhyTheFuckIsMyNetworkSoSlow::BackendApp::IntegratedModel::Private_::DB
         nonvirtual Mapping<String, MeasurementDay> ReadRoundTripDay_ (const Time::Date& day) const;
 
     private:
-        // reads a day not read yet into fRoundTripDays_ (one a call: a day's documents take a while to read); once all are
+        // reads days not read yet into fRoundTripDays_ (two a call: a day's documents take a while to read); once all are
         // read, gathers the round-trip averages, then again each hour
         nonvirtual void UpdateRoundTripAverages_ ();
 

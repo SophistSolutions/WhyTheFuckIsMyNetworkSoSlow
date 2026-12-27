@@ -15,6 +15,7 @@ import {
 import { fetchNetworkPastHealth } from 'src/proxy/API';
 import {
   HopKind,
+  IJudged,
   ILayer,
   IOwnLink,
   IPastBlock,
@@ -28,16 +29,23 @@ import {
   pastBlocks,
   statusColor,
   statusesOf,
+  troublesOf,
 } from 'src/utils/Health';
 import { kPublicHostOperators } from 'src/utils/PublicHosts';
 
-export const kStatusWords: Record<HealthStatus, string> = {
-  None: 'Not measured',
-  Normal: 'Normal',
-  Slow: 'Slow',
-  Bad: 'In trouble',
-  Down: 'Down',
-};
+// How something is doing, e.g. "Normal", "Very slow and losing pings"
+export function statusText({ status, troubles }: IJudged): string {
+  const words = troubles.map((t) =>
+    t.status === 'Bad'
+      ? t.what.replace(/^slow/, 'very slow').replace(/^losing/, 'losing many')
+      : t.what
+  );
+  return words.length > 0
+    ? words.join(' and ').replace(/^./, (c) => c.toUpperCase())
+    : status === 'None'
+    ? 'Not measured'
+    : 'Normal';
+}
 export const kHopNames: Record<HopKind, string> = {
   Gateway: 'Your router',
   ISP: 'Your ISP',
@@ -81,20 +89,23 @@ export function limitsTitle(h?: IProbedHealth): string | undefined {
   if (h === undefined) {
     return undefined;
   }
-  if (h.usual === undefined && h.soFar === undefined) {
-    return `Bad above ${h.badAbove.toFixed(
-      1
-    )} ms - too early to call it slow: that takes an hour of measurements`;
-  }
-  const from =
+  const ms = (x: number) => `${x.toFixed(1)} ms`;
+  const slow =
     h.usual !== undefined
-      ? `from its usual, ${h.usual.toFixed(1)} ms over the last week`
-      : `from what it has been so far, ${h.soFar?.toFixed(
-          1
-        )} ms: its usual takes a day of measurements`;
-  return `Slow above ${h.slowAbove.toFixed(
-    1
-  )} ms, bad above ${h.badAbove.toFixed(1)} ms - ${from}`;
+      ? `Slow above ${ms(h.slowAbove)}: its usual is ${ms(
+          h.usual
+        )}, in its best hours of the last two weeks`
+      : h.soFar !== undefined
+      ? `Slow above ${ms(h.slowAbove)}: it has been ${ms(
+          h.soFar
+        )} so far, and to know its usual takes a day`
+      : 'Too early to call it slow: that takes an hour of measurements';
+  const probes = h.kind === 'DNS' ? 'lookups' : 'pings';
+  return [
+    slow,
+    `Very slow above ${ms(h.badAbove)}, whatever is usual`,
+    `Losing ${probes}: 10% of them or more - losing many: 30%`,
+  ].join('\n');
 }
 // how it was doing, and its usual
 export function troubleText(name: string, h: IProbedHealth): string {
@@ -238,10 +249,11 @@ export function layerBlocks(
       (d) => parts.knownLayer(d.targets?.[0] ?? ''),
       (d) => parts.pingsSay(d.targets?.[0] ?? '')
     );
-    const status = statusesOf(h, ofThen, parts.own)[layer];
+    const { status, troubles } = statusesOf(h, ofThen, parts.own)[layer];
     if (layer === 'base' && status === 'None' && h.status !== 'None') {
       return {
         status,
+        troubles,
         text: 'not known, as the Wi-Fi it is seen through was in trouble',
       };
     }
@@ -251,7 +263,7 @@ export function layerBlocks(
         inTrouble(x.status) &&
         (x.kind === 'Gateway' && !parts.own.wired ? 'wifi' : 'base') === layer
     );
-    const trouble =
+    const lines =
       status === 'None'
         ? []
         : [
@@ -264,11 +276,9 @@ export function layerBlocks(
                 ]),
           ];
     // one slow device is not the layer's trouble (judgeLayer_), but its line in a chart may well stand out
-    const but = !inTrouble(status) && trouble.length > 0 ? ', but for:' : '';
-    return {
-      status,
-      text: [kStatusWords[status].toLowerCase() + but, ...trouble].join('\n'),
-    };
+    const but = !inTrouble(status) && lines.length > 0 ? ', but for:' : '';
+    const text = statusText({ status, troubles }).toLowerCase() + but;
+    return { status, troubles, text: [text, ...lines].join('\n') };
   };
   return pastBlocks(past, now, judge, span, since);
 }
@@ -283,13 +293,11 @@ export function probedBlocks(
 ): IPastBlock[] {
   const judge = (h: INetworkHealth) => {
     const p = find(h);
-    const status = p?.status ?? 'None';
+    const judged = { status: p?.status ?? 'None', troubles: troublesOf(p) };
+    const text = statusText(judged).toLowerCase();
     return {
-      status,
-      text:
-        p === undefined || status === 'None'
-          ? kStatusWords.None.toLowerCase()
-          : troubleText(kStatusWords[status].toLowerCase(), p),
+      ...judged,
+      text: p && p.status !== 'None' ? troubleText(text, p) : text,
     };
   };
   return pastBlocks(past, now, judge, span, since);

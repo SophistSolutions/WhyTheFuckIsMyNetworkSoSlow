@@ -38,12 +38,12 @@ import {
   healthText,
   kHopNames,
   kLayerNames,
-  kStatusWords,
   layerBlocks,
   limitsTitle,
   networkParts,
   pastDaysOf,
   probedBlocks,
+  statusText,
 } from 'src/utils/NetworkParts';
 import { kPublicHostOperators } from 'src/utils/PublicHosts';
 
@@ -607,7 +607,7 @@ export function useProbedRows(of: {
         : undefined;
     return (
       block && {
-        text: kStatusWords[block.status],
+        text: statusText(block),
         status: block.status,
         title: block.text,
       }
