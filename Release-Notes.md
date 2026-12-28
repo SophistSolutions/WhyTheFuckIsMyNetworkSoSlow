@@ -58,7 +58,7 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
       beside it: copy the database with WTF stopped
     - `--data-dir DIR` keeps the settings and the database in DIR, so two copies of WTF can run on one computer
       (https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/108)
-  - Rollups (IntegratedModel): see Documentation/Design.md
+  - Rollups (IntegratedModel): see [Design.md](Documentation/Design.md)
     - What Discovery sees is stored as snapshots, and the IDs of devices and networks as anchors, apart from what the
       user set - empty devices and networks are no longer listed
       (https://github.com/SophistSolutions/WhyTheFuckIsMyNetworkSoSlow/issues/90)
@@ -112,8 +112,8 @@ High level summary of changes in WhyTheFuckIsMyNetworkSoSlow.
   - Two patches are carried until Stroika 3.0d27: Console and OpenInDefaultApplication
   - The web UI is type-checked as it is built
 - Documentation
-  - Getting-Started.md: only how to install WTF, and what you will see. The rest is in Reference.md, now with https, and
-    what the Windows installer does by itself
+  - [Getting-Started.md](Documentation/Getting-Started.md): only how to install WTF, and what you will see. The rest is
+    in [Reference.md](Documentation/Reference.md), now with https, and what the Windows installer does by itself
 
 ----
 
